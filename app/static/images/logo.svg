@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 64" fill="none" role="img" aria-label="PSG Global Media">
+  <!-- Architectural Meridian & Broadcast Mark -->
+  <g transform="translate(2, 4)">
+    <rect x="0" y="0" width="56" height="56" rx="12" fill="#071226"/>
+    <!-- Subtle inner framing hairline -->
+    <rect x="1" y="1" width="54" height="54" rx="11" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+    <!-- Crisp geometric globe meridians -->
+    <circle cx="28" cy="28" r="17.5" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="2"/>
+    <ellipse cx="28" cy="28" rx="8.5" ry="17.5" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.6"/>
+    <line x1="10.5" y1="28" x2="45.5" y2="28" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.6"/>
+    <path d="M13.5 19.5C18 22 23 23 28 23C33 23 38 22 42.5 19.5" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M13.5 36.5C18 34 23 33 28 33C33 33 38 34 42.5 36.5" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.4" stroke-linecap="round"/>
+    <!-- Signature broadcast vermilion-gold orbit arc & live apex -->
+    <path d="M12 41.5C19 46.5 34.5 46 43.5 37.5C48.5 32.8 50.5 25.5 48.5 19" stroke="#E0521D" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="48" cy="17.5" r="3.2" fill="#F59E0B"/>
+  </g>
+  <!-- Editorial Wordmark -->
+  <text x="72" y="34" font-family="'Manrope', 'Inter', system-ui, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.8" fill="#071226">PSG</text>
+  <line x1="138" y1="13" x2="138" y2="51" stroke="#CBD3E1" stroke-width="1.5"/>
+  <text x="150" y="30" font-family="'Manrope', 'Inter', system-ui, sans-serif" font-size="14" font-weight="800" letter-spacing="2.2" fill="#071226">GLOBAL MEDIA</text>
+  <text x="150" y="47" font-family="'Manrope', 'Inter', system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#D94E1F">INFORM · INSPIRE · CONNECT</text>
+</svg>

@@ -8,38 +8,47 @@ main_bp = Blueprint('main', __name__)
 
 @main_bp.route('/')
 def index():
-    """BBC-style homepage with rotating hero."""
-    from datetime import datetime, timezone
-    
-    now = datetime.now(timezone.utc)
-    
-    # Hero headlines — all articles marked as featured
+    """Authoritative editorial front page with lead showcase, top wire, and varied desk layouts."""
+    # Front-page featured pool (lead + 2 sub-leads + 6 top wire items)
     hero_articles = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.is_featured == True)
         .order_by(Article.published_at.desc())
-        .limit(6)
+        .limit(9)
         .all()
     )
-    
-    # Lead is first hero article (for backward compatibility)
+
+    if len(hero_articles) < 9:
+        seen = [a.id for a in hero_articles]
+        filler = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(~Article.id.in_(seen) if seen else True)
+            .order_by(Article.published_at.desc())
+            .limit(9 - len(hero_articles))
+            .all()
+        )
+        hero_articles.extend(filler)
+
     lead = hero_articles[0] if hero_articles else None
-    
-    # Latest News — ONLY news type, exclude hero articles
-    hero_ids = [a.id for a in hero_articles]
+    sub_leads = hero_articles[1:3] if len(hero_articles) > 1 else []
+    wire_stories = hero_articles[3:9] if len(hero_articles) > 3 else []
+
+    # Latest News — fresh dispatches below the front page
+    exclude = [a.id for a in hero_articles]
     latest_news = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.content_type == 'news')
-        .filter(~Article.id.in_(hero_ids) if hero_ids else True)
+        .filter(~Article.id.in_(exclude) if exclude else True)
         .order_by(Article.published_at.desc())
-        .limit(12)
+        .limit(6)
         .all()
     )
-    
-    # Editor's Picks
-    exclude = hero_ids + [a.id for a in latest_news]
+
+    # Editor's Picks (used for dark Spotlight editorial showcase)
+    exclude.extend([a.id for a in latest_news])
     editors_picks = (
         Article.query
         .filter(Article.status == 'published')
@@ -49,8 +58,8 @@ def index():
         .limit(4)
         .all()
     )
-    
-    # Featured Articles (not news, not hero)
+
+    # Featured Stories (non-news or additional spotlight stories)
     exclude.extend([a.id for a in editors_picks])
     featured_articles = (
         Article.query
@@ -62,7 +71,7 @@ def index():
         .limit(4)
         .all()
     )
-    
+
     # More Stories
     exclude.extend([a.id for a in featured_articles])
     more_stories = (
@@ -74,12 +83,12 @@ def index():
         .limit(4)
         .all()
     )
-    
+
     # Category sections
     exclude.extend([a.id for a in more_stories])
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
-    
+
     for cat in all_categories:
         cat_articles = (
             Article.query
@@ -92,52 +101,73 @@ def index():
         )
         if cat_articles:
             category_sections.append({'category': cat, 'articles': cat_articles})
-    
+
+    # Choose dark spotlight stories (Editor's Picks if available, else Spotlight from first category with 4 stories)
+    spotlight_title = "Editor's Picks"
+    spotlight_link = None
+    spotlight_stories = editors_picks
+    if not spotlight_stories and featured_articles:
+        spotlight_title = 'Featured Reports'
+        spotlight_stories = featured_articles
+    elif not spotlight_stories and category_sections:
+        first_sec = category_sections.pop(0)
+        spotlight_title = first_sec['category'].name
+        spotlight_link = first_sec['category'].slug
+        spotlight_stories = first_sec['articles']
+
     return render_template(
         'index.html',
         hero_articles=hero_articles,
         lead=lead,
+        sub_leads=sub_leads,
+        wire_stories=wire_stories,
         latest_news=latest_news,
         editors_picks=editors_picks,
+        spotlight_title=spotlight_title,
+        spotlight_link=spotlight_link,
+        spotlight_stories=spotlight_stories,
         featured_articles=featured_articles,
         more_stories=more_stories,
         category_sections=category_sections,
     )
 
 
-
 @main_bp.route('/article/<slug>')
 def article(slug):
     """Single article page."""
     article = Article.query.filter_by(slug=slug).first_or_404()
-    
+
     if article.status != 'published':
         from flask_login import current_user
         if not current_user.is_authenticated or current_user.role not in ('admin', 'editor'):
             abort(404)
-    
+
     # Track view
     from app.utils.tracking import track_article_view
     track_article_view(article.id)
-    
+
     related = get_related_by_category(article, limit=1)
-    
-    prev_article = (
-        Article.query
-        .filter(Article.status == 'published')
-        .filter(Article.published_at < article.published_at)
-        .order_by(Article.published_at.desc())
-        .first()
-    )
-    
-    next_article = (
-        Article.query
-        .filter(Article.status == 'published')
-        .filter(Article.published_at > article.published_at)
-        .order_by(Article.published_at.asc())
-        .first()
-    )
-    
+
+    prev_article = None
+    next_article = None
+    if article.published_at:
+        prev_article = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.published_at.isnot(None))
+            .filter(Article.published_at < article.published_at)
+            .order_by(Article.published_at.desc())
+            .first()
+        )
+        next_article = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.published_at.isnot(None))
+            .filter(Article.published_at > article.published_at)
+            .order_by(Article.published_at.asc())
+            .first()
+        )
+
     return render_template(
         'article.html',
         article=article,
@@ -145,37 +175,47 @@ def article(slug):
         prev_article=prev_article,
         next_article=next_article
     )
+
+
 @main_bp.route('/category/<slug>')
 def category(slug):
-    """Category listing page with lead story + BBC grid + load more."""
+    """Category listing page with lead story + editorial grid + load more."""
     category = Category.query.filter_by(slug=slug).first_or_404()
-    
-    page = request.args.get('page', 1, type=int)
+
+    page = max(1, request.args.get('page', 1, type=int))
     per_page = 10
-    
+
     articles_query = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.category_id == category.id)
         .order_by(Article.published_at.desc())
     )
-    
+
     total = articles_query.count()
+
+    # For the primary News desk, fall back to all published news articles if none are directly tagged 'news'
+    if total == 0 and category.slug == 'news':
+        articles_query = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.content_type == 'news')
+            .order_by(Article.published_at.desc())
+        )
+        total = articles_query.count()
+
     articles = articles_query.limit(per_page).offset((page - 1) * per_page).all()
-    
-    # Lead story = most recent
+
     lead = articles[0] if articles and page == 1 else None
-    # Remaining stories for grid
     grid_articles = articles[1:] if lead else articles
-    
+
     has_more = (page * per_page) < total
-    
+
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        # AJAX load more
         from flask import render_template as rt
         html = rt('partials/category_grid_items.html', articles=articles)
         return html
-    
+
     return render_template(
         'category.html',
         category=category,
@@ -185,11 +225,13 @@ def category(slug):
         has_more=has_more,
         total=total
     )
+
+
 @main_bp.route('/robots.txt')
 def robots():
     """Robots.txt file."""
     from flask import make_response
-    site_url = current_app.config.get('SITE_URL', 'https://psgglobalmedia.vercel.app')
+    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
     robots_txt = f"""User-agent: *
 Allow: /
 Disallow: /admin/
@@ -210,23 +252,22 @@ Sitemap: {site_url}/news-sitemap.xml
     response = make_response(robots_txt)
     response.headers['Content-Type'] = 'text/plain'
     return response
+
+
 @main_bp.route('/sitemap.xml')
 def sitemap():
     """Generate XML sitemap."""
     from flask import make_response
     from app.models.article import Article
-    site_url = current_app.config.get('SITE_URL', 'https://psgglobalmedia.vercel.app')
-    
+    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
+
     pages = []
-    
-    # Homepage
     pages.append({
         'loc': f'{site_url}/',
         'changefreq': 'hourly',
         'priority': '1.0'
     })
-    
-    # Categories
+
     categories = Category.query.filter_by(is_active=True).all()
     for cat in categories:
         pages.append({
@@ -234,8 +275,7 @@ def sitemap():
             'changefreq': 'daily',
             'priority': '0.7'
         })
-    
-    # Articles
+
     articles = Article.query.filter_by(status='published').all()
     for article in articles:
         lastmod = ''
@@ -247,24 +287,26 @@ def sitemap():
             'priority': '0.8',
             'lastmod': lastmod
         })
-    
+
     sitemap_xml = render_template('sitemap.xml', pages=pages)
     response = make_response(sitemap_xml)
     response.headers['Content-Type'] = 'application/xml'
     return response
+
+
 @main_bp.route('/search')
 def search():
     """Search results page."""
     query = request.args.get('q', '').strip()
-    page = request.args.get('page', 1, type=int)
+    page = max(1, request.args.get('page', 1, type=int))
     per_page = current_app.config['ITEMS_PER_PAGE']
-    
+
     if not query:
-        return render_template('search.html', query='', articles=[], total=0)
-    
+        return render_template('search.html', query='', articles=[], total=0, page=1, per_page=per_page)
+
     offset = (page - 1) * per_page
     articles, total = search_articles(query, limit=per_page, offset=offset)
-    
+
     return render_template('search.html', query=query, articles=articles, total=total, page=page, per_page=per_page)
 
 
@@ -287,8 +329,6 @@ def ads_txt():
 
 @main_bp.route('/privacy-policy')
 def privacy_policy():
-    # no_ads: Google guidance says a privacy-policy page used in consent
-    # messages must not itself host ad tags.
     return render_template('pages/privacy-policy.html', no_ads=True)
 
 
@@ -327,7 +367,7 @@ def author(user_id):
     """Public author page: identity + their published stories."""
     from app.models.user import User
     author = User.query.get_or_404(user_id)
-    page = request.args.get('page', 1, type=int)
+    page = max(1, request.args.get('page', 1, type=int))
     per_page = current_app.config['ITEMS_PER_PAGE']
 
     query = (
@@ -361,7 +401,7 @@ def news_sitemap():
         .limit(1000)
         .all()
     )
-    site_url = current_app.config.get('SITE_URL', 'https://psgglobalmedia.vercel.app')
+    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
     xml = render_template('news_sitemap.xml', articles=articles, site_url=site_url)
     response = make_response(xml)
     response.headers['Content-Type'] = 'application/xml'
@@ -372,7 +412,7 @@ def news_sitemap():
 def llms_txt():
     """Plain-text site guide for AI crawlers (no ranking guarantee)."""
     from flask import make_response
-    site_url = current_app.config.get('SITE_URL', 'https://psgglobalmedia.vercel.app')
+    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
     site_name = current_app.config.get('SITE_NAME', 'PSG Global Media')
     description = (
         current_app.config.get('SITE_DESCRIPTION')

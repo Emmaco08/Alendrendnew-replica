@@ -7,10 +7,10 @@
 <div class="page-bg">
     <div class="psg-container">
 
-        <!-- Search Hero Panel -->
-        <section class="category-header" style="display:block;" data-reveal>
-            <h1 class="category-title" style="margin-bottom:0.5rem;">Search {{ site_name }}</h1>
-            <p class="category-desc" style="margin-bottom:1.25rem;">Explore breaking headlines, in-depth reports, and stories across every desk.</p>
+        <!-- Search Panel -->
+        <section class="psg-search-banner">
+            <h1>Search {{ site_name }}</h1>
+            <p>Explore breaking headlines, in-depth reports, and stories across every desk.</p>
             <form action="{{ url_for('main.search') }}" method="GET" style="max-width:640px;">
                 <div class="relative flex gap-2">
                     <div class="relative flex-1">
@@ -20,11 +20,11 @@
                             value="{{ query }}"
                             placeholder="Search headlines, topics, or people..."
                             autofocus
-                            style="width:100%;padding:0.85rem 1rem 0.85rem 2.85rem;border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.96);color:#0B152B;font-size:1rem;"
+                            style="width:100%;padding:0.82rem 1rem 0.82rem 2.75rem;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#FFFFFF;color:#0A1120;font-size:1rem;"
                         >
-                        <svg style="position:absolute;left:0.95rem;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#5A6A85;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <svg style="position:absolute;left:0.9rem;top:50%;transform:translateY(-50%);width:18px;height:18px;color:#56637A;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     </div>
-                    <button type="submit" style="padding:0.85rem 1.35rem;border-radius:12px;border:none;background:var(--psg-amber-500);color:#FFFFFF;font-weight:700;cursor:pointer;white-space:nowrap;">Search</button>
+                    <button type="submit" style="padding:0.82rem 1.35rem;border-radius:8px;border:none;background:var(--psg-accent);color:#FFFFFF;font-weight:700;cursor:pointer;white-space:nowrap;">Search</button>
                 </div>
             </form>
         </section>

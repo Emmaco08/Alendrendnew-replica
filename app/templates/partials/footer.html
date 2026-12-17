@@ -1,62 +1,130 @@
-<footer class="site-footer">
+{% from 'partials/brand_logo.html' import psg_logo %}
+<footer class="site-footer" role="contentinfo">
     <div class="footer-container">
-        <div class="psg-footer-top">
-            <!-- Brand & Mission -->
-            <div class="psg-footer-brand-wrap">
-                <a href="{{ url_for('main.index') }}" aria-label="{{ site_name }}">
-                    <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="{{ site_name }}" class="footer-brand-logo">
+
+        <!-- Tier 1: Masthead Identity & Direct Newsroom Contact Banner -->
+        <div class="psg-footer-masthead">
+            <div class="psg-footer-identity">
+                <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
+                    {{ psg_logo(variant='dark', size='lg', show_motto=true) }}
                 </a>
-                <p class="psg-footer-tagline">{{ site_tagline }}</p>
-                <span class="psg-footer-motto">{{ site_motto }}</span>
-                <div class="footer-social-icons">
-                    <a href="https://x.com" class="footer-social-icon" aria-label="X (Twitter)" target="_blank" rel="noopener">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                <p class="psg-footer-mission">{{ site_tagline }} Independent digital journalism covering Nigeria, Africa, and global affairs with speed, depth, and integrity.</p>
+            </div>
+
+            <div class="psg-footer-contact-panel">
+                <div class="psg-footer-contact-head">
+                    <h3>Newsroom &amp; Commercial Desk</h3>
+                    <p>News tips, press releases, corrections, and brand partnerships.</p>
+                </div>
+                <div class="psg-footer-contact-grid">
+                    <a href="tel:+2348148261585" class="psg-footer-contact-item">
+                        <span class="psg-footer-contact-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        </span>
+                        <span class="psg-footer-contact-text">
+                            <span class="psg-footer-contact-label">Primary Hotline</span>
+                            <span class="psg-footer-contact-value">{{ site_phone_primary }}</span>
+                        </span>
                     </a>
-                    <a href="https://facebook.com" class="footer-social-icon" aria-label="Facebook" target="_blank" rel="noopener">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                    <a href="tel:+2347067141526" class="psg-footer-contact-item">
+                        <span class="psg-footer-contact-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        </span>
+                        <span class="psg-footer-contact-text">
+                            <span class="psg-footer-contact-label">Editorial Line</span>
+                            <span class="psg-footer-contact-value">{{ site_phone_secondary }}</span>
+                        </span>
                     </a>
-                    <a href="https://instagram.com" class="footer-social-icon" aria-label="Instagram" target="_blank" rel="noopener">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/><circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/></svg>
-                    </a>
-                    <a href="https://youtube.com" class="footer-social-icon" aria-label="YouTube" target="_blank" rel="noopener">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-                    </a>
-                    <a href="mailto:{{ site_email }}" class="footer-social-icon" aria-label="Email">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 4L12 13 2 4"/></svg>
+                    <a href="mailto:{{ site_email }}" class="psg-footer-contact-item psg-footer-contact-item--wide">
+                        <span class="psg-footer-contact-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6L12 13 2 6"/></svg>
+                        </span>
+                        <span class="psg-footer-contact-text">
+                            <span class="psg-footer-contact-label">Official Email</span>
+                            <span class="psg-footer-contact-value">{{ site_email }}</span>
+                        </span>
                     </a>
                 </div>
             </div>
+        </div>
 
-            <!-- Sections -->
-            <div>
-                <h3 class="psg-footer-col-title">Sections</h3>
-                <ul class="psg-footer-links" role="list">
-                    <li><a href="{{ url_for('main.index') }}">Home</a></li>
-                    {% for cat in categories[:9] %}
+        <!-- Tier 2: Structured 4-Column Editorial Directory -->
+        <div class="psg-footer-columns">
+            <div class="psg-footer-col">
+                <h3 class="psg-footer-col-title">News Desks</h3>
+                <ul class="psg-footer-list" role="list">
+                    <li><a href="{{ url_for('main.index') }}">Front Page</a></li>
+                    {% for cat in categories[:7] %}
                     <li><a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a></li>
                     {% endfor %}
                 </ul>
             </div>
 
-            <!-- Corporate & Trust -->
-            <div>
-                <h3 class="psg-footer-col-title">About &amp; Policies</h3>
-                <ul class="psg-footer-links" role="list">
-                    <li><a href="{{ url_for('main.about_us') }}">About Us</a></li>
-                    <li><a href="{{ url_for('main.contact') }}">Contact Us</a></li>
+            <div class="psg-footer-col">
+                <h3 class="psg-footer-col-title">More Coverage</h3>
+                <ul class="psg-footer-list" role="list">
+                    {% for cat in categories[7:] %}
+                    <li><a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a></li>
+                    {% endfor %}
+                    <li><a href="{{ url_for('main.search') }}">Search Archive</a></li>
+                    <li><a href="{{ url_for('main.news_sitemap') }}">Google News Feed</a></li>
+                </ul>
+            </div>
+
+            <div class="psg-footer-col">
+                <h3 class="psg-footer-col-title">Company &amp; Trust</h3>
+                <ul class="psg-footer-list" role="list">
+                    <li><a href="{{ url_for('main.about_us') }}">About PSG Global Media</a></li>
+                    <li><a href="{{ url_for('main.editorial_policy') }}">Editorial Standards</a></li>
+                    <li><a href="{{ url_for('main.corrections') }}">Corrections Policy</a></li>
                     <li><a href="{{ url_for('main.advertise') }}">Advertise With Us</a></li>
-                    <li><a href="{{ url_for('main.editorial_policy') }}">Editorial Policy</a></li>
-                    <li><a href="{{ url_for('main.corrections') }}">Corrections</a></li>
+                    <li><a href="{{ url_for('main.contact') }}">Contact the Newsroom</a></li>
                     <li><a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a></li>
                     <li><a href="{{ url_for('main.terms_of_service') }}">Terms of Use</a></li>
-                    <li><a href="{{ url_for('main.privacy_policy') }}#cookies">Cookies</a></li>
                 </ul>
+            </div>
+
+            <div class="psg-footer-col">
+                <h3 class="psg-footer-col-title">Connect &amp; Follow</h3>
+                <p class="psg-footer-connect-copy">Follow breaking reports, video explainers, and special investigations across our channels.</p>
+                <div class="footer-social-icons">
+                    <a href="https://x.com" class="footer-social-icon" aria-label="X (Twitter)" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                    </a>
+                    <a href="https://facebook.com" class="footer-social-icon" aria-label="Facebook" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                    </a>
+                    <a href="https://instagram.com" class="footer-social-icon" aria-label="Instagram" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/><circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/></svg>
+                    </a>
+                    <a href="https://youtube.com" class="footer-social-icon" aria-label="YouTube" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                    </a>
+                    <a href="mailto:{{ site_email }}" class="footer-social-icon" aria-label="Email {{ site_email }}">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 4L12 13 2 4"/></svg>
+                    </a>
+                </div>
+                <a href="{{ url_for('main.advertise') }}" class="psg-footer-partner-btn">
+                    <span>Advertise With Us</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
             </div>
         </div>
 
+        <!-- Tier 3: Legal Bar & Back to Top -->
         <div class="footer-bottom">
-            <p>&copy; {{ current_year }} {{ site_name }}. All rights reserved.</p>
-            <p><a href="{{ url_for('main.editorial_policy') }}">Independent journalism &amp; editorial standards</a></p>
+            <p class="footer-copyright">&copy; {{ current_year }} {{ site_name }}. All rights reserved.</p>
+            <nav class="footer-legal-links" aria-label="Legal">
+                <a href="{{ url_for('main.privacy_policy') }}">Privacy</a>
+                <a href="{{ url_for('main.terms_of_service') }}">Terms</a>
+                <a href="{{ url_for('main.privacy_policy') }}#cookies">Cookies</a>
+                <a href="{{ url_for('main.editorial_policy') }}">Editorial Policy</a>
+                <a href="{{ url_for('main.sitemap') }}">Sitemap</a>
+            </nav>
+            <a href="#top" class="footer-top-link" aria-label="Back to top">
+                <span>Back to top</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+            </a>
         </div>
     </div>
 </footer>

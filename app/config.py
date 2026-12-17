@@ -82,8 +82,10 @@ class Config:
         'SITE_DESCRIPTION',
         'PSG Global Media — Giving voice to the people, reporting the truth. Breaking news, politics, business, entertainment, sports, and video stories.'
     )
-    SITE_URL = os.getenv('SITE_URL', 'https://psgglobalmedia.vercel.app')
-    SITE_EMAIL = os.getenv('SITE_EMAIL', 'contact@psgglobalmedia.com')
+    SITE_URL = os.getenv('SITE_URL', 'https://psg-global-media.vercel.app')
+    SITE_EMAIL = os.getenv('SITE_EMAIL', 'psgglobalworldltd@gmail.com')
+    SITE_PHONE_PRIMARY = os.getenv('SITE_PHONE_PRIMARY', '+234 814 826 1585')
+    SITE_PHONE_SECONDARY = os.getenv('SITE_PHONE_SECONDARY', '07067141526')
     ITEMS_PER_PAGE = int(os.getenv('ITEMS_PER_PAGE', 20))
 
     # Session

@@ -201,6 +201,8 @@ class Article(db.Model):
         for a in featured:
             story_ids.add(a.id)
         # Get unique articles limited to 8
+        if not story_ids:
+            return []
         from app.extensions import db
         return (
             Article.query

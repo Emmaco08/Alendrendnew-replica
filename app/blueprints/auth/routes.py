@@ -32,7 +32,7 @@ def login():
             db.session.commit()
             
             next_page = request.args.get('next')
-            if next_page:
+            if next_page and next_page.startswith('/') and not next_page.startswith('//'):
                 return redirect(next_page)
             
             if user.role in ('admin', 'editor', 'author'):
@@ -104,14 +104,25 @@ def logout():
 @auth_bp.route('/google')
 def google_login():
     """Redirect to Google OAuth."""
+    from flask import current_app
+    if not (current_app.config.get('GOOGLE_CLIENT_ID') and current_app.config.get('GOOGLE_CLIENT_SECRET')):
+        flash('Google sign-in is currently unavailable. Please sign in with your email.', 'info')
+        return redirect(url_for('auth.login'))
     redirect_uri = url_for('auth.google_callback', _external=True)
     return oauth.google.authorize_redirect(redirect_uri)
 
 @auth_bp.route('/google/callback')
 def google_callback():
     """Handle Google OAuth callback."""
-    token = oauth.google.authorize_access_token()
-    user_info = token.get('userinfo')
+    from flask import current_app
+    if not (current_app.config.get('GOOGLE_CLIENT_ID') and current_app.config.get('GOOGLE_CLIENT_SECRET')):
+        flash('Google sign-in is currently unavailable. Please sign in with your email.', 'info')
+        return redirect(url_for('auth.login'))
+    try:
+        token = oauth.google.authorize_access_token()
+        user_info = token.get('userinfo')
+    except Exception:
+        user_info = None
     
     if not user_info:
         flash('Google login failed. Please try again.', 'error')
@@ -144,7 +155,6 @@ def google_callback():
         db.session.add(user)
         db.session.commit()
         login_user(user)
-        from flask import current_app
         site_name = current_app.config.get('SITE_NAME', 'PSG Global Media')
         flash(f'Welcome to {site_name}, {user.name}!', 'success')
     

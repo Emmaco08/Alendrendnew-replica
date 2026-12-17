@@ -57,7 +57,7 @@ def post_update(slug):
     article = Article.query.filter_by(slug=slug).first_or_404()
     channel = f'live:{article.id}'
     
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     update_type = data.get('type', 'update')
     content = data.get('content', '')
     

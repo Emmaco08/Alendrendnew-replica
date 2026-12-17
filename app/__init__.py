@@ -17,6 +17,14 @@ def create_app(config_name=None):
     config = get_config(config_name)
     app.config.from_object(config)
 
+    # Refresh dynamic environment overrides (e.g. tests or runtime env changes)
+    from app.config import _normalize_database_url, _build_engine_options
+    dynamic_db_url = _normalize_database_url(os.getenv('DATABASE_URL'))
+    app.config['SQLALCHEMY_DATABASE_URI'] = dynamic_db_url
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = _build_engine_options(dynamic_db_url)
+    for _env_key in ('R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'R2_PUBLIC_URL', 'R2_ENDPOINT_URL'):
+        app.config[_env_key] = os.getenv(_env_key, '')
+
     # Trust the first proxy hop (Vercel/Render/Cloudflare)
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -129,14 +137,17 @@ def create_app(config_name=None):
             'site_name': app.config['SITE_NAME'],
             'site_tagline': app.config.get('SITE_TAGLINE', 'Giving Voice to the People, Reporting the Truth.'),
             'site_motto': app.config.get('SITE_MOTTO', 'Inform • Inspire • Connect'),
-            'site_url': app.config.get('SITE_URL', 'https://psgglobalmedia.vercel.app'),
-            'site_email': app.config.get('SITE_EMAIL', 'contact@psgglobalmedia.com'),
+            'site_url': app.config.get('SITE_URL', 'https://psg-global-media.vercel.app'),
+            'site_email': app.config.get('SITE_EMAIL', 'psgglobalworldltd@gmail.com'),
+            'site_phone_primary': app.config.get('SITE_PHONE_PRIMARY', '+234 814 826 1585'),
+            'site_phone_secondary': app.config.get('SITE_PHONE_SECONDARY', '07067141526'),
             'site_description': app.config['SITE_DESCRIPTION'],
             'categories': cats,
             'current_year': now.year,
             'current_datetime': now,
             'breaking': breaking,
             'r2_configured': is_r2_configured(app),
+            'google_oauth_enabled': bool(app.config.get('GOOGLE_CLIENT_ID') and app.config.get('GOOGLE_CLIENT_SECRET')),
         }
 
     # Template filters

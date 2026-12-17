@@ -1,21 +1,20 @@
 {% extends 'base.html' %}
+{% from 'partials/brand_logo.html' import psg_logo %}
 {% block title %}Create Account{% endblock %}
 
 {% block content %}
 <div class="auth-page-wrap">
     <div class="auth-card-new">
-        
-        <!-- Brand -->
         <div class="auth-brand">
-    <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="{{ site_name }}" class="auth-brand-logo">
-</div>
-        
+            {{ psg_logo(variant='light', size='md', show_motto=false) }}
+        </div>
+
         <h1 class="auth-heading">Create your account</h1>
         <p class="auth-subtitle">Join the {{ site_name }} community</p>
-        
-        <!-- Google Button -->
+
+        {% if google_oauth_enabled %}
         <a href="{{ url_for('auth.google_login') }}" class="auth-google-btn">
-            <svg width="20" height="20" viewBox="0 0 24 24">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
                 <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                 <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
@@ -23,41 +22,36 @@
             </svg>
             Continue with Google
         </a>
-        
-        <!-- Divider -->
-        <div class="auth-divider">
-            <span>or register with email</span>
-        </div>
-        
-        <!-- Email Form -->
+        <div class="auth-divider"><span>or register with email</span></div>
+        {% endif %}
+
         <form method="POST" class="auth-form-new">
             <div class="auth-field">
                 <label for="name">Full Name</label>
-                <input type="text" id="name" name="name" required autofocus placeholder="John Doe">
+                <input type="text" id="name" name="name" required autofocus placeholder="Your full name">
             </div>
-            
+
             <div class="auth-field">
                 <label for="email">Email</label>
                 <input type="email" id="email" name="email" required placeholder="you@example.com">
             </div>
-            
+
             <div class="auth-field">
                 <label for="password">Password</label>
                 <input type="password" id="password" name="password" required minlength="8" placeholder="At least 8 characters">
             </div>
-            
+
             <div class="auth-field">
                 <label for="confirm_password">Confirm Password</label>
                 <input type="password" id="confirm_password" name="confirm_password" required minlength="8" placeholder="Repeat your password">
             </div>
-            
+
             <button type="submit" class="auth-submit-btn">Create Account</button>
         </form>
-        
+
         <p class="auth-footer-text">
             Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a>
         </p>
-        
     </div>
 </div>
 {% endblock %}

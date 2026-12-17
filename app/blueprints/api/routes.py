@@ -14,8 +14,8 @@ api_bp = Blueprint('api', __name__)
 
 @api_bp.route('/v1/articles')
 def get_articles():
-    page = request.args.get('page', 1, type=int)
-    per_page = min(request.args.get('per_page', 20, type=int), 100)
+    page = max(1, request.args.get('page', 1, type=int))
+    per_page = max(1, min(request.args.get('per_page', 20, type=int), 100))
     category_slug = request.args.get('category')
     
     query = Article.query.filter(Article.status == 'published')
@@ -65,8 +65,8 @@ def get_article(slug):
 @api_bp.route('/v1/search')
 def search_api():
     query = request.args.get('q', '').strip()
-    page = request.args.get('page', 1, type=int)
-    per_page = min(request.args.get('per_page', 20, type=int), 100)
+    page = max(1, request.args.get('page', 1, type=int))
+    per_page = max(1, min(request.args.get('per_page', 20, type=int), 100))
     
     if not query:
         return jsonify({'articles': [], 'total': 0})
@@ -94,8 +94,8 @@ def edit_comment(comment_id):
     if comment.user_id != current_user.id:
         return jsonify({'error': 'Not your comment'}), 403
     
-    data = request.get_json()
-    body = data.get('body', '').strip()
+    data = request.get_json(silent=True) or {}
+    body = str(data.get('body', '')).strip()
     
     if not body or len(body) < 3:
         return jsonify({'error': 'Comment must be at least 3 characters'}), 400
@@ -193,8 +193,8 @@ def get_comments(article_id):
 @login_required
 def add_comment(article_id):
     article = Article.query.get_or_404(article_id)
-    data = request.get_json()
-    body = data.get('body', '').strip()
+    data = request.get_json(silent=True) or {}
+    body = str(data.get('body', '')).strip()
     
     if not body or len(body) < 3:
         return jsonify({'error': 'Comment must be at least 3 characters'}), 400
