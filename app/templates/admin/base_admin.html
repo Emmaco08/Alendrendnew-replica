@@ -3,13 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0D0E12">
-    <title>{% block title %}Newsroom Studio{% endblock %} | {{ site_name }}</title>
+    <meta name="theme-color" content="#000000">
+    <title>{% block title %}Optimo Studio{% endblock %} | {{ site_name }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,600;0,8..60,700;0,8..60,800;1,8..60,500&display=swap" rel="stylesheet">
-    <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon.png') }}?v=3">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=1">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=4">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=2">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -25,11 +26,11 @@
                 <span class="nr-brand-tiles" aria-hidden="true">
                     <span class="nr-tile nr-tile--w">P</span>
                     <span class="nr-tile nr-tile--w">S</span>
-                    <span class="nr-tile nr-tile--r">G</span>
+                    <span class="nr-tile nr-tile--w">G</span>
                 </span>
                 <span class="nr-brand-text">
                     <span class="nr-brand-name">Global Media</span>
-                    <span class="nr-brand-sub">Newsroom Studio</span>
+                    <span class="nr-brand-sub">Optimo Studio</span>
                 </span>
             </a>
         </div>

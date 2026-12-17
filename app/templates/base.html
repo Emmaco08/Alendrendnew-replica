@@ -1,21 +1,30 @@
+{% from 'partials/ad_slot.html' import bbc_ad_slot with context %}
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth" prefix="og: https://ogp.me/ns#">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0D0E12">
+    <meta name="theme-color" content="#ffffff">
+
     {% block seo %}
     <meta name="description" content="{{ site_description }}">
     <meta property="og:site_name" content="{{ site_name }}">
-    <meta property="og:title" content="{{ site_name }}">
-    <meta property="og:description" content="{{ site_description }}">
     <meta property="og:type" content="website">
+    <meta property="og:title" content="{{ site_name }} — {{ site_tagline }}">
+    <meta property="og:description" content="{{ site_description }}">
     <meta property="og:url" content="{{ site_url }}{{ request.path }}">
-    <meta property="og:image" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=3">
+    <meta property="og:image" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=4">
+    <meta property="og:image:secure_url" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=4">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ site_name }} — Independent Breaking News &amp; Global Coverage">
+    <meta property="og:locale" content="en_GB">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{{ site_name }}">
+    <meta name="twitter:title" content="{{ site_name }} — {{ site_tagline }}">
     <meta name="twitter:description" content="{{ site_description }}">
-    <meta name="twitter:image" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=3">
+    <meta name="twitter:image:src" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=4">
+    <meta name="twitter:image" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}?v=4">
+    <meta name="twitter:image:alt" content="{{ site_name }}">
     {% endblock %}
 
     <title>{% block title %}{{ site_name }}{% endblock %} | {{ site_name }}</title>
@@ -23,99 +32,66 @@
     <!-- Canonical URL -->
     <link rel="canonical" href="{{ site_url }}{{ request.path }}">
 
-    <!-- Typography: Source Serif 4 (Editorial Display) + Manrope (Precision Broadcast UI & Body) -->
+    <!-- Typography: Source Serif 4 (BBC Reith Serif Aesthetic) + Manrope (BBC Reith Sans Aesthetic) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,600;0,8..60,700;0,8..60,800;1,8..60,500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;0,8..60,700;0,8..60,800;1,8..60,500&display=swap" rel="stylesheet">
 
-    <!-- Favicons -->
-    <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon.png') }}?v=3">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=3">
+    <!-- BBC-Exact Favicon & Web App Manifest Suite -->
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=4">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=4">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='images/favicon-16x16.png') }}?v=4">
+    <link rel="alternate icon" href="{{ url_for('static', filename='images/favicon.ico') }}?v=4">
+    <link rel="mask-icon" href="{{ url_for('static', filename='images/safari-pinned-tab.svg') }}?v=4" color="#000000">
+    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}?v=6">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}?v=7">
 
     {% block extra_head %}{% endblock %}
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
-    <!-- Masthead & Navigation -->
+    <!-- Exact BBC Two-Tier Centered Monochrome Masthead -->
     {% include 'partials/header.html' %}
 
     <!-- Breaking News Bar (shown only when active breaking stories exist) -->
     {% include 'partials/breaking_banner.html' %}
+
+    <!-- BBC-Style Top Leaderboard Advertisement Band -->
+    {% if not no_ads %}
+    {{ bbc_ad_slot('header', 'ad-header') }}
+    {% endif %}
 
     <!-- Flash Messages -->
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
         <div id="flash-messages" role="status" aria-live="polite">
             {% for category, message in messages %}
-            <div class="flash-message text-white flex items-center gap-2
-                {% if category == 'error' %}bg-red-600
-                {% elif category == 'success' %}bg-emerald-600
-                {% elif category == 'warning' %}bg-amber-600
-                {% else %}bg-blue-600{% endif %}">
-                {% if category == 'success' %}
-                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                {% elif category == 'error' %}
-                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                {% else %}
-                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                {% endif %}
+            <div class="flash-message bbc-flash bbc-flash--{{ category }}">
                 <span>{{ message }}</span>
-                <button type="button" onclick="this.parentElement.remove()" class="ml-auto text-white/80 hover:text-white px-1" aria-label="Dismiss">&times;</button>
+                <button type="button" onclick="this.parentElement.remove()" class="bbc-flash-close" aria-label="Dismiss">&times;</button>
             </div>
             {% endfor %}
         </div>
         {% endif %}
     {% endwith %}
 
-    <!-- Header Advertisement Rotation (managed via Admin > Ads) -->
-    {% if not no_ads %}
-    {% set header_ads = get_active_ads('header') %}
-    {% if header_ads %}
-    <div class="psg-container mt-4">
-        <div class="ad-wrapper" id="ad-header">
-            <div class="ad-slides-container">
-                {% for ad in header_ads %}
-                <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
-                   target="_blank" rel="nofollow sponsored"
-                   class="ad-slide-link {% if loop.first %}active{% endif %}"
-                   data-index="{{ loop.index0 }}">
-                    <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
-                </a>
-                {% endfor %}
-            </div>
-            {% if header_ads|length > 1 %}
-            <div class="ad-nav-dots">
-                {% for ad in header_ads %}
-                <button type="button" class="ad-nav-dot {% if loop.first %}active{% endif %}"
-                        data-index="{{ loop.index0 }}"
-                        aria-label="Ad {{ loop.index }}"></button>
-                {% endfor %}
-            </div>
-            {% endif %}
-            <span class="ad-tag">Sponsored</span>
-        </div>
-    </div>
-    {% endif %}
-    {% endif %}
-
     <!-- Main Content -->
     <main class="flex-1">
         {% block content %}{% endblock %}
     </main>
 
-    <!-- Flagship Footer -->
+    <!-- Exact BBC Light Monochrome Footer -->
     {% include 'partials/footer.html' %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=3"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=5"></script>
     {% block extra_scripts %}{% endblock %}
 
-    <!-- Ad Rotation Script -->
+    <!-- Sleek Single-Active-Slide BBC Ad Rotator -->
     <script>
     (function() {
         const rotators = {};
@@ -141,7 +117,7 @@
                 if (adTimer) clearInterval(adTimer);
                 adTimer = setInterval(() => {
                     if (!isPaused) goToSlide((currentIndex + 1) % total);
-                }, 4500);
+                }, 5000);
             }
 
             wrapper.addEventListener('mouseenter', () => { isPaused = true; });

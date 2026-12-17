@@ -1,21 +1,23 @@
-{# Iconic Broadcast Network Monogram + Architectural Wordmark for PSG Global Media.
-   Inspired by BBC 3-block geometry, CNN broadcast crimson authority, and CGTN masthead clarity.
-   variant: 'light' (on pure white masthead) | 'dark' (on jet-black footer / admin sidebar)
+{# Strict BBC-Exact Monochrome 3-Square Brand Mark [P][S][G] for PSG Global Media.
+   variant: 'light' (pure #000000 squares, #FFFFFF letters) | 'dark' (pure #FFFFFF squares, #000000 letters)
    size: 'sm' | 'md' | 'lg'
-   show_motto: true | false #}
-{% macro psg_logo(variant='light', size='md', show_motto=true) %}
-<span class="psg-logo psg-logo--{{ variant }} psg-logo--{{ size }}">
-    <span class="psg-logo-blocks" aria-hidden="true">
-        <span class="psg-logo-tile psg-logo-tile--ink">P</span>
-        <span class="psg-logo-tile psg-logo-tile--ink">S</span>
-        <span class="psg-logo-tile psg-logo-tile--crimson">G</span>
+   show_wordmark: true | false (clean monochrome GLOBAL MEDIA lockup) #}
+{% macro psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) %}
+<span class="bbc-logo bbc-logo--{{ variant }} bbc-logo--{{ size }}">
+    <span class="bbc-logo-blocks" aria-hidden="true">
+        <span class="bbc-logo-tile">P</span>
+        <span class="bbc-logo-tile">S</span>
+        <span class="bbc-logo-tile">G</span>
     </span>
-    <span class="psg-logo-divider" aria-hidden="true"></span>
-    <span class="psg-logo-wordmark">
-        <span class="psg-logo-global">GLOBAL<br>MEDIA</span>
+    {% if show_wordmark %}
+    <span class="bbc-logo-wordmark">
+        <span class="bbc-logo-sub">GLOBAL MEDIA</span>
         {% if show_motto %}
-        <span class="psg-logo-motto">Inform &middot; Inspire &middot; Connect</span>
+        <span class="bbc-logo-motto">Inform &middot; Inspire &middot; Connect</span>
         {% endif %}
     </span>
+    {% else %}
+    <span class="sr-only">PSG Global Media</span>
+    {% endif %}
 </span>
 {% endmacro %}

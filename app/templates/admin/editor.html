@@ -766,18 +766,18 @@ function openPreviewModal() {
         html += `</figure>`;
     }
     if (sum || bullets.length) {
-        html += `<div style="background:#F8F9FB;border:1px solid #E2E5EB;border-left:4px solid #CC0000;padding:1rem 1.2rem;margin-bottom:1.5rem;">
-            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#CC0000;margin-bottom:0.4rem;">Story Highlights</div>`;
-        if (sum) html += `<p style="margin:0 0 0.45rem;font-weight:600;font-size:0.95rem;">${escapeHtml(sum)}</p>`;
-        if (bullets.length) html += `<ul style="margin:0.25rem 0 0 1.1rem;padding:0;font-size:0.92rem;color:#374151;">${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
+        html += `<div style="background:#F6F6F6;border-left:4px solid #000000;padding:1rem 1.2rem;margin-bottom:1.5rem;">
+            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#000000;margin-bottom:0.4rem;">At a glance</div>`;
+        if (sum) html += `<p style="margin:0 0 0.45rem;font-weight:700;font-size:0.95rem;color:#000000;">${escapeHtml(sum)}</p>`;
+        if (bullets.length) html += `<ul style="margin:0.25rem 0 0 1.1rem;padding:0;font-size:0.92rem;color:#202224;">${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
         html += `</div>`;
     }
     blocks.forEach(b => {
         if (b.type === 'paragraph' && b.content) html += `<p style="font-size:1.05rem;line-height:1.8;margin:0 0 1.2rem;">${b.content}</p>`;
         else if (b.type === 'heading' && b.content) html += `<h2 style="font-family:var(--font-serif);font-size:1.45rem;font-weight:800;margin:1.8rem 0 0.65rem;">${escapeHtml(b.content)}</h2>`;
-        else if (b.type === 'image' && b.url) html += `<figure style="margin:1.5rem 0;"><img src="${escapeAttr(b.url)}" style="width:100%;display:block;">${b.caption ? `<figcaption style="font-size:0.8rem;color:#6B7280;margin-top:0.35rem;">${escapeHtml(b.caption)}</figcaption>` : ''}</figure>`;
-        else if (b.type === 'quote' && b.text) html += `<blockquote style="border-left:4px solid #0D0E12;background:#F8F9FB;padding:1rem 1.25rem;margin:1.4rem 0;font-family:var(--font-serif);font-style:italic;"><p style="margin:0;">${escapeHtml(b.text)}</p>${b.attribution ? `<cite style="display:block;margin-top:0.4rem;font-style:normal;font-size:0.85rem;font-weight:700;">— ${escapeHtml(b.attribution)}</cite>` : ''}</blockquote>`;
-        else if (b.type === 'pullquote' && b.content) html += `<div style="font-family:var(--font-serif);font-size:1.35rem;font-weight:800;color:#CC0000;border-top:2px solid #0D0E12;border-bottom:1px solid #E2E5EB;padding:1rem 0;margin:1.5rem 0;">${escapeHtml(b.content)}</div>`;
+        else if (b.type === 'image' && b.url) html += `<figure style="margin:1.5rem 0;"><img src="${escapeAttr(b.url)}" style="width:100%;display:block;">${b.caption ? `<figcaption style="font-size:0.8rem;color:#545658;margin-top:0.35rem;">${escapeHtml(b.caption)}</figcaption>` : ''}</figure>`;
+        else if (b.type === 'quote' && b.text) html += `<blockquote style="border-left:4px solid #000000;background:#F8F8F8;padding:1rem 1.25rem;margin:1.4rem 0;font-family:var(--font-serif);font-style:italic;"><p style="margin:0;">${escapeHtml(b.text)}</p>${b.attribution ? `<cite style="display:block;margin-top:0.4rem;font-style:normal;font-size:0.85rem;font-weight:700;">— ${escapeHtml(b.attribution)}</cite>` : ''}</blockquote>`;
+        else if (b.type === 'pullquote' && b.content) html += `<div style="font-family:var(--font-serif);font-size:1.35rem;font-weight:800;color:#000000;border-top:2px solid #000000;border-bottom:1px solid #E6E8EA;padding:1rem 0;margin:1.5rem 0;">${escapeHtml(b.content)}</div>`;
         else if (b.type === 'list' && Array.isArray(b.items)) html += `<ul style="margin:1rem 0 1.35rem 1.25rem;line-height:1.75;">${b.items.filter(Boolean).map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`;
     });
     html += `</div>`;

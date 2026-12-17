@@ -1,0 +1,36 @@
+{# Exact BBC-Style Monochrome Advertisement Band Component.
+   position: 'header' | 'between_sections' | 'article_inline' | 'article_bottom' | 'sidebar'
+   slot_id: unique DOM id for rotator #}
+{% macro bbc_ad_slot(position, slot_id) %}
+{% set slot_ads = get_active_ads(position) %}
+{% if slot_ads %}
+<div class="bbc-ad-band bbc-ad-band--{{ position }}" role="region" aria-label="Advertisement">
+    <div class="bbc-ad-inner">
+        <div class="bbc-ad-label-row">
+            <span class="bbc-ad-label">Advertisement</span>
+        </div>
+        <div class="ad-wrapper bbc-ad-wrapper" id="{{ slot_id }}">
+            <div class="ad-slides-container bbc-ad-slides">
+                {% for ad in slot_ads %}
+                <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
+                   target="_blank" rel="nofollow sponsored"
+                   class="ad-slide-link bbc-ad-slide {% if loop.first %}active{% endif %}"
+                   data-index="{{ loop.index0 }}">
+                    <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
+                </a>
+                {% endfor %}
+            </div>
+            {% if slot_ads|length > 1 %}
+            <div class="ad-nav-dots bbc-ad-dots">
+                {% for ad in slot_ads %}
+                <button type="button" class="ad-nav-dot bbc-ad-dot {% if loop.first %}active{% endif %}"
+                        data-index="{{ loop.index0 }}"
+                        aria-label="Advertisement {{ loop.index }}"></button>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endmacro %}

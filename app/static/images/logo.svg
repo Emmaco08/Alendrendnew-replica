@@ -1,18 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" fill="none" role="img" aria-label="PSG Global Media">
-  <!-- Architectural 3-Tile Broadcast Monogram [P][S][G] -->
-  <rect x="4" y="12" width="52" height="56" rx="2" fill="#0D0E12"/>
-  <text x="30" y="53" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-1">P</text>
-
-  <rect x="62" y="12" width="52" height="56" rx="2" fill="#0D0E12"/>
-  <text x="88" y="53" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-1">S</text>
-
-  <rect x="120" y="12" width="52" height="56" rx="2" fill="#CC0000"/>
-  <text x="146" y="53" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-1">G</text>
-
-  <!-- Crisp Vertical Signal Rule -->
-  <rect x="188" y="14" width="2" height="52" fill="#D1D5DB"/>
-
-  <!-- Stacked Broadcast Wordmark -->
-  <text x="204" y="38" fill="#0D0E12" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="3.2">GLOBAL</text>
-  <text x="204" y="64" fill="#0D0E12" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="3.2">MEDIA</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 32" fill="none" role="img" aria-label="PSG Global Media">
+  <rect x="0" y="0" width="32" height="32" fill="#000000"/>
+  <text x="16" y="23.5" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="800">P</text>
+  <rect x="40" y="0" width="32" height="32" fill="#000000"/>
+  <text x="56" y="23.5" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="800">S</text>
+  <rect x="80" y="0" width="32" height="32" fill="#000000"/>
+  <text x="96" y="23.5" text-anchor="middle" fill="#FFFFFF" font-family="'Manrope', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="800">G</text>
 </svg>

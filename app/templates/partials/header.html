@@ -1,160 +1,171 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
-<header class="psg-header" id="psg-header">
-    <!-- Editorial Utility Bar -->
-    <div class="psg-topbar">
-        <div class="psg-topbar-inner">
-            <div class="psg-topbar-left">
-                <span class="psg-date psg-date--full">{{ current_datetime.strftime('%A, %B %d, %Y') if current_datetime is defined else '' }}</span>
-                <span class="psg-date psg-date--short">{{ current_datetime.strftime('%b %d, %Y') if current_datetime is defined else '' }}</span>
-                <span class="psg-topbar-sep" aria-hidden="true"></span>
-                <a href="tel:+2348148261585" class="psg-topbar-contact">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                    <span>{{ site_phone_primary }}</span>
+<header class="bbc-header" id="psg-header" role="banner">
+
+    <!-- TIER 1: Exact BBC Centered Monochrome Masthead Bar (81px desktop / 52px mobile) -->
+    <div class="bbc-header-top">
+        <div class="bbc-header-top-inner">
+
+            <!-- Left Controls: BBC Combined Menu + Search Icon Button -->
+            <div class="bbc-header-left">
+                <button type="button"
+                        id="mobile-menu-btn"
+                        class="bbc-menu-search-btn"
+                        aria-label="Open menu and search"
+                        aria-expanded="false"
+                        aria-controls="psg-mobile-drawer">
+                    <!-- Iconic BBC Combined Hamburger + Magnifying Glass Icon -->
+                    <svg width="46" height="26" viewBox="0 0 80 48" fill="none" aria-hidden="true">
+                        <rect x="6" y="10" width="26" height="3.5" fill="currentColor"/>
+                        <rect x="6" y="22" width="26" height="3.5" fill="currentColor"/>
+                        <rect x="6" y="34" width="26" height="3.5" fill="currentColor"/>
+                        <circle cx="56" cy="21" r="9.5" stroke="currentColor" stroke-width="3.5"/>
+                        <line x1="63" y1="28.5" x2="72" y2="37.5" stroke="currentColor" stroke-width="3.5" stroke-linecap="square"/>
+                    </svg>
+                </button>
+
+                {% if breaking %}
+                <a href="{{ url_for('main.article', slug=breaking[0].slug) }}" class="bbc-live-link">
+                    <span class="bbc-live-ring" aria-hidden="true"></span>
+                    <span>Live</span>
                 </a>
-                <span class="psg-topbar-sep psg-topbar-sep--xl" aria-hidden="true"></span>
-                <a href="mailto:{{ site_email }}" class="psg-topbar-contact psg-topbar-contact--xl">{{ site_email }}</a>
-            </div>
-            <div class="psg-topbar-actions">
-                <a href="{{ url_for('main.advertise') }}" class="psg-topbar-link psg-topbar-link--md">Advertise</a>
-                {% if current_user.is_authenticated %}
-                    <span class="psg-user-chip">
-                        {% if current_user.avatar %}
-                        <img src="{{ current_user.avatar }}" alt="{{ current_user.name }}">
-                        {% endif %}
-                        <span class="hidden sm:inline">{{ current_user.name }}</span>
-                    </span>
-                    {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
-                    <a href="{{ url_for('admin.dashboard') }}" class="psg-topbar-cta">Newsroom</a>
-                    {% endif %}
-                    <a href="{{ url_for('account.dashboard') }}" class="psg-topbar-link">My Account</a>
-                    <a href="{{ url_for('auth.logout') }}" class="psg-topbar-link">Logout</a>
                 {% else %}
-                    <a href="{{ url_for('auth.login') }}" class="psg-topbar-link">Sign In</a>
-                    <a href="{{ url_for('auth.register') }}" class="psg-topbar-cta">Subscribe Free</a>
+                <a href="{{ url_for('main.contact') }}" class="bbc-desk-contact-link">
+                    <span>Newsroom Desk</span>
+                </a>
                 {% endif %}
             </div>
+
+            <!-- Center Brand: Pure Monochrome [P][S][G] 3-Square BBC Mark -->
+            <div class="bbc-header-center">
+                <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
+                    {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) }}
+                </a>
+            </div>
+
+            <!-- Right Controls: Desktop Register + Sign In / Mobile Profile Icon -->
+            <div class="bbc-header-right">
+                <div class="bbc-auth-desktop">
+                    {% if current_user.is_authenticated %}
+                        {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                        <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid">Newsroom</a>
+                        {% endif %}
+                        <a href="{{ url_for('account.dashboard') }}" class="bbc-btn-text">{{ current_user.name }}</a>
+                        <a href="{{ url_for('auth.logout') }}" class="bbc-btn-text bbc-btn-text--muted">Sign Out</a>
+                    {% else %}
+                        <a href="{{ url_for('auth.register') }}" class="bbc-btn-solid">Register</a>
+                        <a href="{{ url_for('auth.login') }}" class="bbc-btn-text">Sign In</a>
+                    {% endif %}
+                </div>
+
+                <!-- Exact BBC Mobile Right Profile Icon -->
+                <a href="{% if current_user.is_authenticated %}{{ url_for('admin.dashboard') if current_user.role in ('admin','editor','author','reporter') else url_for('account.dashboard') }}{% else %}{{ url_for('auth.login') }}{% endif %}"
+                   class="bbc-mobile-profile-btn"
+                   aria-label="{% if current_user.is_authenticated %}My Account{% else %}Sign In{% endif %}">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="8" r="4"/>
+                        <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+                    </svg>
+                </a>
+            </div>
+
         </div>
     </div>
 
-    <!-- Main Masthead & Single-Line Navigation -->
-    <div class="psg-nav-row">
-        <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
-            {{ psg_logo(variant='light', size='md', show_motto=false) }}
-        </a>
+    <!-- TIER 2: Exact BBC Centered Single-Line Category Navigation Bar (Desktop 1024px+) -->
+    <nav class="bbc-nav-bar" aria-label="Primary sections">
+        <div class="bbc-nav-inner">
+            <a href="{{ url_for('main.index') }}"
+               class="bbc-nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}"
+               {% if request.endpoint == 'main.index' %}aria-current="page"{% endif %}>Home</a>
 
-        <nav class="psg-desktop-nav" aria-label="Primary navigation">
-            <a href="{{ url_for('main.index') }}" class="psg-nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
             {% for cat in categories[:7] %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}"
-               class="psg-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
+               class="bbc-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}"
+               {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}aria-current="page"{% endif %}>
                 {{ cat.name }}
             </a>
             {% endfor %}
+
             {% if categories|length > 7 %}
+            <span class="bbc-nav-divider" aria-hidden="true"></span>
+            {% for cat in categories[7:10] %}
+            <a href="{{ url_for('main.category', slug=cat.slug) }}"
+               class="bbc-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}"
+               {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}aria-current="page"{% endif %}>
+                {{ cat.name }}
+            </a>
+            {% endfor %}
+            {% endif %}
+
+            {% if categories|length > 10 %}
             <div class="psg-nav-more">
-                <button type="button" class="psg-nav-more-btn" aria-haspopup="true">
+                <button type="button" class="bbc-nav-link bbc-nav-more-btn" aria-haspopup="true">
                     <span>More</span>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </button>
                 <div class="psg-dropdown">
-                    {% for cat in categories[7:] %}
-                    <a href="{{ url_for('main.category', slug=cat.slug) }}">
-                        <span class="psg-mobile-dot" style="background-color: {{ cat.color or '#0E4AC4' }}"></span>
-                        <span>{{ cat.name }}</span>
-                    </a>
+                    {% for cat in categories[10:] %}
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a>
                     {% endfor %}
                 </div>
             </div>
             {% endif %}
-        </nav>
-
-        <div class="psg-header-actions">
-            <form action="{{ url_for('main.search') }}" method="GET" class="psg-search-form" role="search">
-                <input
-                    type="search"
-                    name="q"
-                    value="{{ request.args.get('q', '') }}"
-                    placeholder="Search stories..."
-                    aria-label="Search stories"
-                    class="psg-search-input"
-                >
-                <svg class="psg-search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                </svg>
-            </form>
-
-            <button type="button" id="mobile-menu-btn" class="psg-mobile-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="psg-mobile-drawer">
-                <svg width="21" height="21" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" d="M4 6h16M4 12h16M4 18h16"/>
-                </svg>
-            </button>
         </div>
-    </div>
-
-    <!-- Mobile Quick Section Strip -->
-    <nav class="psg-mobile-ribbon" aria-label="Quick categories">
-        <a href="{{ url_for('main.index') }}" class="psg-ribbon-pill {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
-        {% for cat in categories %}
-        <a href="{{ url_for('main.category', slug=cat.slug) }}"
-           class="psg-ribbon-pill {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
-            {{ cat.name }}
-        </a>
-        {% endfor %}
     </nav>
 </header>
 
-<!-- Mobile Slide-Over Drawer -->
-<div class="psg-mobile-drawer" id="psg-mobile-drawer" aria-hidden="true">
-    <div class="psg-mobile-backdrop" id="mobile-drawer-backdrop"></div>
-    <aside class="psg-mobile-panel" aria-label="Mobile menu">
-        <div class="psg-mobile-panel-head">
+<!-- Exact BBC Left Slide-Out Navigation & Search Drawer (Desktop + Mobile) -->
+<div class="bbc-drawer" id="psg-mobile-drawer" aria-hidden="true">
+    <div class="bbc-drawer-backdrop" id="mobile-drawer-backdrop"></div>
+    <aside class="bbc-drawer-panel" aria-label="Menu and search">
+        <div class="bbc-drawer-head">
             <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }}">
-                {{ psg_logo(variant='dark', size='sm', show_motto=false) }}
+                {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
             </a>
-            <button type="button" class="psg-mobile-close" id="mobile-drawer-close" aria-label="Close menu">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <button type="button" class="bbc-drawer-close" id="mobile-drawer-close" aria-label="Close menu">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
         </div>
 
-        <div class="psg-mobile-panel-body">
-            <form action="{{ url_for('main.search') }}" method="GET" class="psg-mobile-search" role="search">
-                <svg class="psg-search-icon" style="left:0.9rem;" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                </svg>
-                <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search articles..." aria-label="Search articles">
+        <div class="bbc-drawer-body">
+            <!-- BBC Search Bar Inside Drawer -->
+            <form action="{{ url_for('main.search') }}" method="GET" class="bbc-drawer-search" role="search">
+                <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search news, topics and more" aria-label="Search stories">
+                <button type="submit" aria-label="Search">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                </button>
             </form>
 
-            <div class="psg-mobile-links">
-                <a href="{{ url_for('main.index') }}" class="psg-mobile-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">
-                    <span>Home</span>
-                    <span class="psg-mobile-dot" style="background:#D94E1F;"></span>
-                </a>
+            <!-- Section Links -->
+            <nav class="bbc-drawer-nav" aria-label="All sections">
+                <a href="{{ url_for('main.index') }}" class="bbc-drawer-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
                 {% for cat in categories %}
                 <a href="{{ url_for('main.category', slug=cat.slug) }}"
-                   class="psg-mobile-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
-                    <span>{{ cat.name }}</span>
-                    <span class="psg-mobile-dot" style="background-color: {{ cat.color or '#0E4AC4' }}"></span>
+                   class="bbc-drawer-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
+                    {{ cat.name }}
                 </a>
                 {% endfor %}
-            </div>
+            </nav>
 
-            <div class="psg-mobile-contact">
-                <span class="psg-mobile-contact-title">Newsroom Desk</span>
+            <!-- Direct Newsroom Contacts -->
+            <div class="bbc-drawer-contact">
+                <span class="bbc-drawer-contact-title">PSG Newsroom Desk</span>
                 <a href="tel:+2348148261585">{{ site_phone_primary }}</a>
                 <a href="tel:+2347067141526">{{ site_phone_secondary }}</a>
                 <a href="mailto:{{ site_email }}">{{ site_email }}</a>
             </div>
 
-            <div class="psg-mobile-account">
+            <!-- Account Actions -->
+            <div class="bbc-drawer-account">
                 {% if current_user.is_authenticated %}
                     {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
-                    <a href="{{ url_for('admin.dashboard') }}" class="psg-mobile-btn psg-mobile-btn-primary">Newsroom Dashboard</a>
+                    <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid bbc-btn-block">Newsroom Studio</a>
                     {% endif %}
-                    <a href="{{ url_for('account.dashboard') }}" class="psg-mobile-btn psg-mobile-btn-secondary">My Account</a>
-                    <a href="{{ url_for('auth.logout') }}" class="psg-mobile-btn psg-mobile-btn-secondary">Log Out</a>
+                    <a href="{{ url_for('account.dashboard') }}" class="bbc-btn-outline bbc-btn-block">My Account</a>
+                    <a href="{{ url_for('auth.logout') }}" class="bbc-btn-outline bbc-btn-block">Sign Out</a>
                 {% else %}
-                    <a href="{{ url_for('auth.register') }}" class="psg-mobile-btn psg-mobile-btn-primary">Subscribe Free</a>
-                    <a href="{{ url_for('auth.login') }}" class="psg-mobile-btn psg-mobile-btn-secondary">Sign In</a>
+                    <a href="{{ url_for('auth.register') }}" class="bbc-btn-solid bbc-btn-block">Register</a>
+                    <a href="{{ url_for('auth.login') }}" class="bbc-btn-outline bbc-btn-block">Sign In</a>
                 {% endif %}
             </div>
         </div>
