@@ -1,703 +1,825 @@
-{% extends 'base.html' %}
+{% extends 'admin/base_admin.html' %}
 
-{% block title %}{% if article %}Edit Story{% else %}New Story{% endif %}{% endblock %}
+{% block title %}{% if article %}Edit Story{% else %}Write New Story{% endif %}{% endblock %}
+{% block page_title %}{% if article %}Editing Story{% else %}New Story Dispatch{% endif %}{% endblock %}
+{% block content_class %}nr-content--flush{% endblock %}
+
+{% block topbar_actions %}
+{% if article and article.status == 'published' %}
+<a href="{{ url_for('main.article', slug=article.slug) }}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm">View Live ↗</a>
+{% endif %}
+<button type="button" class="nr-btn nr-btn--sm" onclick="openWirePasteModal()">Smart Paste</button>
+<button type="button" class="nr-btn nr-btn--sm nr-btn--dark" onclick="openPreviewModal()">Live Preview</button>
+{% endblock %}
 
 {% block content %}
-<div class="editor-layout">
-    
-    <!-- TOP BAR -->
-    <div class="editor-topbar">
-        <div class="editor-topbar-left">
-            <a href="{{ url_for('admin.articles') }}" class="editor-back-btn">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </a>
-            <div>
-                <h1 class="editor-title">{% if article %}Editing Story{% else %}New Story{% endif %}</h1>
-                <div class="editor-status-row">
-                    {% if article %}
-                    <span class="editor-status-badge editor-status-{{ article.status }}">{{ article.status }}</span>
-                    {% endif %}
-                    <span class="editor-word-count" id="word-count">0 words</span>
-                    <span class="editor-auto-save" id="auto-save-indicator" style="display:none">Draft saved</span>
-                </div>
-            </div>
-        </div>
-        <div class="editor-topbar-right">
-            {% if article and article.status == 'published' %}
-            <a href="{{ url_for('main.article', slug=article.slug) }}" target="_blank" class="editor-btn editor-btn-ghost">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                View
-            </a>
+<form method="POST" id="story-editor-form"
+      action="{% if article %}{{ url_for('admin.edit_article', article_id=article.id) }}{% else %}{{ url_for('admin.new_article') }}{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="content_json" id="content-json-input" value="">
+    <input type="hidden" name="action" id="editor-action-input" value="save">
+
+    <!-- Sticky Newsroom Command Bar -->
+    <div class="ed-studio-bar">
+        <div class="ed-studio-metrics">
+            <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm">&larr; Stories</a>
+            {% if article %}
+            <span class="nr-badge nr-badge--{{ article.status }}">{{ article.status }}</span>
+            {% else %}
+            <span class="nr-badge nr-badge--draft">New Draft</span>
             {% endif %}
-            <button type="button" onclick="submitForm('save')" class="editor-btn editor-btn-ghost">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                Save Draft
-            </button>
-            <button type="button" onclick="submitForm('publish')" class="editor-btn editor-btn-primary">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 8"/></svg>
-                Publish
-            </button>
+            <span id="metric-words">0 words</span>
+            <span>&middot;</span>
+            <span id="metric-read">1 min read</span>
+            <span>&middot;</span>
+            <span id="metric-headline">Headline: 0 chars</span>
+        </div>
+
+        <div class="ed-studio-actions">
+            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save')">Save Draft</button>
+            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('review')">Submit Review</button>
+            {% if not article or current_user.can_publish(article) %}
+                {% if article and article.status == 'published' %}
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--danger" onclick="submitEditor('unpublish')">Unpublish</button>
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish')">Update Live</button>
+                {% else %}
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish')">Publish Live</button>
+                {% endif %}
+            {% endif %}
         </div>
     </div>
 
-    <!-- MAIN AREA -->
-    <div class="editor-main">
-        
-        <!-- WRITING AREA -->
-        <div class="editor-writing-area">
-            
-            <!-- Content Type -->
-            <div class="editor-type-row">
-                <span class="editor-type-label">Type</span>
-                {% set ctype = article.content_type if article else 'news' %}
-                <button type="button" onclick="selectType('news')" class="editor-type-btn {% if ctype == 'news' %}editor-type-active-news{% endif %}" id="type-btn-news">News</button>
-                <button type="button" onclick="selectType('article')" class="editor-type-btn {% if ctype == 'article' %}editor-type-active-article{% endif %}" id="type-btn-article">Article</button>
-            </div>
+    <!-- 3-Zone Editor Workspace -->
+    <div class="ed-workspace">
 
-            <!-- Title -->
-            <div class="editor-title-box">
-                <textarea id="article-title" placeholder="Write your headline..." rows="2" class="editor-headline-input">{{ article.title if article else '' }}</textarea>
-                <input type="text" id="article-subtitle" placeholder="Subtitle or deck (optional)" value="{{ article.subtitle if article else '' }}" class="editor-subtitle-input">
-            </div>
+        <!-- CENTER: Distraction-Free Writing Canvas -->
+        <div class="ed-canvas-col">
+            <div class="ed-canvas-inner">
 
-            <!-- Blocks -->
-            <div id="content-blocks" class="editor-blocks-container"></div>
+                <!-- Story Format Selector -->
+                {% set cur_type = article.content_type if article else 'news' %}
+                <div class="ed-type-switch" role="radiogroup" aria-label="Story format">
+                    {% for val, lbl in [('news', 'News'), ('feature', 'Feature'), ('article', 'Analysis'), ('opinion', 'Opinion')] %}
+                    <label class="ed-type-opt">
+                        <input type="radio" name="content_type" value="{{ val }}" {% if cur_type == val %}checked{% endif %}>
+                        <span>{{ lbl }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
 
-            <!-- Add buttons -->
-            <div class="editor-add-row">
-                <button type="button" onclick="addBlock('paragraph')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    Text
-                </button>
-                <button type="button" onclick="addBlock('heading')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
-                    Heading
-                </button>
-                <button type="button" onclick="addBlock('image')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                    Image
-                </button>
-                <button type="button" onclick="addBlock('video')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-                    Video
-                </button>
-                <button type="button" onclick="addBlock('quote')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>
-                    Quote
-                </button>
-                <button type="button" onclick="addBlock('list')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                    List
-                </button>
-                <button type="button" onclick="addBlock('pullquote')" class="editor-add-btn">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 11h-4a1 1 0 01-1-1V5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1z"/><path d="M20 11h-4a1 1 0 01-1-1V5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1z"/><path d="M6 15v-1a1 1 0 011-1h1"/><path d="M16 15v-1a1 1 0 011-1h1"/><path d="M8 19h8"/></svg>
-                    Pullquote
-                </button>
+                <!-- Headline & Standfirst -->
+                <input type="text"
+                       name="title"
+                       id="story-title"
+                       class="ed-headline-input"
+                       value="{{ article.title if article else '' }}"
+                       placeholder="Write a sharp, authoritative headline..."
+                       required
+                       autocomplete="off">
+
+                <textarea name="subtitle"
+                          id="story-subtitle"
+                          class="ed-subtitle-input"
+                          rows="2"
+                          placeholder="Standfirst / deck — summarize the core news angle in 1–2 sentences...">{{ article.subtitle if article and article.subtitle else '' }}</textarea>
+
+                <!-- Structured Content Blocks -->
+                <div class="ed-blocks-list" id="blocks-container"></div>
+
+                <!-- Add Block Dock -->
+                <div class="ed-add-dock">
+                    <span class="ed-add-label">+ Add Block</span>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('paragraph')">Paragraph</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('heading')">Subheading</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('image')">Image (R2)</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('video')">YouTube Video</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('quote')">Quote</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('pullquote')">Pullquote</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('list')">Bullet List</button>
+                </div>
+
             </div>
         </div>
 
-        <!-- SIDEBAR -->
-        <div class="editor-sidebar">
-            
-            <!-- Story Settings -->
-            <div class="editor-panel">
-                <h3 class="editor-panel-title">Story Settings</h3>
-                
-                <div class="editor-field">
-                    <label class="editor-label">Category</label>
-                    <select id="article-category" class="editor-select">
-                        <option value="">Select category</option>
+        <!-- RIGHT: Tabbed Newsroom Inspector (Publish | SEO & Brief | Revisions) -->
+        <aside class="ed-inspector" aria-label="Story inspector">
+            <div class="ed-insp-tabs" role="tablist">
+                <button type="button" class="ed-insp-tab is-active" data-insp="insp-publish">Publish</button>
+                <button type="button" class="ed-insp-tab" data-insp="insp-seo">SEO &amp; Brief</button>
+                <button type="button" class="ed-insp-tab" data-insp="insp-revisions">Revisions ({{ revisions|length }})</button>
+            </div>
+
+            <!-- TAB 1: PUBLISH & PLACEMENT -->
+            <div class="ed-insp-pane" id="insp-publish">
+
+                <!-- Editorial Readiness Checklist -->
+                <div class="ed-insp-box">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <h3 class="ed-insp-title">Editorial Readiness</h3>
+                        <span id="readiness-score" style="font-size:0.74rem;font-weight:800;color:var(--nr-crimson);">0/5</span>
+                    </div>
+                    <div style="height:5px;background:var(--nr-border);border-radius:99px;overflow:hidden;">
+                        <div id="readiness-bar" style="height:100%;width:0%;background:var(--nr-green);transition:width 180ms ease;"></div>
+                    </div>
+                    <ul class="ed-checklist" id="readiness-list">
+                        <li class="ed-check-item" data-chk="headline"><span>○</span> Clear headline (20+ chars)</li>
+                        <li class="ed-check-item" data-chk="category"><span>○</span> News desk assigned</li>
+                        <li class="ed-check-item" data-chk="image"><span>○</span> Featured image attached</li>
+                        <li class="ed-check-item" data-chk="alt"><span>○</span> Image alt text for accessibility</li>
+                        <li class="ed-check-item" data-chk="words"><span>○</span> Story body (100+ words)</li>
+                    </ul>
+                </div>
+
+                <!-- Desk / Category -->
+                <div class="ed-insp-box">
+                    <label class="nr-label" for="category_id">News Desk (Category)</label>
+                    <select name="category_id" id="category_id" class="nr-select" style="width:100%;">
+                        <option value="">— Select News Desk —</option>
                         {% for cat in categories %}
                         <option value="{{ cat.id }}" {% if article and article.category_id == cat.id %}selected{% endif %}>{{ cat.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
 
-                <div class="editor-field editor-field-row">
-                    <span class="editor-label">Show in Hero</span>
-                    <label class="editor-switch">
-                        <input type="checkbox" id="article-featured" {% if article and article.is_featured %}checked{% endif %}>
-                        <span class="editor-switch-slider"></span>
+                <!-- Front-Page & Breaking Placement -->
+                <div class="ed-insp-box">
+                    <h3 class="ed-insp-title">Front-Page Placement</h3>
+                    <label class="ed-toggle-row">
+                        <span>Hero Lead / Featured Pool</span>
+                        <input type="checkbox" name="is_featured" {% if article and article.is_featured %}checked{% endif %}>
                     </label>
-                </div>
-
-                <div class="editor-field editor-field-row">
-                    <span class="editor-label">Editor's Pick</span>
-                    <label class="editor-switch">
-                        <input type="checkbox" id="article-editors-pick" {% if article and article.is_editors_pick %}checked{% endif %}>
-                        <span class="editor-switch-slider"></span>
+                    <label class="ed-toggle-row">
+                        <span>Spotlight / Editor's Pick (Dark Band)</span>
+                        <input type="checkbox" name="is_editors_pick" {% if article and article.is_editors_pick %}checked{% endif %}>
                     </label>
-                </div>
-
-                <div class="editor-field editor-field-row">
-                    <span class="editor-label">Breaking News</span>
-                    <label class="editor-switch">
-                        <input type="checkbox" id="article-breaking" {% if article and article.is_breaking %}checked{% endif %} onchange="toggleBreakingOptions()">
-                        <span class="editor-switch-slider"></span>
+                    <label class="ed-toggle-row" style="color:var(--nr-crimson);">
+                        <span>Breaking News Ticker Banner</span>
+                        <input type="checkbox" name="is_breaking" id="is-breaking-toggle" {% if article and article.is_breaking %}checked{% endif %}>
                     </label>
-                </div>
-
-                <div id="breaking-options" style="display:{% if article and article.is_breaking %}block{% else %}none{% endif %}; margin-top:0.5rem;">
-                    <label class="editor-label">Duration</label>
-                    <div class="editor-duration-row">
-                        <button type="button" onclick="setBreakingDuration(1)" class="editor-duration-btn" id="dur-1">1h</button>
-                        <button type="button" onclick="setBreakingDuration(2)" class="editor-duration-btn" id="dur-2">2h</button>
-                        <button type="button" onclick="setBreakingDuration(3)" class="editor-duration-btn editor-duration-active" id="dur-3">3h</button>
-                        <button type="button" onclick="setBreakingDuration(6)" class="editor-duration-btn" id="dur-6">6h</button>
-                        <button type="button" onclick="setBreakingDuration(12)" class="editor-duration-btn" id="dur-12">12h</button>
-                        <button type="button" onclick="setBreakingDuration(24)" class="editor-duration-btn" id="dur-24">24h</button>
-                    </div>
-                    <div class="editor-duration-custom">
-                        <input type="number" id="custom-duration" placeholder="Custom minutes" min="1" max="1440" class="editor-input" style="width:140px;">
-                        <button type="button" onclick="setBreakingDurationCustom()" class="editor-btn editor-btn-ghost editor-btn-sm">Set</button>
+                    <div id="breaking-duration-wrap" style="{% if not (article and article.is_breaking) %}display:none;{% endif %}padding-top:0.25rem;">
+                        <label class="nr-label" for="breaking_duration">Breaking Alert Duration</label>
+                        <select name="breaking_duration" id="breaking_duration" class="nr-select" style="width:100%;">
+                            <option value="60">1 Hour</option>
+                            <option value="180" selected>3 Hours</option>
+                            <option value="360">6 Hours</option>
+                            <option value="720">12 Hours</option>
+                            <option value="1440">24 Hours</option>
+                        </select>
                     </div>
                 </div>
-            </div>
 
-            <!-- Featured Image -->
-            <div class="editor-panel">
-                <h3 class="editor-panel-title">Featured Image</h3>
-                
-                <div id="featured-image-preview" class="editor-image-preview">
-                    {% if article and article.featured_image %}
-                    <img src="{{ article.featured_image }}" alt="Featured">
-                    {% else %}
-                    <div class="editor-image-empty">
-                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#CBD5E1" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                        <span>No image</span>
+                <!-- Featured Image (Cloudflare R2 Upload + Picker) -->
+                <div class="ed-insp-box">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <h3 class="ed-insp-title">Featured Image</h3>
+                        <button type="button" class="nr-btn nr-btn--sm" onclick="openMediaPicker('featured')">Media Library</button>
+                    </div>
+
+                    <div id="featured-preview-wrap" style="{% if not (article and article.featured_image) %}display:none;{% endif %}position:relative;">
+                        <img id="featured-preview-img"
+                             src="{{ article.featured_image if article and article.featured_image else '' }}"
+                             alt=""
+                             style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:3px;display:block;background:#141414;">
+                        <button type="button" onclick="clearFeaturedImage()"
+                                style="position:absolute;top:6px;right:6px;background:rgba(13,14,18,0.8);color:#fff;border:none;border-radius:2px;padding:0.2rem 0.5rem;font-size:0.72rem;font-weight:700;cursor:pointer;">
+                            Remove
+                        </button>
+                    </div>
+
+                    <div class="ed-dropzone" id="featured-dropzone" onclick="document.getElementById('featured-file-input').click()">
+                        <input type="file" id="featured-file-input" accept="image/*" style="display:none;">
+                        <div style="font-size:0.8rem;font-weight:700;color:var(--nr-ink);">Drop image or click to upload to R2</div>
+                        <div style="font-size:0.72rem;color:var(--nr-ink-muted);margin-top:0.2rem;">Auto-optimized to WebP on Cloudflare R2</div>
+                    </div>
+
+                    <input type="url" name="featured_image" id="featured-image-url" class="nr-input"
+                           placeholder="Or paste image URL (https://...)"
+                           value="{{ article.featured_image if article and article.featured_image else '' }}">
+                    <input type="text" name="featured_image_alt" id="featured-image-alt" class="nr-input"
+                           placeholder="Alt text (describes photo for accessibility & SEO)"
+                           value="{{ article.featured_image_alt if article and article.featured_image_alt else '' }}">
+                    <input type="text" name="featured_image_caption" id="featured-image-caption" class="nr-input"
+                           placeholder="Photo caption"
+                           value="{{ article.featured_image_caption if article and article.featured_image_caption else '' }}">
+                    <input type="text" name="featured_image_credit" id="featured-image-credit" class="nr-input"
+                           placeholder="Photo credit (e.g. PSG Global Media / Reuters)"
+                           value="{{ article.featured_image_credit if article and article.featured_image_credit else '' }}">
+                </div>
+
+                <!-- Scheduling & Change Note -->
+                <div class="ed-insp-box">
+                    <label class="nr-label" for="publish_at">Schedule Publish (UTC)</label>
+                    <input type="datetime-local" name="publish_at" id="publish_at" class="nr-input" style="width:100%;"
+                           value="{{ article.publish_at.strftime('%Y-%m-%dT%H:%M') if article and article.publish_at else '' }}">
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('schedule')">Schedule Story</button>
+
+                    {% if article %}
+                    <div style="margin-top:0.5rem;">
+                        <label class="nr-label" for="change_summary">Revision Note</label>
+                        <input type="text" name="change_summary" id="change_summary" class="nr-input" style="width:100%;" placeholder="What changed in this edit?">
                     </div>
                     {% endif %}
                 </div>
 
-                <input type="hidden" id="featured-image-url" value="{{ article.featured_image if article else '' }}">
-
-                <div class="editor-image-actions">
-                    <button type="button" onclick="document.getElementById('featured-upload').click()" class="editor-btn editor-btn-ghost editor-btn-sm">Upload</button>
-                    <button type="button" onclick="openMediaModal('featured')" class="editor-btn editor-btn-ghost editor-btn-sm">Browse</button>
-                    <button type="button" onclick="pasteImageUrl()" class="editor-btn editor-btn-ghost editor-btn-sm">From URL</button>
-                    <input type="file" id="featured-upload" accept="image/*" class="editor-hidden-input" onchange="uploadFeaturedImage(this)">
-                </div>
-
-                <input type="text" id="featured-url-manual" placeholder="Image URL" value="{{ article.featured_image if article else '' }}" class="editor-input editor-input-mt">
-                <input type="text" id="featured-alt" placeholder="Alt text" value="{{ article.featured_image_alt if article else '' }}" class="editor-input editor-input-mt">
-                <input type="text" id="featured-caption" placeholder="Caption (optional)" value="{{ article.featured_image_caption if article else '' }}" class="editor-input editor-input-mt">
-                <input type="text" id="featured-credit" placeholder="Credit" value="{{ article.featured_image_credit if article else '' }}" class="editor-input editor-input-mt">
             </div>
 
-            {% if article %}
-            <div class="editor-panel">
-                <h3 class="editor-panel-title">Revision</h3>
-                <div class="editor-field">
-                    <label class="editor-label">Change Summary</label>
-                    <input type="text" id="change-summary" placeholder="What changed?" class="editor-input">
+            <!-- TAB 2: SEO, STORY HIGHLIGHTS & LIVE SOCIAL PREVIEW -->
+            <div class="ed-insp-pane" id="insp-seo" hidden>
+                <div class="ed-insp-box">
+                    <label class="nr-label" for="ai_summary">At-a-Glance Summary (Meta &amp; Lead Box)</label>
+                    <textarea name="ai_summary" id="ai_summary" class="nr-textarea" rows="3" style="width:100%;"
+                              placeholder="1–2 crisp sentences summarizing why this story matters...">{{ article.ai_summary if article and article.ai_summary else '' }}</textarea>
                 </div>
-                <div class="editor-meta-text">
-                    <p>Revisions: {{ article.revisions.count() }}</p>
-                    {% if article.published_at %}<p>Published: {{ article.published_at|datetime }}</p>{% endif %}
+
+                <div class="ed-insp-box">
+                    <label class="nr-label" for="ai_bullets">Story Highlights / Key Takeaways (1 per line)</label>
+                    <textarea name="ai_bullets" id="ai_bullets" class="nr-textarea" rows="4" style="width:100%;"
+                              placeholder="Key takeaway 1&#10;Key takeaway 2&#10;Key takeaway 3">{% if article and article.ai_bullets and article.ai_bullets is iterable and article.ai_bullets is not string %}{{ article.ai_bullets | join('\n') }}{% endif %}</textarea>
+                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Renders as the BBC/CNN crimson-ruled "Story Highlights" box at the top of the article.</span>
+                </div>
+
+                <div class="ed-insp-box">
+                    <label class="nr-label" for="ai_tags">Topics / Tags (comma-separated)</label>
+                    <input type="text" name="ai_tags" id="ai_tags" class="nr-input" style="width:100%;"
+                           placeholder="Nigeria, Economy, Lagos, Policy"
+                           value="{% if article and article.ai_tags and article.ai_tags is iterable and article.ai_tags is not string %}{{ article.ai_tags | join(', ') }}{% endif %}">
+                </div>
+
+                <!-- Live Google Search Preview -->
+                <div class="ed-insp-box">
+                    <h3 class="ed-insp-title">Google Search Preview</h3>
+                    <div class="ed-serp-card">
+                        <div class="ed-serp-url">{{ site_url }}/article/<span id="serp-slug">{{ article.slug if article else 'your-story-headline' }}</span></div>
+                        <div class="ed-serp-title" id="serp-title">{{ article.title if article else 'Your Headline Appears Here' }} | {{ site_name }}</div>
+                        <div class="ed-serp-desc" id="serp-desc">{{ article.subtitle if article and article.subtitle else 'Write a standfirst or At-a-Glance summary to control how Google displays this story.' }}</div>
+                    </div>
+                </div>
+
+                <!-- Live WhatsApp / X Social Card Preview -->
+                <div class="ed-insp-box">
+                    <h3 class="ed-insp-title">WhatsApp &amp; X Share Card</h3>
+                    <div class="ed-social-card">
+                        <img id="social-preview-img" class="ed-social-img"
+                             src="{{ article.featured_image if article and article.featured_image else url_for('static', filename='images/logo.jpg') }}"
+                             alt="">
+                        <div class="ed-social-body">
+                            <div class="ed-social-domain">PSG GLOBAL MEDIA</div>
+                            <div class="ed-social-title" id="social-title">{{ article.title if article else 'Your Headline Appears Here' }}</div>
+                        </div>
+                    </div>
                 </div>
             </div>
-            {% endif %}
 
-        </div>
+            <!-- TAB 3: REVISION HISTORY -->
+            <div class="ed-insp-pane" id="insp-revisions" hidden>
+                <div class="ed-insp-box">
+                    <h3 class="ed-insp-title">Saved Revisions</h3>
+                    {% if revisions %}
+                    <ul class="nr-list-clean">
+                        {% for rev in revisions %}
+                        <li style="flex-direction:column;align-items:stretch;gap:0.35rem;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong>Rev #{{ rev.revision_number }}</strong>
+                                <span style="font-size:0.72rem;color:var(--nr-ink-muted);">{{ rev.created_at|timeago }}</span>
+                            </div>
+                            <div style="font-size:0.78rem;color:var(--nr-ink-secondary);">{{ rev.change_summary or 'Editorial save' }}</div>
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <span style="font-size:0.72rem;color:var(--nr-ink-muted);">By {{ rev.created_by.name if rev.created_by else 'Editor' }}</span>
+                                <button type="button" class="nr-btn nr-btn--sm"
+                                        data-rev-url="{{ url_for('admin.restore_revision', article_id=article.id, rev_id=rev.id) }}"
+                                        data-rev-num="{{ rev.revision_number }}"
+                                        onclick="restoreRevision(this)">
+                                    Restore
+                                </button>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <p style="font-size:0.8rem;color:var(--nr-ink-muted);margin:0;">Every time you save changes to a story, a restore point is recorded automatically here.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </aside>
     </div>
-</div>
-
-<!-- MEDIA BROWSER MODAL -->
-<div class="modal-overlay" id="media-modal">
-    <div class="modal-box modal-box-wide">
-        <div class="modal-header">
-            <h3 class="modal-title">Media Library</h3>
-            <button class="modal-close" onclick="closeMediaModal()">&times;</button>
-        </div>
-        <div class="modal-search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" id="media-search" placeholder="Search images..." oninput="mediaPage=1;loadMedia()">
-        </div>
-        <div class="modal-media-grid" id="modal-media-grid">
-            <p style="text-align:center;color:#94A3B8;padding:2rem;">Loading...</p>
-        </div>
-        <div class="modal-media-load" id="modal-load-more" style="display:none;">
-            <button type="button" onclick="loadMedia(true)" class="editor-btn editor-btn-ghost">Load More</button>
-        </div>
-    </div>
-</div>
-
-<!-- HIDDEN FORM -->
-<form id="editor-form" method="POST" action="{{ url_for('admin.edit_article', article_id=article.id) if article else url_for('admin.new_article') }}">
-    <input type="hidden" name="title" id="f-title">
-    <input type="hidden" name="subtitle" id="f-subtitle">
-    <input type="hidden" name="content_type" id="f-ctype">
-    <input type="hidden" name="content_json" id="f-content">
-    <input type="hidden" name="category_id" id="f-category">
-    <input type="hidden" name="is_featured" id="f-featured">
-    <input type="hidden" name="is_editors_pick" id="f-epick">
-    <input type="hidden" name="is_breaking" id="f-breaking">
-    <input type="hidden" name="featured_image" id="f-fimage">
-    <input type="hidden" name="featured_image_alt" id="f-falt">
-    <input type="hidden" name="featured_image_caption" id="f-fcap">
-    <input type="hidden" name="featured_image_credit" id="f-fcredit">
-    <input type="hidden" name="change_summary" id="f-csummary">
-    <input type="hidden" name="action" id="f-action">
-    <input type="hidden" name="breaking_duration" id="f-breaking-duration" value="180">
 </form>
+
+<!-- Standalone Non-Nested Form for Revision Restore -->
+<form id="revision-restore-form" method="POST" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</form>
+
+<!-- MODAL 1: SMART WIRE PASTE -->
+<div class="nr-modal-backdrop" id="wire-paste-modal">
+    <div class="nr-modal">
+        <div class="nr-modal-head">
+            <h3>Smart Wire Paste</h3>
+            <button type="button" class="nr-modal-close" onclick="closeModal('wire-paste-modal')">&times;</button>
+        </div>
+        <div class="nr-modal-body">
+            <p style="font-size:0.84rem;color:var(--nr-ink-muted);margin-top:0;">Paste a full press release or wire report below. Blank lines automatically split into clean, reorderable paragraph blocks.</p>
+            <textarea id="wire-paste-input" class="nr-textarea" rows="10" style="width:100%;" placeholder="Paste your story text here..."></textarea>
+        </div>
+        <div class="nr-modal-foot">
+            <button type="button" class="nr-btn" onclick="closeModal('wire-paste-modal')">Cancel</button>
+            <button type="button" class="nr-btn nr-btn--primary" onclick="applyWirePaste()">Insert Paragraph Blocks</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: LIVE BROADCAST ARTICLE PREVIEW -->
+<div class="nr-modal-backdrop" id="preview-modal">
+    <div class="nr-modal nr-modal--wide">
+        <div class="nr-modal-head">
+            <h3>Live Broadcast Story Preview</h3>
+            <button type="button" class="nr-modal-close" onclick="closeModal('preview-modal')">&times;</button>
+        </div>
+        <div class="nr-modal-body" id="preview-modal-body" style="padding:2rem clamp(1.25rem,4vw,3.5rem);background:#FFFFFF;"></div>
+        <div class="nr-modal-foot">
+            <button type="button" class="nr-btn nr-btn--dark" onclick="closeModal('preview-modal')">Close Preview</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: CLOUDFLARE R2 MEDIA PICKER -->
+<div class="nr-modal-backdrop" id="media-picker-modal">
+    <div class="nr-modal nr-modal--wide">
+        <div class="nr-modal-head">
+            <h3>Cloudflare R2 Media Library</h3>
+            <button type="button" class="nr-modal-close" onclick="closeModal('media-picker-modal')">&times;</button>
+        </div>
+        <div class="nr-modal-body">
+            <div style="display:flex;gap:0.6rem;margin-bottom:1rem;">
+                <input type="search" id="media-picker-search" class="nr-input" style="flex:1;" placeholder="Search media filename...">
+                <button type="button" class="nr-btn nr-btn--dark" onclick="loadMediaPicker(1)">Search</button>
+            </div>
+            <div class="nr-media-grid" id="media-picker-grid"></div>
+        </div>
+    </div>
+</div>
 
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-// ============================================
-// STATE
-// ============================================
-let contentBlocks = [];
-let selectedContentType = '{{ article.content_type if article else "news" }}';
-let mediaPage = 1;
-let mediaTarget = 'featured'; // 'featured' or block index
-let mediaSearchQuery = '';
+// Initial blocks from server (or one empty paragraph)
+let blocks = {{ (article.content_blocks if article and article.content_blocks else [{'type': 'paragraph', 'content': ''}]) | tojson }};
+if (!Array.isArray(blocks) || blocks.length === 0) {
+    blocks = [{ type: 'paragraph', content: '' }];
+}
 
-{% if article and article.content_blocks %}
-contentBlocks = {{ article.content_blocks | tojson | safe }};
-{% endif %}
+let mediaPickerTarget = 'featured'; // 'featured' or block index
 
-// ============================================
-// RENDER BLOCKS
-// ============================================
+function escapeAttr(val) {
+    return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeHtml(val) {
+    const d = document.createElement('div');
+    d.textContent = String(val || '');
+    return d.innerHTML;
+}
 
 function renderBlocks() {
-    const container = document.getElementById('content-blocks');
+    const container = document.getElementById('blocks-container');
     container.innerHTML = '';
-    contentBlocks.forEach((block, index) => {
-        container.appendChild(createBlock(block, index));
-    });
-    updateWordCount();
-}
 
-function createBlock(block, index) {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'editor-block';
-    wrapper.dataset.index = index;
-    
-    let html = '';
-    const type = block.type || 'paragraph';
-    
-    html += `<div class="editor-block-header">
-        <span class="editor-block-type">${type}</span>
-        <button type="button" onclick="removeBlock(${index})" class="editor-block-remove">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-        </button>
-    </div>`;
-    
-    if (type === 'paragraph') {
-        html += `
-            <div class="editor-para-toolbar">
-                <button type="button" onclick="formatText('bold', ${index})" class="editor-format-btn" title="Bold (Ctrl+B)"><strong>B</strong></button>
-                <button type="button" onclick="formatText('italic', ${index})" class="editor-format-btn" title="Italic (Ctrl+I)"><em>I</em></button>
-                <button type="button" onclick="formatText('underline', ${index})" class="editor-format-btn" title="Underline (Ctrl+U)"><u>U</u></button>
-                <span class="editor-format-sep"></span>
-                <button type="button" onclick="insertLink(${index})" class="editor-format-btn" title="Insert Link">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
-                </button>
-            </div>
-            <div class="editor-para-content" contenteditable="true" id="para-${index}" oninput="updateParaBlock(${index})">${block.content || ''}</div>`;
-    } else if (type === 'heading') {
-        html += `<input type="text" value="${escHtml(block.content || '')}" onchange="updateBlock(${index},'content',this.value)" placeholder="Section heading..." class="editor-heading-input">`;
-    } else if (type === 'image') {
-        html += `
-            <div class="editor-image-block">
-                ${block.url ? `<div class="editor-block-image"><img src="${block.url}" alt="${escHtml(block.alt || '')}"></div>` : '<div class="editor-image-empty"><span>No image</span></div>'}
-                <div class="editor-image-row">
-                    <input type="text" value="${escHtml(block.url || '')}" onchange="updateBlock(${index},'url',this.value);renderBlocks()" placeholder="Image URL" class="editor-input-flex" id="img-url-${index}">
-                    <button type="button" onclick="document.getElementById('bimg-${index}').click()" class="editor-btn editor-btn-ghost editor-btn-sm">Upload</button>
-                    <button type="button" onclick="openMediaModal(${index})" class="editor-btn editor-btn-ghost editor-btn-sm">Browse</button>
-                    <input type="file" id="bimg-${index}" accept="image/*" class="editor-hidden-input" onchange="uploadBlockImage(this,${index})">
+    blocks.forEach((blk, idx) => {
+        const el = document.createElement('div');
+        el.className = 'ed-block';
+        el.dataset.index = idx;
+
+        let extraTools = '';
+        if (blk.type === 'paragraph') {
+            extraTools = `
+                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('bold')" title="Bold"><strong>B</strong></button>
+                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('italic')" title="Italic"><em>I</em></button>
+                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('underline')" title="Underline"><u>U</u></button>
+                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtLink()" title="Insert Link">Link</button>
+            `;
+        }
+
+        const headerHtml = `
+            <div class="ed-block-bar">
+                <span class="ed-block-type">${idx + 1}. ${escapeHtml(blk.type)}</span>
+                <div class="ed-block-tools">
+                    ${extraTools}
+                    <button type="button" class="ed-tool-btn" onclick="moveBlock(${idx}, -1)" title="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" class="ed-tool-btn" onclick="moveBlock(${idx}, 1)" title="Move down" ${idx === blocks.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" class="ed-tool-btn" onclick="duplicateBlock(${idx})" title="Duplicate">Copy</button>
+                    <button type="button" class="ed-tool-btn ed-tool-btn--del" onclick="removeBlock(${idx})" title="Delete">&times;</button>
                 </div>
-                <input type="text" value="${escHtml(block.alt || '')}" onchange="updateBlock(${index},'alt',this.value)" placeholder="Alt text" class="editor-input editor-input-mt">
-                <input type="text" value="${escHtml(block.caption || '')}" onchange="updateBlock(${index},'caption',this.value)" placeholder="Caption (optional)" class="editor-input editor-input-mt">
-                <input type="text" value="${escHtml(block.credit || '')}" onchange="updateBlock(${index},'credit',this.value)" placeholder="Credit" class="editor-input editor-input-mt">
+            </div>
+        `;
+
+        let bodyHtml = '';
+        if (blk.type === 'paragraph') {
+            bodyHtml = `<div class="ed-block-body">
+                <div class="ed-rich-text" contenteditable="true" data-placeholder="Write paragraph text here..." oninput="updateParagraph(${idx}, this)">${blk.content || ''}</div>
             </div>`;
-    } else if (type === 'video') {
-        html += `
-            <div class="editor-image-block">
-                ${block.url ? `<div class="editor-block-image"><div class="editor-video-preview"><iframe src="${getYouTubeEmbed(block.url)}" frameborder="0" allowfullscreen></iframe></div></div>` : '<div class="editor-image-empty"><span>Enter YouTube URL</span></div>'}
-                <input type="text" value="${escHtml(block.url || '')}" onchange="updateBlock(${index},'url',this.value);renderBlocks()" placeholder="YouTube URL" class="editor-input">
-                <input type="text" value="${escHtml(block.title || '')}" onchange="updateBlock(${index},'title',this.value)" placeholder="Video title (optional)" class="editor-input editor-input-mt">
-                <input type="text" value="${escHtml(block.caption || '')}" onchange="updateBlock(${index},'caption',this.value)" placeholder="Caption (optional)" class="editor-input editor-input-mt">
+        } else if (blk.type === 'heading') {
+            bodyHtml = `<div class="ed-block-body">
+                <input type="text" class="nr-input" style="width:100%;font-family:var(--font-serif);font-size:1.25rem;font-weight:800;border:none;padding:0.2rem 0;"
+                       placeholder="Section subheading..." value="${escapeAttr(blk.content)}" oninput="blocks[${idx}].content = this.value; updateMetrics();">
             </div>`;
-    } else if (type === 'quote') {
-        html += `
-            <textarea onchange="updateBlock(${index},'text',this.value)" class="editor-quote-input" placeholder="Quote text...">${escHtml(block.text || '')}</textarea>
-            <input type="text" value="${escHtml(block.attribution || '')}" onchange="updateBlock(${index},'attribution',this.value)" placeholder="Attribution" class="editor-input editor-input-mt">`;
-    } else if (type === 'list') {
-        const items = Array.isArray(block.items) && block.items.length > 0 ? block.items : [''];
-        html += `<div id="list-${index}">`;
-        items.forEach((item, i) => {
-            html += `<div class="editor-list-item">
-                <span class="editor-list-bullet">•</span>
-                <input type="text" value="${escHtml(item)}" onchange="updateListItem(${index},${i},this.value)" class="editor-list-input" placeholder="List item...">
-                <button type="button" onclick="removeListItem(${index},${i})" class="editor-list-remove">×</button>
+        } else if (blk.type === 'image') {
+            const preview = blk.url ? `<img src="${escapeAttr(blk.url)}" style="width:100%;max-height:280px;object-fit:cover;border-radius:3px;margin-bottom:0.6rem;background:#141414;">` : '';
+            bodyHtml = `<div class="ed-block-body" style="display:flex;flex-direction:column;gap:0.5rem;">
+                ${preview}
+                <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+                    <label class="nr-btn nr-btn--sm nr-btn--dark" style="cursor:pointer;">
+                        Upload to R2
+                        <input type="file" accept="image/*" style="display:none;" onchange="uploadBlockImage(${idx}, this)">
+                    </label>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="openMediaPicker(${idx})">Pick from Library</button>
+                    <input type="url" class="nr-input" style="flex:1;min-width:180px;" placeholder="Image URL (https://...)" value="${escapeAttr(blk.url)}" onchange="blocks[${idx}].url = this.value; renderBlocks();">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.45rem;">
+                    <input type="text" class="nr-input" placeholder="Caption" value="${escapeAttr(blk.caption)}" oninput="blocks[${idx}].caption = this.value;">
+                    <input type="text" class="nr-input" placeholder="Credit / Source" value="${escapeAttr(blk.credit)}" oninput="blocks[${idx}].credit = this.value;">
+                </div>
+                <input type="text" class="nr-input" placeholder="Alt text (accessibility)" value="${escapeAttr(blk.alt)}" oninput="blocks[${idx}].alt = this.value;">
             </div>`;
-        });
-        html += `</div><button type="button" onclick="addListItem(${index})" class="editor-add-list-item">+ Add item</button>`;
-    } else if (type === 'pullquote') {
-        html += `<textarea onchange="updateBlock(${index},'content',this.value)" class="editor-pullquote-input" placeholder="Pullquote...">${escHtml(block.content || '')}</textarea>`;
-    }
-    
-    wrapper.innerHTML = html;
-    return wrapper;
+        } else if (blk.type === 'video') {
+            const embedUrl = toYoutubeEmbed(blk.url || '');
+            bodyHtml = `<div class="ed-block-body" style="display:flex;flex-direction:column;gap:0.5rem;">
+                ${embedUrl ? `<div style="aspect-ratio:16/9;background:#000;"><iframe src="${escapeAttr(embedUrl)}" style="width:100%;height:100%;border:0;" allowfullscreen></iframe></div>` : ''}
+                <input type="url" class="nr-input" placeholder="YouTube URL (https://www.youtube.com/watch?v=... or youtu.be/...)" value="${escapeAttr(blk.url)}" onchange="blocks[${idx}].url = this.value; renderBlocks();">
+                <input type="text" class="nr-input" placeholder="Video caption" value="${escapeAttr(blk.caption)}" oninput="blocks[${idx}].caption = this.value;">
+            </div>`;
+        } else if (blk.type === 'quote') {
+            bodyHtml = `<div class="ed-block-body" style="display:flex;flex-direction:column;gap:0.5rem;border-left:3px solid #0D0E12;padding-left:0.9rem;">
+                <textarea class="nr-textarea" rows="3" style="font-family:var(--font-serif);font-style:italic;" placeholder="Quoted statement..." oninput="blocks[${idx}].text = this.value; updateMetrics();">${escapeHtml(blk.text)}</textarea>
+                <input type="text" class="nr-input" placeholder="— Attribution (Name, Title)" value="${escapeAttr(blk.attribution)}" oninput="blocks[${idx}].attribution = this.value;">
+            </div>`;
+        } else if (blk.type === 'pullquote') {
+            bodyHtml = `<div class="ed-block-body">
+                <textarea class="nr-textarea" rows="2" style="width:100%;font-family:var(--font-serif);font-size:1.15rem;font-weight:700;color:var(--nr-crimson);" placeholder="High-impact pullquote highlight..." oninput="blocks[${idx}].content = this.value; updateMetrics();">${escapeHtml(blk.content)}</textarea>
+            </div>`;
+        } else if (blk.type === 'list') {
+            const items = Array.isArray(blk.items) ? blk.items : [''];
+            const rows = items.map((it, li) => `
+                <div style="display:flex;gap:0.4rem;margin-bottom:0.4rem;">
+                    <input type="text" class="nr-input" style="flex:1;" placeholder="Bullet point..." value="${escapeAttr(it)}" oninput="blocks[${idx}].items[${li}] = this.value; updateMetrics();">
+                    <button type="button" class="ed-tool-btn ed-tool-btn--del" onclick="removeListItem(${idx}, ${li})">&times;</button>
+                </div>
+            `).join('');
+            bodyHtml = `<div class="ed-block-body">
+                ${rows}
+                <button type="button" class="nr-btn nr-btn--sm" onclick="addListItem(${idx})">+ Add Bullet</button>
+            </div>`;
+        }
+
+        el.innerHTML = headerHtml + bodyHtml;
+        container.appendChild(el);
+    });
+
+    updateMetrics();
 }
 
-function escHtml(text) {
-    if (!text) return '';
-    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function getYouTubeEmbed(url) {
+function toYoutubeEmbed(url) {
     if (!url) return '';
-    const match = url.match(/(?:youtu\.be\/|watch\?v=|embed\/)([^&?#]+)/);
-    return match ? `https://www.youtube.com/embed/${match[1]}` : '';
+    if (url.includes('watch?v=')) return 'https://www.youtube.com/embed/' + url.split('watch?v=')[1].split('&')[0];
+    if (url.includes('youtu.be/')) return 'https://www.youtube.com/embed/' + url.split('youtu.be/')[1].split('?')[0];
+    if (url.includes('youtube.com/embed/')) return url;
+    return '';
 }
 
-// ============================================
-// BLOCK OPERATIONS
-// ============================================
+function fmtText(cmd) { document.execCommand(cmd, false, null); }
+function fmtLink() {
+    const u = prompt('Enter link URL (https://...):');
+    if (u && /^https?:\/\//i.test(u.trim())) document.execCommand('createLink', false, u.trim());
+}
+
+function updateParagraph(idx, el) {
+    blocks[idx].content = el.innerHTML;
+    updateMetrics();
+}
 
 function addBlock(type) {
-    const b = { type };
-    if (type === 'paragraph' || type === 'heading' || type === 'pullquote') b.content = '';
-    else if (type === 'image') { b.url = ''; b.alt = ''; b.caption = ''; b.credit = ''; }
-    else if (type === 'video') { b.url = ''; b.title = ''; b.caption = ''; }
-    else if (type === 'quote') { b.text = ''; b.attribution = ''; }
-    else if (type === 'list') b.items = [''];
-    contentBlocks.push(b);
+    if (type === 'paragraph') blocks.push({ type: 'paragraph', content: '' });
+    else if (type === 'heading') blocks.push({ type: 'heading', content: '' });
+    else if (type === 'image') blocks.push({ type: 'image', url: '', alt: '', caption: '', credit: '' });
+    else if (type === 'video') blocks.push({ type: 'video', url: '', caption: '' });
+    else if (type === 'quote') blocks.push({ type: 'quote', text: '', attribution: '' });
+    else if (type === 'pullquote') blocks.push({ type: 'pullquote', content: '' });
+    else if (type === 'list') blocks.push({ type: 'list', items: [''] });
     renderBlocks();
-    const blocks = document.getElementById('content-blocks');
-    if (blocks.lastElementChild) blocks.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-function removeBlock(i) { contentBlocks.splice(i, 1); renderBlocks(); }
-
-function updateBlock(i, k, v) {
-    if (contentBlocks[i]) contentBlocks[i][k] = v;
-    updateWordCount();
+function moveBlock(idx, dir) {
+    const target = idx + dir;
+    if (target < 0 || target >= blocks.length) return;
+    const tmp = blocks[idx];
+    blocks[idx] = blocks[target];
+    blocks[target] = tmp;
+    renderBlocks();
 }
 
-function updateParaBlock(i) {
-    const el = document.getElementById('para-' + i);
-    if (el && contentBlocks[i]) {
-        contentBlocks[i].content = el.innerHTML;
-        updateWordCount();
+function duplicateBlock(idx) {
+    blocks.splice(idx + 1, 0, JSON.parse(JSON.stringify(blocks[idx])));
+    renderBlocks();
+}
+
+function removeBlock(idx) {
+    if (blocks.length === 1) {
+        blocks[0] = { type: 'paragraph', content: '' };
+    } else {
+        blocks.splice(idx, 1);
+    }
+    renderBlocks();
+}
+
+function addListItem(idx) {
+    if (!Array.isArray(blocks[idx].items)) blocks[idx].items = [];
+    blocks[idx].items.push('');
+    renderBlocks();
+}
+
+function removeListItem(idx, li) {
+    blocks[idx].items.splice(li, 1);
+    if (blocks[idx].items.length === 0) blocks[idx].items.push('');
+    renderBlocks();
+}
+
+// ============ LIVE METRICS, READINESS & SERP/SOCIAL PREVIEW ============
+function getTotalWords() {
+    let text = '';
+    blocks.forEach(b => {
+        if (b.type === 'paragraph' || b.type === 'heading' || b.type === 'pullquote') {
+            const d = document.createElement('div');
+            d.innerHTML = b.content || '';
+            text += ' ' + (d.textContent || '');
+        } else if (b.type === 'quote') {
+            text += ' ' + (b.text || '');
+        } else if (b.type === 'list' && Array.isArray(b.items)) {
+            text += ' ' + b.items.join(' ');
+        }
+    });
+    const clean = text.trim();
+    return clean ? clean.split(/\s+/).length : 0;
+}
+
+function updateMetrics() {
+    const titleEl = document.getElementById('story-title');
+    const subEl = document.getElementById('story-subtitle');
+    const sumEl = document.getElementById('ai_summary');
+    const catEl = document.getElementById('category_id');
+    const imgEl = document.getElementById('featured-image-url');
+    const altEl = document.getElementById('featured-image-alt');
+
+    const title = (titleEl.value || '').trim();
+    const words = getTotalWords();
+    const mins = Math.max(1, Math.round(words / 200));
+
+    document.getElementById('metric-words').textContent = `${words} words`;
+    document.getElementById('metric-read').textContent = `${mins} min read`;
+    const hEl = document.getElementById('metric-headline');
+    hEl.textContent = `Headline: ${title.length} chars`;
+    hEl.style.color = (title.length >= 40 && title.length <= 80) ? 'var(--nr-green)' : (title.length > 100 ? 'var(--nr-crimson)' : 'var(--nr-ink-muted)');
+
+    // Readiness Checklist
+    const checks = {
+        headline: title.length >= 20,
+        category: Boolean(catEl.value),
+        image: Boolean((imgEl.value || '').trim()),
+        alt: Boolean((altEl.value || '').trim()),
+        words: words >= 100,
+    };
+    let passed = 0;
+    Object.keys(checks).forEach(k => {
+        const li = document.querySelector(`[data-chk="${k}"]`);
+        if (!li) return;
+        const ok = checks[k];
+        if (ok) passed++;
+        li.classList.toggle('is-ok', ok);
+        li.querySelector('span').textContent = ok ? '✓' : '○';
+    });
+    document.getElementById('readiness-score').textContent = `${passed}/5`;
+    document.getElementById('readiness-bar').style.width = `${(passed / 5) * 100}%`;
+
+    // Live SERP & Social Card
+    const desc = (sumEl.value || subEl.value || 'Write a standfirst or At-a-Glance summary to control how search engines preview this story.').trim();
+    document.getElementById('serp-title').textContent = `${title || 'Your Headline Appears Here'} | {{ site_name }}`;
+    document.getElementById('serp-desc').textContent = desc.slice(0, 160);
+    document.getElementById('social-title').textContent = title || 'Your Headline Appears Here';
+    if (imgEl.value && imgEl.value.trim()) {
+        document.getElementById('social-preview-img').src = imgEl.value.trim();
     }
 }
 
-function addListItem(bi) {
-    if (!contentBlocks[bi].items) contentBlocks[bi].items = [];
-    contentBlocks[bi].items.push('');
-    renderBlocks();
-}
-function removeListItem(bi, ii) {
-    contentBlocks[bi].items.splice(ii, 1);
-    if (contentBlocks[bi].items.length === 0) contentBlocks[bi].items = [''];
-    renderBlocks();
-}
-function updateListItem(bi, ii, v) {
-    if (contentBlocks[bi] && contentBlocks[bi].items) contentBlocks[bi].items[ii] = v;
+['story-title', 'story-subtitle', 'ai_summary', 'category_id', 'featured-image-url', 'featured-image-alt'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateMetrics);
+    if (el) el.addEventListener('change', updateMetrics);
+});
+
+// Inspector Tabs
+document.querySelectorAll('.ed-insp-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        const target = tab.dataset.insp;
+        document.querySelectorAll('.ed-insp-tab').forEach(t => t.classList.toggle('is-active', t === tab));
+        document.querySelectorAll('.ed-insp-pane').forEach(p => { p.hidden = p.id !== target; });
+    });
+});
+
+// Breaking toggle
+const brkToggle = document.getElementById('is-breaking-toggle');
+if (brkToggle) {
+    brkToggle.addEventListener('change', () => {
+        document.getElementById('breaking-duration-wrap').style.display = brkToggle.checked ? 'block' : 'none';
+    });
 }
 
-// ============================================
-// FORMATTING
-// ============================================
+// ============ R2 FEATURED IMAGE UPLOAD ============
+async function uploadFileToR2(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('{{ url_for("admin.upload_media") }}', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Upload failed');
+    return data.media.url;
+}
 
-function formatText(type, index) {
-    const el = document.getElementById('para-' + index);
-    if (!el) return;
-    el.focus();
-    switch(type) {
-        case 'bold': document.execCommand('bold', false, null); break;
-        case 'italic': document.execCommand('italic', false, null); break;
-        case 'underline': document.execCommand('underline', false, null); break;
+function setFeaturedImage(url) {
+    document.getElementById('featured-image-url').value = url;
+    document.getElementById('featured-preview-img').src = url;
+    document.getElementById('featured-preview-wrap').style.display = url ? 'block' : 'none';
+    updateMetrics();
+}
+
+function clearFeaturedImage() {
+    setFeaturedImage('');
+}
+
+const fInput = document.getElementById('featured-file-input');
+const fZone = document.getElementById('featured-dropzone');
+async function handleFeaturedUpload(file) {
+    if (!file) return;
+    if (window.nrToast) window.nrToast('Uploading to Cloudflare R2...');
+    try {
+        const url = await uploadFileToR2(file);
+        setFeaturedImage(url);
+        if (window.nrToast) window.nrToast('Uploaded to Cloudflare R2!', 'success');
+    } catch (e) {
+        if (window.nrToast) window.nrToast(e.message || 'Upload failed', 'error');
     }
-    updateParaBlock(index);
-    updateFormatButtons();
 }
-
-function updateFormatButtons() {
-    document.querySelectorAll('.editor-format-btn').forEach(btn => {
-        const onclick = btn.getAttribute('onclick') || '';
-        let type = '';
-        if (onclick.includes("'bold'")) type = 'bold';
-        else if (onclick.includes("'italic'")) type = 'italic';
-        else if (onclick.includes("'underline'")) type = 'underline';
-        else return;
-        btn.classList.toggle('editor-format-active', document.queryCommandState(type));
-    });
-}
-document.addEventListener('selectionchange', () => {
-    if (document.activeElement?.closest('.editor-para-content')) updateFormatButtons();
+fInput.addEventListener('change', () => { if (fInput.files[0]) handleFeaturedUpload(fInput.files[0]); });
+fZone.addEventListener('dragover', e => { e.preventDefault(); fZone.classList.add('is-drag'); });
+fZone.addEventListener('dragleave', () => fZone.classList.remove('is-drag'));
+fZone.addEventListener('drop', e => {
+    e.preventDefault();
+    fZone.classList.remove('is-drag');
+    if (e.dataTransfer.files[0]) handleFeaturedUpload(e.dataTransfer.files[0]);
 });
-document.addEventListener('click', e => {
-    if (e.target.closest('.editor-para-content')) setTimeout(updateFormatButtons, 10);
-});
+document.getElementById('featured-image-url').addEventListener('change', e => setFeaturedImage(e.target.value.trim()));
 
-function insertLink(index) {
-    const el = document.getElementById('para-' + index);
-    if (!el) return;
-    el.focus();
-    const url = prompt('Enter URL (https://...)', 'https://');
-    if (!url) return;
-    document.execCommand('createLink', false, url);
-    updateParaBlock(index);
-}
-
-// ============================================
-// UPLOAD
-// ============================================
-
-function uploadFile(file, callback) {
-    const fd = new FormData(); fd.append('file', file);
-    fetch('/admin/media/upload', { method: 'POST', body: fd })
-        .then(r => r.json())
-        .then(d => { if (d.success) callback(d.media.url); else alert(d.error || 'Upload failed'); })
-        .catch(() => alert('Upload failed'));
-}
-
-function uploadFeaturedImage(input) {
-    if (input.files[0]) uploadFile(input.files[0], url => {
-        document.getElementById('featured-image-url').value = url;
-        document.getElementById('featured-url-manual').value = url;
-        document.getElementById('featured-image-preview').innerHTML = `<img src="${url}" alt="Featured">`;
-    });
-}
-
-function uploadBlockImage(input, bi) {
-    if (input.files[0]) uploadFile(input.files[0], url => {
-        contentBlocks[bi].url = url;
+async function uploadBlockImage(idx, input) {
+    if (!input.files[0]) return;
+    if (window.nrToast) window.nrToast('Uploading block image to R2...');
+    try {
+        const url = await uploadFileToR2(input.files[0]);
+        blocks[idx].url = url;
         renderBlocks();
-    });
-}
-
-function pasteImageUrl() {
-    const url = prompt('Enter image URL:');
-    if (url) {
-        document.getElementById('featured-image-url').value = url;
-        document.getElementById('featured-url-manual').value = url;
-        document.getElementById('featured-image-preview').innerHTML = `<img src="${url}" alt="Featured">`;
+        if (window.nrToast) window.nrToast('Image added to story!', 'success');
+    } catch (e) {
+        if (window.nrToast) window.nrToast(e.message || 'Upload failed', 'error');
     }
 }
 
-// ============================================
-// MEDIA MODAL
-// ============================================
-
-function openMediaModal(target) {
-    mediaTarget = target;
-    mediaPage = 1;
-    mediaSearchQuery = '';
-    document.getElementById('media-search').value = '';
-    document.getElementById('media-modal').classList.add('active');
-    loadMedia();
+// ============ MEDIA PICKER MODAL ============
+function openMediaPicker(target) {
+    mediaPickerTarget = target;
+    document.getElementById('media-picker-modal').classList.add('is-open');
+    loadMediaPicker(1);
 }
 
-function closeMediaModal() {
-    document.getElementById('media-modal').classList.remove('active');
-}
-
-function loadMedia(append = false) {
-    const grid = document.getElementById('modal-media-grid');
-    const loadMoreBtn = document.getElementById('modal-load-more');
-    const query = document.getElementById('media-search').value.trim();
-    
-    if (!append) {
-        grid.innerHTML = '<p style="text-align:center;color:#94A3B8;padding:2rem;">Loading...</p>';
-        mediaPage = 1;
-    }
-    
-    fetch(`/admin/media/search?page=${mediaPage}&search=${encodeURIComponent(query)}`)
-    .then(r => r.json())
-    .then(data => {
-        if (!append) grid.innerHTML = '';
-        
-        if (data.media.length === 0 && !append) {
-            grid.innerHTML = '<p style="text-align:center;color:#94A3B8;padding:2rem;">No images found.</p>';
-            loadMoreBtn.style.display = 'none';
+async function loadMediaPicker(page) {
+    const q = (document.getElementById('media-picker-search').value || '').trim();
+    const grid = document.getElementById('media-picker-grid');
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:2rem;color:var(--nr-ink-muted);">Loading Cloudflare R2 media...</div>';
+    try {
+        const res = await fetch(`{{ url_for("admin.search_media") }}?search=${encodeURIComponent(q)}&page=${page}`);
+        const data = await res.json();
+        if (!data.media || !data.media.length) {
+            grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:2rem;color:var(--nr-ink-muted);">No matching images found.</div>';
             return;
         }
-        
-        data.media.forEach(item => {
-            const div = document.createElement('div');
-            div.className = 'modal-media-item';
-            div.onclick = () => selectMedia(item.url);
-            div.innerHTML = `<img src="${item.url}" alt="${item.original_filename}" loading="lazy">`;
-            grid.appendChild(div);
-        });
-        
-        loadMoreBtn.style.display = data.has_more ? 'block' : 'none';
-    })
-    .catch(() => {
-        grid.innerHTML = '<p style="text-align:center;color:#EF4444;padding:2rem;">Failed to load media.</p>';
-    });
+        grid.innerHTML = data.media.map(m => `
+            <div class="nr-media-card" style="cursor:pointer;" onclick="selectPickedMedia('${escapeAttr(m.url)}')">
+                <div class="nr-media-thumb"><img src="${escapeAttr(m.url)}" alt="" loading="lazy"></div>
+                <div class="nr-media-info"><div class="nr-media-name">${escapeHtml(m.original_filename || 'Image')}</div></div>
+            </div>
+        `).join('');
+    } catch (e) {
+        grid.innerHTML = '<div style="grid-column:1/-1;color:var(--nr-crimson);">Failed to load media library.</div>';
+    }
 }
-function selectMedia(url) {
-    if (mediaTarget === 'featured') {
-        document.getElementById('featured-image-url').value = url;
-        document.getElementById('featured-url-manual').value = url;
-        document.getElementById('featured-image-preview').innerHTML = `<img src="${url}" alt="Featured">`;
-    } else if (typeof mediaTarget === 'number') {
-        contentBlocks[mediaTarget].url = url;
+
+function selectPickedMedia(url) {
+    if (mediaPickerTarget === 'featured') {
+        setFeaturedImage(url);
+    } else if (typeof mediaPickerTarget === 'number' && blocks[mediaPickerTarget]) {
+        blocks[mediaPickerTarget].url = url;
         renderBlocks();
     }
-    closeMediaModal();
+    closeModal('media-picker-modal');
 }
 
-document.getElementById('media-modal').addEventListener('click', function(e) {
-    if (e.target === this) closeMediaModal();
-});
-
-// ============================================
-// CONTENT TYPE
-// ============================================
-
-function selectType(type) {
-    selectedContentType = type;
-    ['news', 'article'].forEach(t => {
-        document.getElementById('type-btn-' + t).className = 'editor-type-btn';
-    });
-    document.getElementById('type-btn-' + type).classList.add('editor-type-active-' + type);
+// ============ SMART WIRE PASTE ============
+function openWirePasteModal() {
+    document.getElementById('wire-paste-input').value = '';
+    document.getElementById('wire-paste-modal').classList.add('is-open');
+    document.getElementById('wire-paste-input').focus();
 }
 
-// ============================================
-// WORD COUNT
-// ============================================
-
-function updateWordCount() {
-    let count = 0;
-    const title = document.getElementById('article-title')?.value || '';
-    count += title.split(/\s+/).filter(w => w.length > 0).length;
-    contentBlocks.forEach(block => {
-        let text = '';
-        if (block.type === 'paragraph') {
-            const div = document.createElement('div');
-            div.innerHTML = block.content || '';
-            text = div.textContent || '';
-        } else if (block.type === 'heading' || block.type === 'pullquote') {
-            text = block.content || '';
-        } else if (block.type === 'quote') {
-            text = (block.text || '') + ' ' + (block.attribution || '');
-        } else if (block.type === 'list' && Array.isArray(block.items)) {
-            text = block.items.join(' ');
-        }
-        count += text.split(/\s+/).filter(w => w.length > 0).length;
-    });
-    document.getElementById('word-count').textContent = count + ' words';
-}
-
-// ============================================
-// SUBMIT
-// ============================================
-
-function submitForm(action) {
-    const title = document.getElementById('article-title').value.trim();
-    if (!title) { alert('Please enter a headline.'); return; }
-    
-    contentBlocks.forEach((block, i) => {
-        if (block.type === 'paragraph') {
-            const el = document.getElementById('para-' + i);
-            if (el) block.content = el.innerHTML;
-        }
-    });
-    
-    document.getElementById('f-title').value = title;
-    document.getElementById('f-subtitle').value = document.getElementById('article-subtitle').value;
-    document.getElementById('f-ctype').value = selectedContentType;
-    document.getElementById('f-content').value = JSON.stringify(contentBlocks);
-    document.getElementById('f-category').value = document.getElementById('article-category').value;
-    document.getElementById('f-featured').value = document.getElementById('article-featured').checked ? 'on' : '';
-    document.getElementById('f-epick').value = document.getElementById('article-editors-pick').checked ? 'on' : '';
-    document.getElementById('f-breaking').value = document.getElementById('article-breaking').checked ? 'on' : '';
-    document.getElementById('f-fimage').value = document.getElementById('featured-image-url').value || document.getElementById('featured-url-manual').value;
-    document.getElementById('f-falt').value = document.getElementById('featured-alt').value;
-    document.getElementById('f-fcap').value = document.getElementById('featured-caption')?.value || '';
-    document.getElementById('f-fcredit').value = document.getElementById('featured-credit').value;
-    document.getElementById('f-csummary').value = document.getElementById('change-summary')?.value || '';
-    document.getElementById('f-action').value = action;
-    document.getElementById('f-breaking-duration').value = breakingDurationMinutes;
-    document.getElementById('editor-form').submit();
-}
-
-// ============================================
-// BREAKING
-// ============================================
-
-let breakingDurationMinutes = 180;
-function toggleBreakingOptions() {
-    document.getElementById('breaking-options').style.display = document.getElementById('article-breaking').checked ? 'block' : 'none';
-}
-function setBreakingDuration(hours) {
-    breakingDurationMinutes = hours * 60;
-    document.querySelectorAll('.editor-duration-btn').forEach(b => b.classList.remove('editor-duration-active'));
-    const btn = document.getElementById('dur-' + hours);
-    if (btn) btn.classList.add('editor-duration-active');
-    document.getElementById('custom-duration').value = '';
-}
-function setBreakingDurationCustom() {
-    const minutes = parseInt(document.getElementById('custom-duration').value);
-    if (minutes && minutes > 0 && minutes <= 1440) {
-        breakingDurationMinutes = minutes;
-        document.querySelectorAll('.editor-duration-btn').forEach(b => b.classList.remove('editor-duration-active'));
+function applyWirePaste() {
+    const raw = (document.getElementById('wire-paste-input').value || '').trim();
+    if (!raw) { closeModal('wire-paste-modal'); return; }
+    const paras = raw.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    if (blocks.length === 1 && blocks[0].type === 'paragraph' && !(blocks[0].content || '').trim()) {
+        blocks = [];
     }
+    paras.forEach(p => blocks.push({ type: 'paragraph', content: escapeHtml(p).replace(/\n/g, '<br>') }));
+    renderBlocks();
+    closeModal('wire-paste-modal');
+    if (window.nrToast) window.nrToast(`Inserted ${paras.length} paragraph block(s).`, 'success');
 }
 
-// ============================================
-// SYNC + SHORTCUTS + AUTO-SAVE
-// ============================================
+// ============ LIVE BROADCAST PREVIEW MODAL ============
+function openPreviewModal() {
+    const title = (document.getElementById('story-title').value || 'Untitled Story').trim();
+    const sub = (document.getElementById('story-subtitle').value || '').trim();
+    const img = (document.getElementById('featured-image-url').value || '').trim();
+    const cap = (document.getElementById('featured-image-caption').value || '').trim();
+    const sum = (document.getElementById('ai_summary').value || '').trim();
+    const bulletsRaw = (document.getElementById('ai_bullets').value || '').trim();
+    const bullets = bulletsRaw ? bulletsRaw.split('\n').map(s => s.trim()).filter(Boolean) : [];
 
-document.getElementById('featured-url-manual').addEventListener('input', function() {
-    document.getElementById('featured-image-url').value = this.value;
-    if (this.value) document.getElementById('featured-image-preview').innerHTML = `<img src="${this.value}" alt="Featured">`;
-});
-
-document.addEventListener('keydown', function(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); submitForm('save'); }
-});
-
-{% if article %}
-setInterval(() => {
-    const title = document.getElementById('article-title').value.trim();
-    if (!title) return;
-    contentBlocks.forEach((block, i) => {
-        if (block.type === 'paragraph') {
-            const el = document.getElementById('para-' + i);
-            if (el) block.content = el.innerHTML;
-        }
+    let html = `<div style="max-width:700px;margin:0 auto;">`;
+    html += `<h1 style="font-family:var(--font-serif);font-size:2.1rem;font-weight:800;line-height:1.15;margin:0 0 0.75rem;">${escapeHtml(title)}</h1>`;
+    if (sub) html += `<p style="font-size:1.1rem;color:#374151;line-height:1.55;margin:0 0 1.25rem;">${escapeHtml(sub)}</p>`;
+    if (img) {
+        html += `<figure style="margin:0 0 1.5rem;"><img src="${escapeAttr(img)}" style="width:100%;max-height:420px;object-fit:cover;display:block;">`;
+        if (cap) html += `<figcaption style="padding:0.5rem 0.75rem;background:#F4F5F7;font-size:0.8rem;color:#6B7280;">${escapeHtml(cap)}</figcaption>`;
+        html += `</figure>`;
+    }
+    if (sum || bullets.length) {
+        html += `<div style="background:#F8F9FB;border:1px solid #E2E5EB;border-left:4px solid #CC0000;padding:1rem 1.2rem;margin-bottom:1.5rem;">
+            <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#CC0000;margin-bottom:0.4rem;">Story Highlights</div>`;
+        if (sum) html += `<p style="margin:0 0 0.45rem;font-weight:600;font-size:0.95rem;">${escapeHtml(sum)}</p>`;
+        if (bullets.length) html += `<ul style="margin:0.25rem 0 0 1.1rem;padding:0;font-size:0.92rem;color:#374151;">${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
+        html += `</div>`;
+    }
+    blocks.forEach(b => {
+        if (b.type === 'paragraph' && b.content) html += `<p style="font-size:1.05rem;line-height:1.8;margin:0 0 1.2rem;">${b.content}</p>`;
+        else if (b.type === 'heading' && b.content) html += `<h2 style="font-family:var(--font-serif);font-size:1.45rem;font-weight:800;margin:1.8rem 0 0.65rem;">${escapeHtml(b.content)}</h2>`;
+        else if (b.type === 'image' && b.url) html += `<figure style="margin:1.5rem 0;"><img src="${escapeAttr(b.url)}" style="width:100%;display:block;">${b.caption ? `<figcaption style="font-size:0.8rem;color:#6B7280;margin-top:0.35rem;">${escapeHtml(b.caption)}</figcaption>` : ''}</figure>`;
+        else if (b.type === 'quote' && b.text) html += `<blockquote style="border-left:4px solid #0D0E12;background:#F8F9FB;padding:1rem 1.25rem;margin:1.4rem 0;font-family:var(--font-serif);font-style:italic;"><p style="margin:0;">${escapeHtml(b.text)}</p>${b.attribution ? `<cite style="display:block;margin-top:0.4rem;font-style:normal;font-size:0.85rem;font-weight:700;">— ${escapeHtml(b.attribution)}</cite>` : ''}</blockquote>`;
+        else if (b.type === 'pullquote' && b.content) html += `<div style="font-family:var(--font-serif);font-size:1.35rem;font-weight:800;color:#CC0000;border-top:2px solid #0D0E12;border-bottom:1px solid #E2E5EB;padding:1rem 0;margin:1.5rem 0;">${escapeHtml(b.content)}</div>`;
+        else if (b.type === 'list' && Array.isArray(b.items)) html += `<ul style="margin:1rem 0 1.35rem 1.25rem;line-height:1.75;">${b.items.filter(Boolean).map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`;
     });
-    const formData = new FormData();
-    formData.append('title', title);
-    formData.append('subtitle', document.getElementById('article-subtitle').value);
-    formData.append('content_type', selectedContentType);
-    formData.append('content_json', JSON.stringify(contentBlocks));
-    formData.append('category_id', document.getElementById('article-category').value);
-    formData.append('is_featured', document.getElementById('article-featured').checked ? 'on' : '');
-    formData.append('is_editors_pick', document.getElementById('article-editors-pick').checked ? 'on' : '');
-    formData.append('is_breaking', document.getElementById('article-breaking').checked ? 'on' : '');
-    formData.append('featured_image', document.getElementById('featured-image-url').value || document.getElementById('featured-url-manual').value);
-    formData.append('featured_image_alt', document.getElementById('featured-alt').value);
-    formData.append('featured_image_caption', document.getElementById('featured-caption')?.value || '');
-    formData.append('featured_image_credit', document.getElementById('featured-credit').value);
-    formData.append('breaking_duration', breakingDurationMinutes);
-    formData.append('action', 'save');
-    fetch('{{ url_for("admin.edit_article", article_id=article.id) }}', { method: 'POST', body: formData })
-        .then(() => {
-            const el = document.getElementById('auto-save-indicator');
-            el.style.display = 'inline'; el.textContent = 'Draft saved'; el.style.color = '#059669';
-            setTimeout(() => el.style.display = 'none', 2500);
-        }).catch(() => {});
-}, 30000);
-{% endif %}
+    html += `</div>`;
+    document.getElementById('preview-modal-body').innerHTML = html;
+    document.getElementById('preview-modal').classList.add('is-open');
+}
 
-// ============================================
-// INIT
-// ============================================
+function closeModal(id) { document.getElementById(id).classList.remove('is-open'); }
+
+function restoreRevision(btn) {
+    const revNum = btn.dataset.revNum;
+    if (!confirm(`Restore Revision #${revNum}? Your current text will be saved as a backup revision first.`)) return;
+    const f = document.getElementById('revision-restore-form');
+    f.action = btn.dataset.revUrl;
+    f.submit();
+}
+
+// ============ SUBMIT & KEYBOARD SHORTCUT ============
+function submitEditor(action) {
+    const title = (document.getElementById('story-title').value || '').trim();
+    if (!title) {
+        if (window.nrToast) window.nrToast('Please enter a story headline first.', 'error');
+        document.getElementById('story-title').focus();
+        return;
+    }
+    if (action === 'schedule' && !document.getElementById('publish_at').value) {
+        if (window.nrToast) window.nrToast('Select a Schedule Publish date & time first.', 'warning');
+        document.getElementById('publish_at').focus();
+        return;
+    }
+    document.getElementById('content-json-input').value = JSON.stringify(blocks);
+    document.getElementById('editor-action-input').value = action;
+    document.getElementById('story-editor-form').submit();
+}
+
+document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        submitEditor('save');
+    }
+});
 
 renderBlocks();
-if (contentBlocks.length === 0) addBlock('paragraph');
-updateWordCount();
 </script>
 {% endblock %}

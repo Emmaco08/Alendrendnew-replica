@@ -1,26 +1,18 @@
-{# Reusable crisp vector brand mark + editorial wordmark for PSG Global Media.
-   variant: 'light' (dark ink on light surface) | 'dark' (white ink on obsidian surface)
+{# Iconic Broadcast Network Monogram + Architectural Wordmark for PSG Global Media.
+   Inspired by BBC 3-block geometry, CNN broadcast crimson authority, and CGTN masthead clarity.
+   variant: 'light' (on pure white masthead) | 'dark' (on jet-black footer / admin sidebar)
    size: 'sm' | 'md' | 'lg'
    show_motto: true | false #}
 {% macro psg_logo(variant='light', size='md', show_motto=true) %}
 <span class="psg-logo psg-logo--{{ variant }} psg-logo--{{ size }}">
-    <svg class="psg-logo-mark" viewBox="0 0 56 56" fill="none" aria-hidden="true">
-        <rect class="psg-logo-bg" x="0" y="0" width="56" height="56" rx="12"/>
-        <rect class="psg-logo-frame" x="1" y="1" width="54" height="54" rx="11" stroke-width="1"/>
-        <circle class="psg-logo-globe" cx="28" cy="28" r="17" stroke-width="2"/>
-        <ellipse class="psg-logo-meridian" cx="28" cy="28" rx="8.2" ry="17" stroke-width="1.5"/>
-        <line class="psg-logo-meridian" x1="11" y1="28" x2="45" y2="28" stroke-width="1.5"/>
-        <path class="psg-logo-lat" d="M14 19.5C18.3 21.8 23.1 22.8 28 22.8C32.9 22.8 37.7 21.8 42 19.5" stroke-width="1.35" stroke-linecap="round"/>
-        <path class="psg-logo-lat" d="M14 36.5C18.3 34.2 23.1 33.2 28 33.2C32.9 33.2 37.7 34.2 42 36.5" stroke-width="1.35" stroke-linecap="round"/>
-        <path class="psg-logo-arc" d="M12.5 41.2C19.5 46.2 34.5 45.8 43.2 37.4C48.2 32.6 50.2 25.4 48.2 19" stroke-width="2.6" stroke-linecap="round"/>
-        <circle class="psg-logo-beacon" cx="47.8" cy="17.2" r="3.2"/>
-    </svg>
+    <span class="psg-logo-blocks" aria-hidden="true">
+        <span class="psg-logo-tile psg-logo-tile--ink">P</span>
+        <span class="psg-logo-tile psg-logo-tile--ink">S</span>
+        <span class="psg-logo-tile psg-logo-tile--crimson">G</span>
+    </span>
+    <span class="psg-logo-divider" aria-hidden="true"></span>
     <span class="psg-logo-wordmark">
-        <span class="psg-logo-primary">
-            <span class="psg-logo-monogram">PSG</span>
-            <span class="psg-logo-divider" aria-hidden="true"></span>
-            <span class="psg-logo-global">GLOBAL<br>MEDIA</span>
-        </span>
+        <span class="psg-logo-global">GLOBAL<br>MEDIA</span>
         {% if show_motto %}
         <span class="psg-logo-motto">Inform &middot; Inspire &middot; Connect</span>
         {% endif %}

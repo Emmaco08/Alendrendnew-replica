@@ -6,10 +6,54 @@ from datetime import datetime, timezone
 
 main_bp = Blueprint('main', __name__)
 
+def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
+    """Return top-read published articles with graceful fallback to latest published."""
+    from datetime import timedelta
+    from sqlalchemy import func
+    from app.extensions import db
+    from app.models.view import ArticleView
+
+    exclude_set = set(exclude_ids or [])
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    ranked = []
+    seen = set(exclude_set)
+
+    try:
+        rows = (
+            db.session.query(Article, func.count(ArticleView.id).label('views'))
+            .join(ArticleView, ArticleView.article_id == Article.id)
+            .filter(Article.status == 'published')
+            .filter(ArticleView.viewed_at >= since)
+            .filter(~Article.id.in_(seen) if seen else True)
+            .group_by(Article.id)
+            .order_by(func.count(ArticleView.id).desc(), Article.published_at.desc())
+            .limit(limit)
+            .all()
+        )
+        for art, _views in rows:
+            ranked.append(art)
+            seen.add(art.id)
+    except Exception:
+        pass
+
+    if len(ranked) < limit:
+        filler = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(~Article.id.in_(seen) if seen else True)
+            .order_by(Article.is_featured.desc(), Article.published_at.desc())
+            .limit(limit - len(ranked))
+            .all()
+        )
+        ranked.extend(filler)
+
+    return ranked[:limit]
+
+
 @main_bp.route('/')
 def index():
-    """Authoritative editorial front page with lead showcase, top wire, and varied desk layouts."""
-    # Front-page featured pool (lead + 2 sub-leads + 6 top wire items)
+    """BBC / CNN / CGTN broadcast front page with 1:2:1 hero, tabbed wire/most-read, dark band, and 4-col desk matrix."""
+    # Front-page featured pool (1 center lead + 2 left-rail stories + 6 right-rail wire)
     hero_articles = (
         Article.query
         .filter(Article.status == 'published')
@@ -32,23 +76,55 @@ def index():
         hero_articles.extend(filler)
 
     lead = hero_articles[0] if hero_articles else None
-    sub_leads = hero_articles[1:3] if len(hero_articles) > 1 else []
+    left_stories = hero_articles[1:3] if len(hero_articles) > 1 else []
     wire_stories = hero_articles[3:9] if len(hero_articles) > 3 else []
 
-    # Latest News — fresh dispatches below the front page
     exclude = [a.id for a in hero_articles]
+
+    # Developing / Related links directly under the center lead (CNN/BBC lead package)
+    lead_related = []
+    if lead:
+        if lead.category_id:
+            lead_related = (
+                Article.query
+                .filter(Article.status == 'published')
+                .filter(Article.category_id == lead.category_id)
+                .filter(~Article.id.in_(exclude) if exclude else True)
+                .order_by(Article.published_at.desc())
+                .limit(3)
+                .all()
+            )
+        if len(lead_related) < 3:
+            rel_exclude = exclude + [a.id for a in lead_related]
+            extra_rel = (
+                Article.query
+                .filter(Article.status == 'published')
+                .filter(~Article.id.in_(rel_exclude) if rel_exclude else True)
+                .order_by(Article.published_at.desc())
+                .limit(3 - len(lead_related))
+                .all()
+            )
+            lead_related.extend(extra_rel)
+        exclude.extend([a.id for a in lead_related])
+
+    # Most Read ranked list for the CGTN/BBC tabbed right rail
+    most_read = _get_most_read_articles(limit=6)
+
+    # Slim broadcast Trending strip (top 4 developing headlines)
+    trending_stories = (wire_stories[:4] if len(wire_stories) >= 4 else hero_articles[:4])
+
+    # Latest News — 4-column top stories strip directly beneath the front page
     latest_news = (
         Article.query
         .filter(Article.status == 'published')
-        .filter(Article.content_type == 'news')
         .filter(~Article.id.in_(exclude) if exclude else True)
         .order_by(Article.published_at.desc())
-        .limit(6)
+        .limit(4)
         .all()
     )
-
-    # Editor's Picks (used for dark Spotlight editorial showcase)
     exclude.extend([a.id for a in latest_news])
+
+    # Editor's Picks (full-bleed dark broadcast Spotlight showcase — topped up to 4)
     editors_picks = (
         Article.query
         .filter(Article.status == 'published')
@@ -58,34 +134,24 @@ def index():
         .limit(4)
         .all()
     )
-
-    # Featured Stories (non-news or additional spotlight stories)
     exclude.extend([a.id for a in editors_picks])
-    featured_articles = (
-        Article.query
-        .filter(Article.status == 'published')
-        .filter(Article.is_featured == True)
-        .filter(Article.content_type != 'news')
-        .filter(~Article.id.in_(exclude) if exclude else True)
-        .order_by(Article.published_at.desc())
-        .limit(4)
-        .all()
-    )
 
-    # More Stories
-    exclude.extend([a.id for a in featured_articles])
-    more_stories = (
-        Article.query
-        .filter(Article.status == 'published')
-        .filter(Article.content_type == 'article')
-        .filter(~Article.id.in_(exclude) if exclude else True)
-        .order_by(Article.published_at.desc())
-        .limit(4)
-        .all()
-    )
+    spotlight_title = "Spotlight & Editor's Picks"
+    spotlight_link = None
+    spotlight_stories = list(editors_picks)
+    if len(spotlight_stories) < 4:
+        extra_spot = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(~Article.id.in_(exclude) if exclude else True)
+            .order_by(Article.is_featured.desc(), Article.published_at.desc())
+            .limit(4 - len(spotlight_stories))
+            .all()
+        )
+        spotlight_stories.extend(extra_spot)
+        exclude.extend([a.id for a in extra_spot])
 
-    # Category sections
-    exclude.extend([a.id for a in more_stories])
+    # Category desk sections
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
 
@@ -102,55 +168,39 @@ def index():
         if cat_articles:
             category_sections.append({'category': cat, 'articles': cat_articles})
 
-    # Choose dark spotlight stories (always top up to 4 stories so left + right rail stay balanced)
-    spotlight_title = "Editor's Picks"
-    spotlight_link = None
-    spotlight_stories = list(editors_picks)
-    if len(spotlight_stories) < 4:
-        spot_exclude = list(exclude) + [a.id for a in spotlight_stories]
-        extra_spot = (
-            Article.query
-            .filter(Article.status == 'published')
-            .filter(Article.is_featured == True)
-            .filter(~Article.id.in_(spot_exclude) if spot_exclude else True)
-            .order_by(Article.published_at.desc())
-            .limit(4 - len(spotlight_stories))
-            .all()
-        )
-        spotlight_stories.extend(extra_spot)
-        exclude.extend([a.id for a in extra_spot])
-
-    if not spotlight_stories and category_sections:
-        first_sec = category_sections.pop(0)
-        spotlight_title = first_sec['category'].name
-        spotlight_link = first_sec['category'].slug
-        spotlight_stories = first_sec['articles']
+    # First 4 active desks form the BBC/CNN 4-column Category Matrix; rest form asymmetric feature bands
+    matrix_sections = category_sections[:4]
+    feature_sections = category_sections[4:]
 
     return render_template(
         'index.html',
         hero_articles=hero_articles,
         lead=lead,
-        sub_leads=sub_leads,
+        left_stories=left_stories,
+        sub_leads=left_stories,
+        lead_related=lead_related,
         wire_stories=wire_stories,
+        most_read=most_read,
+        trending_stories=trending_stories,
         latest_news=latest_news,
         editors_picks=editors_picks,
         spotlight_title=spotlight_title,
         spotlight_link=spotlight_link,
         spotlight_stories=spotlight_stories,
-        featured_articles=featured_articles,
-        more_stories=more_stories,
+        matrix_sections=matrix_sections,
+        feature_sections=feature_sections,
         category_sections=category_sections,
     )
 
 
 @main_bp.route('/article/<slug>')
 def article(slug):
-    """Single article page."""
+    """Single article page with sticky Most Read + Desk Latest sidebar."""
     article = Article.query.filter_by(slug=slug).first_or_404()
 
     if article.status != 'published':
         from flask_login import current_user
-        if not current_user.is_authenticated or current_user.role not in ('admin', 'editor'):
+        if not current_user.is_authenticated or current_user.role not in ('admin', 'editor', 'author', 'reporter'):
             abort(404)
 
     # Track view
@@ -158,6 +208,19 @@ def article(slug):
     track_article_view(article.id)
 
     related = get_related_by_category(article, limit=1)
+    most_read = _get_most_read_articles(limit=5, exclude_ids=[article.id])
+
+    desk_latest = []
+    if article.category_id:
+        desk_latest = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.category_id == article.category_id)
+            .filter(Article.id != article.id)
+            .order_by(Article.published_at.desc())
+            .limit(4)
+            .all()
+        )
 
     prev_article = None
     next_article = None
@@ -183,6 +246,8 @@ def article(slug):
         'article.html',
         article=article,
         related=related,
+        most_read=most_read,
+        desk_latest=desk_latest,
         prev_article=prev_article,
         next_article=next_article
     )

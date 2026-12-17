@@ -7,14 +7,62 @@
 
 <div class="ed-page">
 
-    <!-- ==================== FRONT PAGE BROADSHEET GRID ==================== -->
+    <!-- ==================== SLIM BROADCAST TRENDING STRIP ==================== -->
+    {% if trending_stories %}
+    <div class="ed-trending-bar" aria-label="Trending coverage">
+        <div class="psg-container ed-trending-inner">
+            <span class="ed-trending-label">
+                <span class="ed-live-dot" aria-hidden="true"></span>
+                Trending
+            </span>
+            <nav class="ed-trending-links" aria-label="Trending stories">
+                {% for story in trending_stories %}
+                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-trending-link">{{ story.title }}</a>
+                {% if not loop.last %}<span class="ed-trending-sep" aria-hidden="true">/</span>{% endif %}
+                {% endfor %}
+            </nav>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- ==================== BBC / CNN 1:2:1 THREE-COLUMN BROADSHEET HERO ==================== -->
     {% if lead %}
     <section class="ed-frontpage" aria-label="Top stories">
         <div class="psg-container">
-            <div class="ed-front-grid">
+            <div class="ed-bbc-grid">
 
-                <!-- Primary Column: Lead Story + 2 Sub-Leads -->
-                <div class="ed-front-main">
+                <!-- LEFT COLUMN (25%): 2 Stacked Visual Secondary Stories (BBC Left Rail) -->
+                {% if left_stories %}
+                <div class="ed-bbc-left">
+                    {% for story in left_stories %}
+                    <article class="ed-bbc-side-story">
+                        <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-bbc-side-link">
+                            <div class="ed-bbc-side-media">
+                                {% if story.featured_image %}
+                                <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
+                                {% else %}
+                                <div class="ed-media-placeholder"></div>
+                                {% endif %}
+                            </div>
+                            <div class="ed-bbc-side-body">
+                                <h2 class="ed-bbc-side-headline">{{ story.title }}</h2>
+                                <p class="ed-bbc-side-deck">{{ story.get_excerpt(105) | safe }}</p>
+                                <div class="ed-meta-line">
+                                    <span>{{ story.published_at|timeago }}</span>
+                                    {% if story.category %}
+                                    <span class="ed-meta-sep">|</span>
+                                    <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </a>
+                    </article>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <!-- CENTER COLUMN (50%): Commanding Lead Story + Related Developing Links (BBC × CNN Lead Package) -->
+                <div class="ed-bbc-center">
                     <article class="ed-lead">
                         <a href="{{ url_for('main.article', slug=lead.slug) }}" class="ed-lead-link">
                             <div class="ed-lead-media">
@@ -29,16 +77,19 @@
                             </div>
                             <div class="ed-lead-body">
                                 <div class="ed-kicker-row">
+                                    {% if lead.is_breaking %}
+                                    <span class="ed-live-tag"><span class="ed-live-dot"></span> Live</span>
+                                    {% endif %}
                                     {% if lead.category %}
-                                    <span class="ed-desk-label" style="color: {{ lead.category.color or '#D94E1F' }}">{{ lead.category.name }}</span>
-                                    <span class="ed-meta-dot">&middot;</span>
+                                    <span class="ed-desk-label">{{ lead.category.name }}</span>
+                                    <span class="ed-meta-sep">|</span>
                                     {% endif %}
                                     <span class="ed-meta-time">{{ lead.published_at|timeago }}</span>
-                                    <span class="ed-meta-dot">&middot;</span>
+                                    <span class="ed-meta-sep">&middot;</span>
                                     <span class="ed-meta-time">{{ lead.get_reading_time() }}</span>
                                 </div>
                                 <h1 class="ed-lead-headline">{{ lead.title }}</h1>
-                                <p class="ed-lead-excerpt">{{ lead.get_excerpt(210) | safe }}</p>
+                                <p class="ed-lead-excerpt">{{ lead.get_excerpt(215) | safe }}</p>
                                 <div class="ed-byline">
                                     <span class="ed-byline-avatar">
                                         {% if lead.author.avatar %}
@@ -51,85 +102,98 @@
                                 </div>
                             </div>
                         </a>
-                    </article>
 
-                    {% if sub_leads %}
-                    <div class="ed-subleads">
-                        {% for story in sub_leads %}
-                        <article class="ed-sublead-card">
-                            <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-sublead-link">
-                                <div class="ed-sublead-media">
-                                    {% if story.featured_image %}
-                                    <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
-                                    {% else %}
-                                    <div class="ed-media-placeholder"></div>
-                                    {% endif %}
-                                </div>
-                                <div class="ed-sublead-body">
-                                    {% if story.category %}
-                                    <span class="ed-desk-label" style="color: {{ story.category.color or '#0E4AC4' }}">{{ story.category.name }}</span>
-                                    {% endif %}
-                                    <h2 class="ed-sublead-headline">{{ story.title }}</h2>
-                                    <div class="ed-meta-line">
-                                        <span>{{ story.published_at|timeago }}</span>
-                                        <span class="ed-meta-dot">&middot;</span>
-                                        <span>{{ story.get_reading_time() }}</span>
-                                    </div>
-                                </div>
-                            </a>
-                        </article>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
+                        {% if lead_related %}
+                        <ul class="ed-lead-related" aria-label="Related headlines">
+                            {% for rel in lead_related %}
+                            <li>
+                                <a href="{{ url_for('main.article', slug=rel.slug) }}">
+                                    <span class="ed-lead-bullet" aria-hidden="true"></span>
+                                    <span class="ed-lead-related-title">{{ rel.title }}</span>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
+                    </article>
                 </div>
 
-                <!-- Right Rail: Top Headlines / Latest Dispatches Wire -->
-                {% if wire_stories %}
-                <aside class="ed-wire" aria-label="Top headlines">
-                    <div class="ed-wire-head">
-                        <h2 class="ed-wire-title">Top Headlines</h2>
-                        <a href="{{ url_for('main.category', slug='news') }}" class="ed-wire-all">All news &rarr;</a>
+                <!-- RIGHT COLUMN (25%): Tabbed Latest Wire / Most Read Rail (BBC × CGTN) -->
+                <aside class="ed-wire-rail" aria-label="Latest headlines and Most Read">
+                    <div class="ed-rail-tabs" role="tablist">
+                        <button type="button" class="ed-rail-tab is-active" role="tab" aria-selected="true" aria-controls="rail-latest" data-rail-tab="rail-latest">
+                            Latest Wire
+                        </button>
+                        <button type="button" class="ed-rail-tab" role="tab" aria-selected="false" aria-controls="rail-most-read" data-rail-tab="rail-most-read">
+                            Most Read
+                        </button>
                     </div>
-                    <ol class="ed-wire-list">
-                        {% for story in wire_stories %}
-                        <li class="ed-wire-item {% if loop.first %}ed-wire-item--lead{% endif %}">
-                            <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-wire-link">
-                                {% if loop.first and story.featured_image %}
-                                <div class="ed-wire-thumb">
-                                    <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
-                                </div>
-                                {% endif %}
-                                <div class="ed-wire-content">
-                                    <div class="ed-wire-meta">
-                                        {% if story.category %}
-                                        <span class="ed-desk-label" style="color: {{ story.category.color or '#D94E1F' }}">{{ story.category.name }}</span>
-                                        <span class="ed-meta-dot">&middot;</span>
-                                        {% endif %}
-                                        <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
+
+                    <!-- Tab Panel 1: Latest Wire -->
+                    <div class="ed-rail-panel is-active" id="rail-latest" role="tabpanel">
+                        <ol class="ed-wire-list">
+                            {% for story in wire_stories %}
+                            <li class="ed-wire-item {% if loop.first %}ed-wire-item--lead{% endif %}">
+                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-wire-link">
+                                    {% if loop.first and story.featured_image %}
+                                    <div class="ed-wire-thumb">
+                                        <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
                                     </div>
-                                    <h3 class="ed-wire-headline">{{ story.title }}</h3>
-                                </div>
-                            </a>
-                        </li>
-                        {% endfor %}
-                    </ol>
+                                    {% endif %}
+                                    <div class="ed-wire-content">
+                                        <h3 class="ed-wire-headline">{{ story.title }}</h3>
+                                        <div class="ed-wire-meta">
+                                            <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
+                                            {% if story.category %}
+                                            <span class="ed-meta-sep">|</span>
+                                            <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ol>
+                    </div>
+
+                    <!-- Tab Panel 2: Most Read (Ranked 1–6) -->
+                    <div class="ed-rail-panel" id="rail-most-read" role="tabpanel" hidden>
+                        <ol class="ed-ranked-list">
+                            {% for story in most_read %}
+                            <li class="ed-ranked-item">
+                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-ranked-link">
+                                    <span class="ed-rank-num {% if loop.index <= 3 %}ed-rank-num--top{% endif %}">{{ loop.index }}</span>
+                                    <div class="ed-ranked-body">
+                                        <h3 class="ed-wire-headline">{{ story.title }}</h3>
+                                        <div class="ed-wire-meta">
+                                            {% if story.category %}
+                                            <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                            <span class="ed-meta-sep">|</span>
+                                            {% endif %}
+                                            <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
+                                        </div>
+                                    </div>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ol>
+                    </div>
                 </aside>
-                {% endif %}
 
             </div>
         </div>
     </section>
     {% endif %}
 
-    <!-- ==================== LATEST NEWS (3-COL EDITORIAL GRID) ==================== -->
+    <!-- ==================== LATEST NEWS — 4-COLUMN BROADCAST STRIP ==================== -->
     {% if latest_news %}
     <section class="ed-band" aria-label="Latest News">
         <div class="psg-container">
             <div class="ed-band-head">
-                <h2 class="ed-band-title">Latest News</h2>
-                <a href="{{ url_for('main.category', slug='news') }}" class="ed-band-more">View all &rarr;</a>
+                <h2 class="ed-band-title">Latest Dispatches</h2>
+                <a href="{{ url_for('main.category', slug='news') }}" class="ed-band-more">All News &rarr;</a>
             </div>
-            <div class="ed-grid-3">
+            <div class="ed-grid-4">
                 {% for article in latest_news %}
                 <article class="ed-card">
                     <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-card-link">
@@ -141,15 +205,14 @@
                             {% endif %}
                         </div>
                         <div class="ed-card-body">
-                            {% if article.category %}
-                            <span class="ed-desk-label" style="color: {{ article.category.color or '#0E4AC4' }}">{{ article.category.name }}</span>
-                            {% endif %}
                             <h3 class="ed-card-headline">{{ article.title }}</h3>
-                            <p class="ed-card-excerpt">{{ article.get_excerpt(115) | safe }}</p>
+                            <p class="ed-card-excerpt">{{ article.get_excerpt(100) | safe }}</p>
                             <div class="ed-meta-line">
                                 <span>{{ article.published_at|timeago }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
-                                <span>{{ article.get_reading_time() }}</span>
+                                {% if article.category %}
+                                <span class="ed-meta-sep">|</span>
+                                <span class="ed-meta-desk">{{ article.category.name }}</span>
+                                {% endif %}
                             </div>
                         </div>
                     </a>
@@ -160,7 +223,7 @@
     </section>
     {% endif %}
 
-    <!-- ==================== DARK BROADCAST SPOTLIGHT BAND ==================== -->
+    <!-- ==================== FULL-BLEED DARK BROADCAST SPOTLIGHT BAND (BBC / CNN DARK STRIP) ==================== -->
     {% if spotlight_stories %}
     <section class="ed-spotlight" aria-label="{{ spotlight_title }}">
         <div class="psg-container">
@@ -184,15 +247,15 @@
                         </div>
                         <div class="ed-spot-lead-body">
                             {% if spot_lead.category %}
-                            <span class="ed-desk-label ed-desk-label--amber">{{ spot_lead.category.name }}</span>
+                            <span class="ed-desk-label ed-desk-label--crimson">{{ spot_lead.category.name }}</span>
                             {% endif %}
                             <h3 class="ed-spot-lead-headline">{{ spot_lead.title }}</h3>
-                            <p class="ed-spot-lead-excerpt">{{ spot_lead.get_excerpt(165) | safe }}</p>
+                            <p class="ed-spot-lead-excerpt">{{ spot_lead.get_excerpt(170) | safe }}</p>
                             <div class="ed-meta-line ed-meta-line--dark">
                                 <span>{{ spot_lead.author.name }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
+                                <span class="ed-meta-sep">|</span>
                                 <span>{{ spot_lead.published_at|timeago }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
+                                <span class="ed-meta-sep">&middot;</span>
                                 <span>{{ spot_lead.get_reading_time() }}</span>
                             </div>
                         </div>
@@ -213,12 +276,12 @@
                             </div>
                             <div class="ed-spot-row-body">
                                 {% if article.category %}
-                                <span class="ed-desk-label ed-desk-label--amber">{{ article.category.name }}</span>
+                                <span class="ed-desk-label ed-desk-label--crimson">{{ article.category.name }}</span>
                                 {% endif %}
                                 <h3 class="ed-spot-row-headline">{{ article.title }}</h3>
                                 <div class="ed-meta-line ed-meta-line--dark">
                                     <span>{{ article.published_at|timeago }}</span>
-                                    <span class="ed-meta-dot">&middot;</span>
+                                    <span class="ed-meta-sep">&middot;</span>
                                     <span>{{ article.get_reading_time() }}</span>
                                 </div>
                             </div>
@@ -256,19 +319,72 @@
     </div>
     {% endif %}
 
-    <!-- ==================== PRIMARY CATEGORY DESKS (ALTERNATING EDITORIAL LAYOUTS) ==================== -->
-    {% for section in category_sections[:4] %}
-    <section class="ed-band {% if loop.index is even %}ed-band--tint{% endif %}" aria-label="{{ section.category.name }}">
+    <!-- ==================== BBC / CNN 4-COLUMN CATEGORY DESK MATRIX ==================== -->
+    {% if matrix_sections %}
+    <section class="ed-band ed-band--matrix" aria-label="News desks overview">
         <div class="psg-container">
-            <div class="ed-band-head" style="--desk-accent: {{ section.category.color or '#D94E1F' }}">
+            <div class="ed-matrix-grid">
+                {% for section in matrix_sections %}
+                <div class="ed-matrix-col">
+                    <div class="ed-band-head ed-band-head--matrix">
+                        <h2 class="ed-matrix-title">
+                            <a href="{{ url_for('main.category', slug=section.category.slug) }}">
+                                {{ section.category.name }}
+                                <span class="ed-matrix-chevron" aria-hidden="true">&rsaquo;</span>
+                            </a>
+                        </h2>
+                    </div>
+
+                    {% set first_art = section.articles[0] %}
+                    <article class="ed-matrix-lead">
+                        <a href="{{ url_for('main.article', slug=first_art.slug) }}" class="ed-card-link">
+                            <div class="ed-card-media">
+                                {% if first_art.featured_image %}
+                                <img src="{{ first_art.featured_image }}" alt="{{ first_art.featured_image_alt or first_art.title }}" loading="lazy">
+                                {% else %}
+                                <div class="ed-media-placeholder"></div>
+                                {% endif %}
+                            </div>
+                            <div class="ed-card-body">
+                                <h3 class="ed-matrix-headline">{{ first_art.title }}</h3>
+                                <div class="ed-meta-line">
+                                    <span>{{ first_art.published_at|timeago }}</span>
+                                </div>
+                            </div>
+                        </a>
+                    </article>
+
+                    {% if section.articles|length > 1 %}
+                    <ul class="ed-matrix-list" role="list">
+                        {% for article in section.articles[1:4] %}
+                        <li>
+                            <a href="{{ url_for('main.article', slug=article.slug) }}">
+                                <span class="ed-matrix-item-title">{{ article.title }}</span>
+                                <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- ==================== ADDITIONAL FEATURE DESKS (ALTERNATING ASYMMETRIC SPLITS) ==================== -->
+    {% for section in feature_sections[:2] %}
+    <section class="ed-band {% if loop.index is odd %}ed-band--tint{% endif %}" aria-label="{{ section.category.name }}">
+        <div class="psg-container">
+            <div class="ed-band-head">
                 <h2 class="ed-band-title">{{ section.category.name }}</h2>
                 <a href="{{ url_for('main.category', slug=section.category.slug) }}" class="ed-band-more">
                     More {{ section.category.name }} &rarr;
                 </a>
             </div>
 
-            {% if loop.index is odd and section.articles|length >= 2 %}
-            <!-- Asymmetric Split: 1 Lead Story + Stacked Compact Dispatches -->
+            {% if section.articles|length >= 2 %}
             <div class="ed-split">
                 {% set desk_lead = section.articles[0] %}
                 <article class="ed-split-lead">
@@ -285,9 +401,9 @@
                             <p class="ed-card-excerpt">{{ desk_lead.get_excerpt(175) | safe }}</p>
                             <div class="ed-meta-line">
                                 <span>{{ desk_lead.author.name }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
+                                <span class="ed-meta-sep">|</span>
                                 <span>{{ desk_lead.published_at|timeago }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
+                                <span class="ed-meta-sep">&middot;</span>
                                 <span>{{ desk_lead.get_reading_time() }}</span>
                             </div>
                         </div>
@@ -309,7 +425,7 @@
                                 <h3 class="ed-compact-headline">{{ article.title }}</h3>
                                 <div class="ed-meta-line">
                                     <span>{{ article.published_at|timeago }}</span>
-                                    <span class="ed-meta-dot">&middot;</span>
+                                    <span class="ed-meta-sep">&middot;</span>
                                     <span>{{ article.get_reading_time() }}</span>
                                 </div>
                             </div>
@@ -318,49 +434,28 @@
                     {% endfor %}
                 </div>
             </div>
-            {% else %}
-            <!-- Clean 4-Column Newspaper Strip -->
-            <div class="ed-grid-4">
-                {% for article in section.articles %}
-                <article class="ed-card">
-                    <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-card-link">
-                        <div class="ed-card-media">
-                            {% if article.featured_image %}
-                            <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
-                            {% else %}
-                            <div class="ed-media-placeholder"></div>
-                            {% endif %}
-                        </div>
-                        <div class="ed-card-body">
-                            <h3 class="ed-card-headline ed-card-headline--sm">{{ article.title }}</h3>
-                            <div class="ed-meta-line">
-                                <span>{{ article.published_at|timeago }}</span>
-                                <span class="ed-meta-dot">&middot;</span>
-                                <span>{{ article.get_reading_time() }}</span>
-                            </div>
-                        </div>
-                    </a>
-                </article>
-                {% endfor %}
-            </div>
             {% endif %}
         </div>
     </section>
     {% endfor %}
 
-    <!-- ==================== SECONDARY DESKS (MULTI-COLUMN EDITORIAL BRIEFING) ==================== -->
-    {% if category_sections|length > 4 %}
-    <section class="ed-band ed-band--briefing" aria-label="More sections">
+    <!-- ==================== REMAINING DESKS (3-COLUMN BRIEFING MATRIX) ==================== -->
+    {% if feature_sections|length > 2 %}
+    <section class="ed-band ed-band--briefing" aria-label="More coverage">
         <div class="psg-container">
             <div class="ed-briefing-grid">
-                {% for section in category_sections[4:] %}
+                {% for section in feature_sections[2:] %}
                 <div class="ed-briefing-col">
-                    <div class="ed-band-head ed-band-head--compact" style="--desk-accent: {{ section.category.color or '#0E4AC4' }}">
-                        <h2 class="ed-band-title ed-band-title--sm">{{ section.category.name }}</h2>
-                        <a href="{{ url_for('main.category', slug=section.category.slug) }}" class="ed-band-more">All &rarr;</a>
+                    <div class="ed-band-head ed-band-head--matrix">
+                        <h2 class="ed-matrix-title">
+                            <a href="{{ url_for('main.category', slug=section.category.slug) }}">
+                                {{ section.category.name }}
+                                <span class="ed-matrix-chevron" aria-hidden="true">&rsaquo;</span>
+                            </a>
+                        </h2>
                     </div>
                     {% set first_art = section.articles[0] %}
-                    <article class="ed-briefing-lead">
+                    <article class="ed-matrix-lead">
                         <a href="{{ url_for('main.article', slug=first_art.slug) }}" class="ed-card-link">
                             {% if first_art.featured_image %}
                             <div class="ed-card-media">
@@ -368,21 +463,19 @@
                             </div>
                             {% endif %}
                             <div class="ed-card-body">
-                                <h3 class="ed-card-headline ed-card-headline--sm">{{ first_art.title }}</h3>
+                                <h3 class="ed-matrix-headline">{{ first_art.title }}</h3>
                                 <div class="ed-meta-line">
                                     <span>{{ first_art.published_at|timeago }}</span>
-                                    <span class="ed-meta-dot">&middot;</span>
-                                    <span>{{ first_art.get_reading_time() }}</span>
                                 </div>
                             </div>
                         </a>
                     </article>
                     {% if section.articles|length > 1 %}
-                    <ul class="ed-briefing-list" role="list">
+                    <ul class="ed-matrix-list" role="list">
                         {% for article in section.articles[1:4] %}
                         <li>
                             <a href="{{ url_for('main.article', slug=article.slug) }}">
-                                <span class="ed-briefing-headline">{{ article.title }}</span>
+                                <span class="ed-matrix-item-title">{{ article.title }}</span>
                                 <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
                             </a>
                         </li>
@@ -403,7 +496,7 @@
             <div style="display:flex;justify-content:center;margin-bottom:1.25rem;">
                 {{ psg_logo(variant='light', size='lg', show_motto=false) }}
             </div>
-            <h2 style="font-family:var(--font-serif);font-size:1.75rem;font-weight:800;color:var(--psg-navy-950);margin-bottom:0.5rem;">Welcome to {{ site_name }}</h2>
+            <h2 style="font-family:var(--font-serif);font-size:1.75rem;font-weight:800;color:var(--psg-ink);margin-bottom:0.5rem;">Welcome to {{ site_name }}</h2>
             <p style="color:var(--psg-ink-muted);margin-bottom:1.5rem;">{{ site_tagline }} Stories published from the newsroom will appear here live.</p>
             {% if current_user.is_authenticated and current_user.role in ('admin', 'editor', 'author') %}
             <a href="{{ url_for('admin.new_article') }}" class="dash-btn dash-btn-primary" style="display:inline-flex;align-items:center;gap:0.5rem;padding:0.75rem 1.35rem;text-decoration:none;">
@@ -415,4 +508,29 @@
     {% endif %}
 
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Interactive Right Rail Tabs (Latest Wire / Most Read)
+(function () {
+    const tabs = document.querySelectorAll('[data-rail-tab]');
+    if (!tabs.length) return;
+    tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+            const targetId = tab.getAttribute('data-rail-tab');
+            tabs.forEach((t) => {
+                const active = t === tab;
+                t.classList.toggle('is-active', active);
+                t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            document.querySelectorAll('.ed-rail-panel').forEach((panel) => {
+                const match = panel.id === targetId;
+                panel.classList.toggle('is-active', match);
+                panel.hidden = !match;
+            });
+        });
+    });
+})();
+</script>
 {% endblock %}

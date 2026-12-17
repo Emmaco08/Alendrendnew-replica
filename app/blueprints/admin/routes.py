@@ -21,47 +21,102 @@ from app.utils.tracking import (
     log_activity, get_article_stats, get_dashboard_stats,
     get_top_articles, get_top_authors, get_weekly_publishing_trend
 )
-from app.services.article_service import publish_article, unpublish_article
+from app.services.article_service import publish_article, unpublish_article, schedule_article
 from PIL import Image as PILImage
 
 admin_bp = Blueprint('admin', __name__)
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'pdf'}
+STAFF_ROLES = ('admin', 'editor', 'author', 'reporter')
+
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+
 def parse_datetime(value):
-    """Convert form datetime string to Python datetime object."""
+    """Convert form datetime string to UTC-aware Python datetime object."""
     if not value:
         return None
-    try:
-        return datetime.strptime(value, '%Y-%m-%dT%H:%M').replace(tzinfo=timezone.utc)
-    except (ValueError, TypeError):
+    for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M'):
+        try:
+            return datetime.strptime(value.strip(), fmt).replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
+def _parse_bullets(raw_text):
+    """Parse newline-separated key takeaway bullets into a clean list."""
+    if not raw_text:
+        return []
+    lines = []
+    for line in raw_text.splitlines():
+        cleaned = line.strip().lstrip('•-* ').strip()
+        if cleaned:
+            lines.append(cleaned)
+    return lines[:8]
+
+
+def _parse_tags(raw_text):
+    """Parse comma-separated topic tags into a deduplicated clean list."""
+    if not raw_text:
+        return []
+    seen = set()
+    tags = []
+    for part in raw_text.split(','):
+        tag = part.strip().lstrip('#').strip()
+        if tag and tag.lower() not in seen:
+            seen.add(tag.lower())
+            tags.append(tag[:60])
+    return tags[:12]
+
+
+@admin_bp.before_request
+def _require_staff_role():
+    """Block non-staff readers from all Newsroom routes except public ad_click & self avatar upload."""
+    if request.endpoint in ('admin.ad_click', 'admin.upload_avatar'):
         return None
+    if not current_user.is_authenticated:
+        return None  # @login_required will handle redirect to login
+    if current_user.role not in STAFF_ROLES:
+        abort(403)
+    return None
+
+
+@admin_bp.context_processor
+def _inject_admin_nav_metrics():
+    """Inject lightweight sidebar badges for Newsroom navigation."""
+    pending_comments_badge = 0
+    review_queue_badge = 0
+    try:
+        if current_user.is_authenticated and current_user.role in ('admin', 'editor'):
+            pending_comments_badge = Comment.query.filter_by(is_approved=False).count()
+            review_queue_badge = Article.query.filter_by(status='review').count()
+    except Exception:
+        pass
+    return {
+        'admin_pending_comments': pending_comments_badge,
+        'admin_review_queue': review_queue_badge,
+    }
+
 
 def resize_image(filepath, max_width=400):
     """Resize and crop avatar to square."""
     try:
         img = PILImage.open(filepath)
-        
-        # Resize if wider than max_width
         if img.width > max_width:
             ratio = max_width / img.width
             img = img.resize((max_width, int(img.height * ratio)), PILImage.LANCZOS)
-        
-        # Center crop to square
         size = min(img.width, img.height)
         left = (img.width - size) // 2
         top = (img.height - size) // 2
-        right = left + size
-        bottom = top + size
-        img = img.crop((left, top, right, bottom))
-        
-        # Final resize to 200x200
+        img = img.crop((left, top, left + size, top + size))
         img.thumbnail((200, 200), PILImage.LANCZOS)
         img.save(filepath, quality=80, optimize=True)
     except Exception as e:
         print(f"Image resize error: {e}")
+
+
 # ===================================================================
 # DASHBOARD
 # ===================================================================
@@ -71,39 +126,38 @@ def resize_image(filepath, max_width=400):
 def redirect_to_dashboard():
     return redirect(url_for('admin.dashboard'))
 
+
 @admin_bp.route('/dashboard')
 @login_required
 def dashboard():
-    # Filter stats by user role
     if current_user.role in ('reporter', 'author'):
-        # Only show own stats
         base_query = Article.query.filter_by(author_id=current_user.id)
         stats = {
             'total_articles': base_query.count(),
             'published_articles': base_query.filter_by(status='published').count(),
-            'draft_articles': base_query.filter_by(status='draft').count(),
+            'draft_articles': base_query.filter(Article.status.in_(['draft', 'review', 'ready'])).count(),
+            'review_articles': base_query.filter_by(status='review').count(),
             'total_users': 0,
             'weekly_views': 0,
+            'media_count': Media.query.filter_by(uploaded_by_id=current_user.id).count(),
         }
         top_articles = []
         top_authors = []
-        recent_activity = []
+        recent_activity = ActivityLog.query.filter_by(user_id=current_user.id).order_by(ActivityLog.created_at.desc()).limit(8).all()
         pending_comments = 0
+        recent_articles = base_query.order_by(Article.updated_at.desc()).limit(8).all()
     else:
         stats = get_dashboard_stats()
-        top_articles = get_top_articles(limit=5, days=7)
+        stats['review_articles'] = Article.query.filter_by(status='review').count()
+        stats['media_count'] = Media.query.count()
+        top_articles = get_top_articles(limit=6, days=7)
         top_authors = get_top_authors(limit=5)
         recent_activity = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
         pending_comments = Comment.query.filter_by(is_approved=False).count()
-    
-    trend_days, trend_counts = get_weekly_publishing_trend()
-    
-    # Recent articles — filtered for reporter/author
-    if current_user.role in ('reporter', 'author'):
-        recent_articles = Article.query.filter_by(author_id=current_user.id).order_by(Article.updated_at.desc()).limit(8).all()
-    else:
         recent_articles = Article.query.order_by(Article.updated_at.desc()).limit(8).all()
-    
+
+    trend_days, trend_counts = get_weekly_publishing_trend()
+
     return render_template(
         'admin/dashboard.html',
         stats=stats,
@@ -116,6 +170,7 @@ def dashboard():
         pending_comments=pending_comments
     )
 
+
 # ===================================================================
 # ARTICLES
 # ===================================================================
@@ -123,77 +178,96 @@ def dashboard():
 @admin_bp.route('/articles')
 @login_required
 def articles():
-    page = request.args.get('page', 1, type=int)
-    status = request.args.get('status', '')
+    page = max(1, request.args.get('page', 1, type=int))
+    status = request.args.get('status', '').strip()
     category_id = request.args.get('category', type=int)
     search = request.args.get('search', '').strip()
     author_id = request.args.get('author', type=int)
-    
-    query = Article.query
-    
-    # Role-based filtering
+
+    base_query = Article.query
     if current_user.role in ('reporter', 'author'):
-        query = query.filter_by(author_id=current_user.id)
-    elif current_user.role in ('admin', 'editor') and author_id:
+        base_query = base_query.filter_by(author_id=current_user.id)
+
+    status_counts = {
+        'all': base_query.count(),
+        'published': base_query.filter_by(status='published').count(),
+        'draft': base_query.filter_by(status='draft').count(),
+        'review': base_query.filter_by(status='review').count(),
+        'ready': base_query.filter_by(status='ready').count(),
+    }
+
+    query = base_query
+    if current_user.role in ('admin', 'editor') and author_id:
         query = query.filter_by(author_id=author_id)
-    
     if status:
         query = query.filter_by(status=status)
     if category_id:
         query = query.filter_by(category_id=category_id)
     if search:
         query = query.filter(Article.title.ilike(f'%{search}%'))
-    
-    articles = query.order_by(Article.updated_at.desc()).paginate(page=page, per_page=15, error_out=False)
-    categories = Category.query.order_by(Category.name).all()
-    
+
+    articles_page = query.order_by(Article.updated_at.desc(), Article.id.desc()).paginate(page=page, per_page=15, error_out=False)
+    categories = Category.query.order_by(Category.sort_order, Category.name).all()
+
     article_stats = {}
-    for a in articles.items:
+    for a in articles_page.items:
         article_stats[a.id] = get_article_stats(a.id)
-    
+
     authors = []
     if current_user.role in ('admin', 'editor'):
-        authors = User.query.filter(User.role.in_(['admin', 'editor', 'author', 'reporter'])).all()
-    
+        authors = User.query.filter(User.role.in_(STAFF_ROLES)).order_by(User.name).all()
+
     return render_template(
         'admin/articles.html',
-        articles=articles,
+        articles=articles_page,
         categories=categories,
         authors=authors,
         article_stats=article_stats,
+        status_counts=status_counts,
         current_status=status,
         current_category=category_id,
         current_author=author_id,
         current_search=search
     )
 
+
 @admin_bp.route('/articles/bulk', methods=['POST'])
 @login_required
 def bulk_action():
-    action = request.form.get('action')
-    article_ids = request.form.getlist('article_ids')
-    
+    action = request.form.get('action', '').strip()
+    raw_ids = request.form.getlist('article_ids')
+    article_ids = [int(i) for i in raw_ids if str(i).isdigit()]
+
     if not article_ids:
         flash('No articles selected.', 'error')
         return redirect(url_for('admin.articles'))
-    
-    articles = Article.query.filter(Article.id.in_(article_ids)).all()
-    
-    # Permission check for each article
+
+    selected = Article.query.filter(Article.id.in_(article_ids)).all()
     if current_user.role in ('reporter', 'author'):
-        articles = [a for a in articles if a.author_id == current_user.id]
-    
+        selected = [a for a in selected if a.author_id == current_user.id]
+
     if action == 'publish':
-        for article in articles:
+        count = 0
+        for article in selected:
             if current_user.can_publish(article) and article.status != 'published':
                 publish_article(article, current_user)
                 log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
-        flash(f'Articles published.', 'success')
-    
+                count += 1
+        flash(f'{count} story(ies) published.', 'success')
+
+    elif action == 'unpublish':
+        count = 0
+        for article in selected:
+            if current_user.can_publish(article) and article.status == 'published':
+                unpublish_article(article)
+                log_activity(current_user.id, 'unpublished', 'article', article.id, f'Unpublished: {article.title}')
+                count += 1
+        flash(f'{count} story(ies) moved to draft.', 'info')
+
     elif action == 'delete':
-        for article in articles:
+        count = 0
+        for article in selected:
             if current_user.can_delete(article):
-                # Delete related records first
                 ArticleView.query.filter_by(article_id=article.id).delete()
                 ArticleLike.query.filter_by(article_id=article.id).delete()
                 Bookmark.query.filter_by(article_id=article.id).delete()
@@ -201,49 +275,56 @@ def bulk_action():
                 ArticleRevision.query.filter_by(article_id=article.id).delete()
                 log_activity(current_user.id, 'deleted', 'article', article.id, f'Deleted: {article.title}')
                 db.session.delete(article)
-            db.session.commit()
-            flash('Articles deleted.', 'info')
+                count += 1
+        db.session.commit()
+        flash(f'{count} story(ies) deleted.', 'info')
 
-    
     elif action == 'category':
         new_category = request.form.get('new_category', type=int)
         if new_category:
-            for article in articles:
+            for article in selected:
                 article.category_id = new_category
             db.session.commit()
-            flash('Category updated.', 'success')
-    
+            flash(f'Category updated for {len(selected)} story(ies).', 'success')
+
     return redirect(url_for('admin.articles'))
+
 
 @admin_bp.route('/articles/new', methods=['GET', 'POST'])
 @login_required
 def new_article():
-    categories = Category.query.filter_by(is_active=True).order_by(Category.name).all()
-    
+    categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
+
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         if not title:
-            flash('Title is required.', 'error')
-            return render_template('admin/editor.html', categories=categories, article=None)
-        
+            flash('Headline is required.', 'error')
+            return render_template('admin/editor.html', categories=categories, article=None, revisions=[])
+
         content_json = request.form.get('content_json', '[]')
         try:
             content_blocks = json.loads(content_json)
+            if not isinstance(content_blocks, list):
+                content_blocks = []
         except json.JSONDecodeError:
             body = request.form.get('body', '').strip()
             content_blocks = [{"type": "paragraph", "content": body}] if body else []
-        # Get breaking duration
+
         breaking_duration = request.form.get('breaking_duration', '180')
         try:
-            breaking_minutes = int(breaking_duration)
-        except:
+            breaking_minutes = max(15, int(breaking_duration))
+        except (ValueError, TypeError):
             breaking_minutes = 180
+
+        is_breaking = request.form.get('is_breaking') == 'on'
+        content_type = request.form.get('content_type', 'news').strip() or 'news'
+        if content_type == 'live':
+            content_type = 'news'
 
         article = Article(
             title=title,
-            slug=slugify(title, max_length=200),
             subtitle=request.form.get('subtitle', '').strip(),
-            content_type=request.form.get('content_type', 'article'),
+            content_type=content_type,
             content_blocks=content_blocks,
             status='draft',
             author_id=current_user.id,
@@ -254,67 +335,84 @@ def new_article():
             featured_image_alt=request.form.get('featured_image_alt', '').strip() or None,
             featured_image_caption=request.form.get('featured_image_caption', '').strip() or None,
             featured_image_credit=request.form.get('featured_image_credit', '').strip() or None,
+            ai_summary=request.form.get('ai_summary', '').strip() or None,
+            ai_bullets=_parse_bullets(request.form.get('ai_bullets', '')),
+            ai_tags=_parse_tags(request.form.get('ai_tags', '')),
             publish_at=parse_datetime(request.form.get('publish_at')),
-            is_breaking=request.form.get('is_breaking') == 'on',
-            breaking_until=datetime.now(timezone.utc) + timedelta(minutes=breaking_minutes) if request.form.get('is_breaking') == 'on' else None,
-
-            
+            is_breaking=is_breaking,
+            breaking_until=datetime.now(timezone.utc) + timedelta(minutes=breaking_minutes) if is_breaking else None,
         )
-        # If content_type is 'live', handle accordingly
-        if article.content_type == 'live':
-            article.content_type = 'news'  # Or keep as 'live' if you want a separate type
         article.update_searchable_text()
         db.session.add(article)
         db.session.commit()
-        
+
         log_activity(current_user.id, 'created', 'article', article.id, f'Created: {article.title}')
-        
+
         action = request.form.get('action', 'save')
         if action == 'publish' and current_user.can_publish(article):
             publish_article(article, current_user)
             log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
-            flash('Article published!', 'success')
+            flash('Story published live!', 'success')
             return redirect(url_for('admin.articles'))
-        
-        flash('Article saved as draft.', 'success')
+        elif action == 'review':
+            article.status = 'review'
+            db.session.commit()
+            log_activity(current_user.id, 'submitted_review', 'article', article.id, f'Submitted for review: {article.title}')
+            flash('Story submitted to the Editorial Desk for review.', 'success')
+            return redirect(url_for('admin.edit_article', article_id=article.id))
+        elif action == 'schedule' and article.publish_at:
+            schedule_article(article, article.publish_at)
+            log_activity(current_user.id, 'scheduled', 'article', article.id, f'Scheduled: {article.title}')
+            flash('Story scheduled for publication.', 'success')
+            return redirect(url_for('admin.edit_article', article_id=article.id))
+
+        flash('Draft saved.', 'success')
         return redirect(url_for('admin.edit_article', article_id=article.id))
-    
-    return render_template('admin/editor.html', categories=categories, article=None)
+
+    return render_template('admin/editor.html', categories=categories, article=None, revisions=[])
+
 
 @admin_bp.route('/articles/<int:article_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_article(article_id):
     article = Article.query.get_or_404(article_id)
-    
+
     if not current_user.can_edit(article):
-        flash('You do not have permission to edit this article.', 'error')
+        flash('You do not have permission to edit this story.', 'error')
         return redirect(url_for('admin.articles'))
-    
-    categories = Category.query.filter_by(is_active=True).order_by(Category.name).all()
-    
+
+    categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
+    revisions = article.revisions.limit(15).all()
+
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         if not title:
-            flash('Title is required.', 'error')
-            return render_template('admin/editor.html', categories=categories, article=article)
-        
-        revision = article.create_revision(current_user.id, request.form.get('change_summary', '').strip())
+            flash('Headline is required.', 'error')
+            return render_template('admin/editor.html', categories=categories, article=article, revisions=revisions)
+
+        revision = article.create_revision(current_user.id, request.form.get('change_summary', '').strip() or 'Editorial update')
         db.session.add(revision)
-        
+
         content_json = request.form.get('content_json', '[]')
         try:
-            content_blocks = json.loads(content_json)
+            parsed = json.loads(content_json)
+            content_blocks = parsed if isinstance(parsed, list) else article.content_blocks
         except json.JSONDecodeError:
             content_blocks = article.content_blocks
-        
+
         breaking_duration = request.form.get('breaking_duration', '180')
         try:
-            breaking_minutes = int(breaking_duration)
-        except:
+            breaking_minutes = max(15, int(breaking_duration))
+        except (ValueError, TypeError):
             breaking_minutes = 180
+
+        content_type = request.form.get('content_type', article.content_type).strip() or article.content_type
+        if content_type == 'live':
+            content_type = 'news'
+
         article.title = title
         article.subtitle = request.form.get('subtitle', '').strip()
-        article.content_type = request.form.get('content_type', article.content_type)
+        article.content_type = content_type
         article.content_blocks = content_blocks
         article.category_id = request.form.get('category_id', type=int) or None
         article.is_featured = request.form.get('is_featured') == 'on'
@@ -323,35 +421,50 @@ def edit_article(article_id):
         article.featured_image_alt = request.form.get('featured_image_alt', '').strip() or None
         article.featured_image_caption = request.form.get('featured_image_caption', '').strip() or None
         article.featured_image_credit = request.form.get('featured_image_credit', '').strip() or None
-        # Breaking news — set ONCE
+        article.ai_summary = request.form.get('ai_summary', '').strip() or None
+        article.ai_bullets = _parse_bullets(request.form.get('ai_bullets', ''))
+        article.ai_tags = _parse_tags(request.form.get('ai_tags', ''))
+
         article.is_breaking = request.form.get('is_breaking') == 'on'
         if article.is_breaking:
             article.breaking_until = datetime.now(timezone.utc) + timedelta(minutes=breaking_minutes)
         else:
             article.breaking_until = None
-            
-        # Schedule
+
         article.publish_at = parse_datetime(request.form.get('publish_at'))
-        
-        # Live type handling
-        if article.content_type == 'live':
-            article.content_type = 'news'
         article.update_searchable_text()
         db.session.commit()
-        
+
         log_activity(current_user.id, 'edited', 'article', article.id, f'Edited: {article.title}')
-        
+
         action = request.form.get('action', 'save')
         if action == 'publish' and current_user.can_publish(article):
             publish_article(article, current_user)
             log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
-            flash('Article published!', 'success')
+            flash('Story published live!', 'success')
             return redirect(url_for('admin.articles'))
-        
-        flash('Article updated.', 'success')
+        elif action == 'unpublish' and current_user.can_publish(article):
+            unpublish_article(article)
+            log_activity(current_user.id, 'unpublished', 'article', article.id, f'Unpublished: {article.title}')
+            flash('Story moved back to draft.', 'info')
+            return redirect(url_for('admin.edit_article', article_id=article.id))
+        elif action == 'review':
+            article.status = 'review'
+            db.session.commit()
+            log_activity(current_user.id, 'submitted_review', 'article', article.id, f'Submitted for review: {article.title}')
+            flash('Story submitted for editorial review.', 'success')
+            return redirect(url_for('admin.edit_article', article_id=article.id))
+        elif action == 'schedule' and article.publish_at:
+            schedule_article(article, article.publish_at)
+            log_activity(current_user.id, 'scheduled', 'article', article.id, f'Scheduled: {article.title}')
+            flash('Story scheduled for publication.', 'success')
+            return redirect(url_for('admin.edit_article', article_id=article.id))
+
+        flash('Story updated.', 'success')
         return redirect(url_for('admin.edit_article', article_id=article.id))
-    
-    return render_template('admin/editor.html', categories=categories, article=article)
+
+    return render_template('admin/editor.html', categories=categories, article=article, revisions=revisions)
+
 
 @admin_bp.route('/articles/<int:article_id>/publish', methods=['POST'])
 @login_required
@@ -361,23 +474,83 @@ def publish(article_id):
         abort(403)
     publish_article(article, current_user)
     log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
-    flash('Article published!', 'success')
+    flash('Story published live!', 'success')
     return redirect(url_for('admin.articles'))
+
+
+@admin_bp.route('/articles/<int:article_id>/unpublish', methods=['POST'])
+@login_required
+def unpublish(article_id):
+    article = Article.query.get_or_404(article_id)
+    if not current_user.can_publish(article):
+        abort(403)
+    unpublish_article(article)
+    log_activity(current_user.id, 'unpublished', 'article', article.id, f'Unpublished: {article.title}')
+    flash('Story unpublished and moved to draft.', 'info')
+    return redirect(request.referrer or url_for('admin.articles'))
+
+
+@admin_bp.route('/articles/<int:article_id>/revisions/<int:rev_id>/restore', methods=['POST'])
+@login_required
+def restore_revision(article_id, rev_id):
+    article = Article.query.get_or_404(article_id)
+    if not current_user.can_edit(article):
+        abort(403)
+    rev = ArticleRevision.query.filter_by(id=rev_id, article_id=article.id).first_or_404()
+
+    # Snapshot current state before restoring
+    backup = article.create_revision(current_user.id, f'Auto-backup before restoring rev #{rev.revision_number}')
+    db.session.add(backup)
+
+    article.title = rev.title
+    article.subtitle = rev.subtitle
+    article.content_blocks = rev.content_blocks or []
+    article.update_searchable_text()
+    db.session.commit()
+
+    log_activity(current_user.id, 'restored_revision', 'article', article.id, f'Restored rev #{rev.revision_number} of {article.title}')
+    flash(f'Restored Revision #{rev.revision_number}.', 'success')
+    return redirect(url_for('admin.edit_article', article_id=article.id))
+
+
+@admin_bp.route('/articles/<int:article_id>/delete', methods=['POST'])
+@login_required
+def delete_article(article_id):
+    article = Article.query.get_or_404(article_id)
+    if not current_user.can_delete(article):
+        abort(403)
+
+    ArticleView.query.filter_by(article_id=article.id).delete()
+    ArticleLike.query.filter_by(article_id=article.id).delete()
+    Bookmark.query.filter_by(article_id=article.id).delete()
+    Comment.query.filter_by(article_id=article.id).delete()
+    ArticleRevision.query.filter_by(article_id=article.id).delete()
+
+    log_activity(current_user.id, 'deleted', 'article', article.id, f'Deleted: {article.title}')
+    db.session.delete(article)
+    db.session.commit()
+    flash('Story deleted permanently.', 'info')
+    return redirect(url_for('admin.articles'))
+
+
+# ===================================================================
+# MEDIA LIBRARY (CLOUDFLARE R2)
+# ===================================================================
+
 @admin_bp.route('/media/search')
 @login_required
 def search_media():
     """API endpoint for searching media — returns JSON."""
     search = request.args.get('search', '').strip()
-    page = request.args.get('page', 1, type=int)
+    page = max(1, request.args.get('page', 1, type=int))
     per_page = 30
-    
+
     query = Media.query
-    
     if search:
         query = query.filter(Media.original_filename.ilike(f'%{search}%'))
-    
+
     media_items = query.order_by(Media.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    
+
     return jsonify({
         'media': [{
             'id': m.id,
@@ -390,222 +563,36 @@ def search_media():
         'has_more': media_items.has_next,
         'total': media_items.total
     })
-@admin_bp.route('/articles/<int:article_id>/delete', methods=['POST'])
-@login_required
-def delete_article(article_id):
-    article = Article.query.get_or_404(article_id)
-    if not current_user.can_delete(article):
-        abort(403)
-    
-    # Delete related records
-    ArticleView.query.filter_by(article_id=article.id).delete()
-    ArticleLike.query.filter_by(article_id=article.id).delete()
-    Bookmark.query.filter_by(article_id=article.id).delete()
-    Comment.query.filter_by(article_id=article.id).delete()
-    ArticleRevision.query.filter_by(article_id=article.id).delete()
-    
-    log_activity(current_user.id, 'deleted', 'article', article.id, f'Deleted: {article.title}')
-    db.session.delete(article)
-    db.session.commit()
-    flash('Article deleted permanently.', 'info')
-    return redirect(url_for('admin.articles'))
 
-
-# ===================================================================
-# COMMENTS
-# ===================================================================
-
-@admin_bp.route('/comments')
-@login_required
-def comments():
-    if not current_user.can_moderate_comments():
-        abort(403)
-    page = request.args.get('page', 1, type=int)
-    comments = Comment.query.order_by(Comment.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
-    return render_template('admin/comments.html', comments=comments)
-
-@admin_bp.route('/comments/<int:comment_id>/delete', methods=['POST'])
-@login_required
-def delete_comment(comment_id):
-    if not current_user.can_moderate_comments():
-        abort(403)
-    comment = Comment.query.get_or_404(comment_id)
-    log_activity(current_user.id, 'deleted', 'comment', comment.id, f'Deleted comment')
-    db.session.delete(comment)
-    db.session.commit()
-    flash('Comment deleted.', 'info')
-    return redirect(url_for('admin.comments'))
-
-@admin_bp.route('/comments/<int:comment_id>/approve', methods=['POST'])
-@login_required
-def approve_comment(comment_id):
-    if not current_user.can_moderate_comments():
-        abort(403)
-    comment = Comment.query.get_or_404(comment_id)
-    comment.is_approved = True
-    db.session.commit()
-    flash('Comment approved.', 'success')
-    return redirect(url_for('admin.comments'))
-
-# ===================================================================
-# USERS
-# ===================================================================
-
-@admin_bp.route('/users')
-@login_required
-@admin_required
-def users():
-    search = request.args.get('search', '').strip()
-    role_filter = request.args.get('role', '')
-    page = request.args.get('page', 1, type=int)
-    
-    query = User.query
-    
-    if search:
-        query = query.filter(
-            User.name.ilike(f'%{search}%') | User.email.ilike(f'%{search}%')
-        )
-    if role_filter:
-        query = query.filter_by(role=role_filter)
-    
-    users = query.order_by(User.created_at.desc()).paginate(page=page, per_page=25, error_out=False)
-    
-    return render_template(
-        'admin/users.html',
-        users=users,
-        search=search,
-        role_filter=role_filter
-    )
-
-@admin_bp.route('/users/create', methods=['POST'])
-@login_required
-@admin_required
-def create_user():
-    name = request.form.get('name', '').strip()
-    email = request.form.get('email', '').strip().lower()
-    password = request.form.get('password', '')
-    role = request.form.get('role', 'reader')
-    
-    if not name or not email or not password:
-        flash('All fields are required.', 'error')
-        return redirect(url_for('admin.users'))
-    
-    if User.query.filter_by(email=email).first():
-        flash('Email already exists.', 'error')
-        return redirect(url_for('admin.users'))
-    
-    user = User(name=name, email=email, role=role)
-    user.set_password(password)
-    db.session.add(user)
-    db.session.commit()
-    
-    log_activity(current_user.id, 'created', 'user', user.id, f'Created user: {user.name}')
-    flash(f'User {user.name} created successfully!', 'success')
-    return redirect(url_for('admin.users'))
-
-@admin_bp.route('/users/<int:user_id>/role', methods=['POST'])
-@login_required
-@admin_required
-def update_user_role(user_id):
-    user = User.query.get_or_404(user_id)
-    if user.id == current_user.id:
-        flash('You cannot change your own role.', 'error')
-        return redirect(url_for('admin.users'))
-    
-    new_role = request.form.get('role', 'reader')
-    if new_role in ('admin', 'editor', 'author', 'reporter', 'reader'):
-        old_role = user.role
-        user.role = new_role
-        db.session.commit()
-        log_activity(current_user.id, 'updated_role', 'user', user.id, f'Changed {user.name} from {old_role} to {new_role}')
-        flash(f'{user.name} role updated to {new_role}.', 'success')
-    return redirect(url_for('admin.users'))
-
-@admin_bp.route('/users/<int:user_id>/delete', methods=['POST'])
-@login_required
-@admin_required
-def delete_user(user_id):
-    user = User.query.get_or_404(user_id)
-    if user.id == current_user.id:
-        flash('You cannot delete yourself.', 'error')
-        return redirect(url_for('admin.users'))
-    
-    # Delete user's content
-    Comment.query.filter_by(user_id=user.id).delete()
-    ArticleLike.query.filter_by(user_id=user.id).delete()
-    Bookmark.query.filter_by(user_id=user.id).delete()
-    ActivityLog.query.filter_by(user_id=user.id).delete()
-    
-    # Handle articles — reassign or delete
-    Article.query.filter_by(author_id=user.id).update({'author_id': current_user.id})
-    
-    log_activity(current_user.id, 'deleted', 'user', user.id, f'Deleted user: {user.name}')
-    db.session.delete(user)
-    db.session.commit()
-    
-    flash(f'User {user.name} deleted. Their articles have been reassigned to you.', 'info')
-    return redirect(url_for('admin.users'))
-
-@admin_bp.route('/users/<int:user_id>/avatar', methods=['POST'])
-@login_required
-def upload_avatar(user_id):
-    """Upload user avatar to Cloudflare R2 (or local fallback)."""
-    user = User.query.get_or_404(user_id)
-    
-    if not current_user.can_manage_users() and current_user.id != user.id:
-        abort(403)
-    
-    if 'avatar' not in request.files:
-        flash('No file selected.', 'error')
-        return redirect(request.referrer or url_for('admin.users'))
-    
-    file = request.files['avatar']
-    if not file.filename:
-        flash('No file selected.', 'error')
-        return redirect(request.referrer or url_for('admin.users'))
-    
-    if not allowed_file(file.filename):
-        flash('Invalid file type.', 'error')
-        return redirect(request.referrer or url_for('admin.users'))
-    
-    from app.utils.r2_helper import upload_to_r2
-    
-    try:
-        result = upload_to_r2(file, folder='avatars', max_width=512)
-        user.avatar = result['url']
-        db.session.commit()
-        flash('Avatar updated!', 'success')
-    except Exception as e:
-        print(f"R2 avatar upload error: {e}")
-        flash('Upload failed. Please try again.', 'error')
-    
-    return redirect(request.referrer or url_for('admin.users'))
-
-# ===================================================================
-# MEDIA
-# ===================================================================
 
 @admin_bp.route('/media')
 @login_required
 def media_library():
-    page = request.args.get('page', 1, type=int)
-    media_items = Media.query.order_by(Media.created_at.desc()).paginate(page=page, per_page=30, error_out=False)
-    return render_template('admin/media.html', media=media_items)
+    page = max(1, request.args.get('page', 1, type=int))
+    search = request.args.get('search', '').strip()
+
+    query = Media.query
+    if search:
+        query = query.filter(Media.original_filename.ilike(f'%{search}%'))
+
+    media_items = query.order_by(Media.created_at.desc()).paginate(page=page, per_page=30, error_out=False)
+    return render_template('admin/media.html', media=media_items, search=search)
+
 
 @admin_bp.route('/media/upload', methods=['POST'])
 @login_required
 def upload_media():
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400
-    
+
     file = request.files['file']
     if not file.filename or not allowed_file(file.filename):
         return jsonify({'error': 'Invalid file'}), 400
-    
+
     from app.utils.r2_helper import upload_to_r2
     try:
         result = upload_to_r2(file, folder='news')
-        
+
         media = Media(
             filename=result['url'],
             original_filename=secure_filename(file.filename),
@@ -617,7 +604,7 @@ def upload_media():
         )
         db.session.add(media)
         db.session.commit()
-        
+
         return jsonify({
             'success': True,
             'media': {
@@ -633,6 +620,219 @@ def upload_media():
     except Exception as e:
         print(f"R2 upload error: {e}")
         return jsonify({'error': f'Media upload failed: {str(e)}'}), 500
+
+
+@admin_bp.route('/media/<int:media_id>/delete', methods=['POST'])
+@login_required
+def delete_media(media_id):
+    media = Media.query.get_or_404(media_id)
+    if current_user.role not in ('admin', 'editor') and media.uploaded_by_id != current_user.id:
+        abort(403)
+
+    from app.utils.r2_helper import delete_from_r2
+    try:
+        r2_base = (current_app.config.get('R2_PUBLIC_URL') or '').rstrip('/')
+        if r2_base and media.filename and media.filename.startswith(r2_base):
+            object_key = media.filename[len(r2_base):].lstrip('/')
+            if object_key:
+                delete_from_r2(object_key)
+    except Exception as e:
+        print(f"R2 delete warning: {e}")
+
+    name = media.original_filename or media.filename
+    db.session.delete(media)
+    db.session.commit()
+    log_activity(current_user.id, 'deleted', 'media', media_id, f'Deleted media: {name}')
+    flash(f'Media "{name}" deleted.', 'info')
+    return redirect(url_for('admin.media_library'))
+
+
+# ===================================================================
+# COMMENTS
+# ===================================================================
+
+@admin_bp.route('/comments')
+@login_required
+def comments():
+    if not current_user.can_moderate_comments():
+        abort(403)
+    page = max(1, request.args.get('page', 1, type=int))
+    status_filter = request.args.get('status', '').strip()
+
+    query = Comment.query
+    if status_filter == 'pending':
+        query = query.filter_by(is_approved=False)
+    elif status_filter == 'approved':
+        query = query.filter_by(is_approved=True)
+
+    counts = {
+        'all': Comment.query.count(),
+        'pending': Comment.query.filter_by(is_approved=False).count(),
+        'approved': Comment.query.filter_by(is_approved=True).count(),
+    }
+
+    comments_page = query.order_by(Comment.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
+    return render_template('admin/comments.html', comments=comments_page, status_filter=status_filter, counts=counts)
+
+
+@admin_bp.route('/comments/<int:comment_id>/delete', methods=['POST'])
+@login_required
+def delete_comment(comment_id):
+    if not current_user.can_moderate_comments():
+        abort(403)
+    comment = Comment.query.get_or_404(comment_id)
+    log_activity(current_user.id, 'deleted', 'comment', comment.id, 'Deleted comment')
+    db.session.delete(comment)
+    db.session.commit()
+    flash('Comment deleted.', 'info')
+    return redirect(request.referrer or url_for('admin.comments'))
+
+
+@admin_bp.route('/comments/<int:comment_id>/approve', methods=['POST'])
+@login_required
+def approve_comment(comment_id):
+    if not current_user.can_moderate_comments():
+        abort(403)
+    comment = Comment.query.get_or_404(comment_id)
+    comment.is_approved = True
+    db.session.commit()
+    flash('Comment approved.', 'success')
+    return redirect(request.referrer or url_for('admin.comments'))
+
+
+# ===================================================================
+# USERS
+# ===================================================================
+
+@admin_bp.route('/users')
+@login_required
+@admin_required
+def users():
+    search = request.args.get('search', '').strip()
+    role_filter = request.args.get('role', '').strip()
+    page = max(1, request.args.get('page', 1, type=int))
+
+    query = User.query
+    if search:
+        query = query.filter(
+            User.name.ilike(f'%{search}%') | User.email.ilike(f'%{search}%')
+        )
+    if role_filter:
+        query = query.filter_by(role=role_filter)
+
+    users_page = query.order_by(User.created_at.desc()).paginate(page=page, per_page=25, error_out=False)
+
+    return render_template(
+        'admin/users.html',
+        users=users_page,
+        search=search,
+        role_filter=role_filter
+    )
+
+
+@admin_bp.route('/users/create', methods=['POST'])
+@login_required
+@admin_required
+def create_user():
+    name = request.form.get('name', '').strip()
+    email = request.form.get('email', '').strip().lower()
+    password = request.form.get('password', '')
+    role = request.form.get('role', 'reader')
+
+    if not name or not email or not password:
+        flash('All fields are required.', 'error')
+        return redirect(url_for('admin.users'))
+
+    if role not in ('admin', 'editor', 'author', 'reporter', 'reader'):
+        role = 'reader'
+
+    if User.query.filter_by(email=email).first():
+        flash('Email already exists.', 'error')
+        return redirect(url_for('admin.users'))
+
+    user = User(name=name, email=email, role=role)
+    user.set_password(password)
+    db.session.add(user)
+    db.session.commit()
+
+    log_activity(current_user.id, 'created', 'user', user.id, f'Created user: {user.name}')
+    flash(f'User {user.name} created successfully!', 'success')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/<int:user_id>/role', methods=['POST'])
+@login_required
+@admin_required
+def update_user_role(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.id == current_user.id:
+        flash('You cannot change your own role.', 'error')
+        return redirect(url_for('admin.users'))
+
+    new_role = request.form.get('role', 'reader')
+    if new_role in ('admin', 'editor', 'author', 'reporter', 'reader'):
+        old_role = user.role
+        user.role = new_role
+        db.session.commit()
+        log_activity(current_user.id, 'updated_role', 'user', user.id, f'Changed {user.name} from {old_role} to {new_role}')
+        flash(f'{user.name} role updated to {new_role}.', 'success')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/<int:user_id>/delete', methods=['POST'])
+@login_required
+@admin_required
+def delete_user(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.id == current_user.id:
+        flash('You cannot delete yourself.', 'error')
+        return redirect(url_for('admin.users'))
+
+    Comment.query.filter_by(user_id=user.id).delete()
+    ArticleLike.query.filter_by(user_id=user.id).delete()
+    Bookmark.query.filter_by(user_id=user.id).delete()
+    ActivityLog.query.filter_by(user_id=user.id).delete()
+    Article.query.filter_by(author_id=user.id).update({'author_id': current_user.id})
+
+    log_activity(current_user.id, 'deleted', 'user', user.id, f'Deleted user: {user.name}')
+    db.session.delete(user)
+    db.session.commit()
+
+    flash(f'User {user.name} deleted. Their articles have been reassigned to you.', 'info')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/<int:user_id>/avatar', methods=['POST'])
+@login_required
+def upload_avatar(user_id):
+    """Upload user avatar to Cloudflare R2 (or local fallback)."""
+    user = User.query.get_or_404(user_id)
+
+    if not current_user.can_manage_users() and current_user.id != user.id:
+        abort(403)
+
+    if 'avatar' not in request.files:
+        flash('No file selected.', 'error')
+        return redirect(request.referrer or url_for('admin.users'))
+
+    file = request.files['avatar']
+    if not file.filename or not allowed_file(file.filename):
+        flash('Invalid file type.', 'error')
+        return redirect(request.referrer or url_for('admin.users'))
+
+    from app.utils.r2_helper import upload_to_r2
+    try:
+        result = upload_to_r2(file, folder='avatars', max_width=512)
+        user.avatar = result['url']
+        db.session.commit()
+        flash('Avatar updated!', 'success')
+    except Exception as e:
+        print(f"R2 avatar upload error: {e}")
+        flash('Upload failed. Please try again.', 'error')
+
+    return redirect(request.referrer or url_for('admin.users'))
+
+
 # ===================================================================
 # CATEGORIES
 # ===================================================================
@@ -641,32 +841,34 @@ def upload_media():
 @login_required
 @admin_required
 def manage_categories():
-    """Manage categories page."""
+    """Manage news desks / categories."""
+    from sqlalchemy import func
     categories = Category.query.order_by(Category.sort_order, Category.name).all()
-    return render_template('admin/categories.html', categories=categories)
+    counts_raw = db.session.query(Article.category_id, func.count(Article.id)).group_by(Article.category_id).all()
+    category_counts = {cid: cnt for cid, cnt in counts_raw if cid is not None}
+    return render_template('admin/categories.html', categories=categories, category_counts=category_counts)
 
 
 @admin_bp.route('/categories/add', methods=['POST'])
 @login_required
 @admin_required
 def add_category():
-    """Add a new category."""
     name = request.form.get('name', '').strip()
     slug = request.form.get('slug', '').strip()
     description = request.form.get('description', '').strip()
-    color = request.form.get('color', '#2563EB').strip()
-    
+    color = request.form.get('color', '#CC0000').strip()
+
     if not name:
         flash('Category name is required.', 'error')
         return redirect(url_for('admin.manage_categories'))
-    
+
     if not slug:
         slug = slugify(name, max_length=100)
-    
+
     if Category.query.filter_by(slug=slug).first():
         flash('A category with this slug already exists.', 'error')
         return redirect(url_for('admin.manage_categories'))
-    
+
     category = Category(
         name=name,
         slug=slug,
@@ -676,7 +878,7 @@ def add_category():
     )
     db.session.add(category)
     db.session.commit()
-    
+
     log_activity(current_user.id, 'created', 'category', category.id, f'Created category: {category.name}')
     flash(f'Category "{category.name}" added!', 'success')
     return redirect(url_for('admin.manage_categories'))
@@ -686,23 +888,21 @@ def add_category():
 @login_required
 @admin_required
 def edit_category(category_id):
-    """Edit an existing category."""
     category = Category.query.get_or_404(category_id)
-    
     category.name = request.form.get('name', category.name).strip()
     new_slug = request.form.get('slug', category.slug).strip()
-    
+
     if new_slug and new_slug != category.slug:
         if Category.query.filter_by(slug=new_slug).first():
             flash('Slug already in use.', 'error')
             return redirect(url_for('admin.manage_categories'))
         category.slug = new_slug
-    
+
     category.description = request.form.get('description', '').strip()
     category.color = request.form.get('color', category.color).strip()
     category.is_active = request.form.get('is_active') == 'on'
     category.sort_order = request.form.get('sort_order', category.sort_order, type=int)
-    
+
     db.session.commit()
     log_activity(current_user.id, 'edited', 'category', category.id, f'Edited category: {category.name}')
     flash(f'Category "{category.name}" updated!', 'success')
@@ -713,21 +913,20 @@ def edit_category(category_id):
 @login_required
 @admin_required
 def delete_category(category_id):
-    """Delete a category."""
     category = Category.query.get_or_404(category_id)
-    
-    # Check if category has articles
     article_count = Article.query.filter_by(category_id=category_id).count()
     if article_count > 0:
         flash(f'Cannot delete "{category.name}", it has {article_count} articles. Reassign them first.', 'error')
         return redirect(url_for('admin.manage_categories'))
-    
+
     name = category.name
     db.session.delete(category)
     db.session.commit()
-    log_activity(current_user.id, 'deleted', 'category', category.id, f'Deleted category: {name}')
+    log_activity(current_user.id, 'deleted', 'category', category_id, f'Deleted category: {name}')
     flash(f'Category "{name}" deleted.', 'info')
     return redirect(url_for('admin.manage_categories'))
+
+
 # ===================================================================
 # ADVERTISEMENTS
 # ===================================================================
@@ -736,7 +935,6 @@ def delete_category(category_id):
 @login_required
 @admin_required
 def manage_ads():
-    """Manage advertisements."""
     ads = Advertisement.query.order_by(Advertisement.created_at.desc()).all()
     return render_template('admin/ads.html', ads=ads)
 
@@ -745,17 +943,16 @@ def manage_ads():
 @login_required
 @admin_required
 def add_ad():
-    """Add a new advertisement."""
     title = request.form.get('title', '').strip()
     image_url = request.form.get('image_url', '').strip()
     link_url = request.form.get('link_url', '').strip()
     position = request.form.get('position', 'header')
     priority = request.form.get('priority', 0, type=int)
-    
+
     if not title or not image_url or not link_url:
         flash('Title, image, and link are required.', 'error')
         return redirect(url_for('admin.manage_ads'))
-    
+
     ad = Advertisement(
         title=title,
         image_url=image_url,
@@ -766,7 +963,7 @@ def add_ad():
     )
     db.session.add(ad)
     db.session.commit()
-    
+
     flash(f'Ad "{title}" added!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
@@ -775,7 +972,6 @@ def add_ad():
 @login_required
 @admin_required
 def toggle_ad(ad_id):
-    """Pause or activate an ad."""
     ad = Advertisement.query.get_or_404(ad_id)
     ad.is_active = not ad.is_active
     db.session.commit()
@@ -788,7 +984,6 @@ def toggle_ad(ad_id):
 @login_required
 @admin_required
 def pause_all_ads():
-    """Pause every active ad so none shows on the site."""
     count = Advertisement.query.filter_by(is_active=True).update({'is_active': False})
     db.session.commit()
     flash(f'{count} ad(s) paused.', 'info')
@@ -799,7 +994,6 @@ def pause_all_ads():
 @login_required
 @admin_required
 def delete_ad(ad_id):
-    """Delete an advertisement."""
     ad = Advertisement.query.get_or_404(ad_id)
     title = ad.title
     db.session.delete(ad)

@@ -1,174 +1,161 @@
-{% extends 'base.html' %}
+{% extends 'admin/base_admin.html' %}
 
 {% block title %}Advertisements{% endblock %}
+{% block page_title %}Commercial &amp; Ad Campaigns{% endblock %}
+
+{% block topbar_actions %}
+<form method="POST" action="{{ url_for('admin.pause_all_ads') }}" style="display:inline;" onsubmit="return confirm('Pause all currently active advertisements?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="nr-btn nr-btn--sm">Pause All Ads</button>
+</form>
+{% endblock %}
 
 {% block content %}
-<div class="admin-layout">
-    <div class="admin-container">
 
-        <!-- Header -->
-        <div class="admin-page-header">
-            <div>
-                <h1 class="admin-page-title">Advertisements</h1>
-                <p class="admin-page-subtitle">{{ ads|length }} total, {{ ads|selectattr("is_active")|list|length }} active</p>
-            </div>
-            <button onclick="confirmAction('{{ url_for('admin.pause_all_ads') }}', 'Pause all active ads? They will stop showing on the site until you reactivate them.')" class="admin-btn admin-btn-ghost">
-                Pause all ads
-            </button>
-            <button onclick="openAdModal()" class="admin-btn admin-btn-blue">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add Advertisement
-            </button>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1.25rem;align-items:start;">
+
+    <!-- Add Campaign Form -->
+    <div class="nr-card">
+        <div class="nr-card-head">
+            <h2 class="nr-card-title">New Ad Placement</h2>
         </div>
-
-        <!-- Ads Table -->
-        <div class="admin-panel">
-            {% if ads %}
-            <div class="admin-table-wrapper">
-                <table class="admin-data-table">
-                    <thead>
-                        <tr>
-                            <th>Preview</th>
-                            <th>Title</th>
-                            <th>Position</th>
-                            <th>Status</th>
-                            <th>Views</th>
-                            <th>Clicks</th>
-                            <th>Priority</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for ad in ads %}
-                        <tr>
-                            <td>
-                                <div class="admin-article-thumb">
-                                    <img src="{{ ad.image_url }}" alt="{{ ad.title }}">
-                                </div>
-                            </td>
-                            <td><span class="admin-user-name-text">{{ ad.title }}</span></td>
-                            <td><span style="font-size:0.75rem;color:#64748B;">{{ ad.position }}</span></td>
-                            <td>
-                                {% if ad.is_active %}
-                                <span class="admin-status-badge admin-status-published">Active</span>
-                                {% else %}
-                                <span class="admin-status-badge admin-status-draft">Paused</span>
-                                {% endif %}
-                            </td>
-                            <td>{{ ad.views or 0 }}</td>
-                            <td>{{ ad.clicks or 0 }}</td>
-                            <td>{{ ad.priority }}</td>
-                            <td>
-                                <div class="admin-row-actions">
-                                    <form method="POST" action="{{ url_for('admin.toggle_ad', ad_id=ad.id) }}" style="display:inline;">
-                                        <button class="admin-action-btn" title="{% if ad.is_active %}Pause{% else %}Activate{% endif %}">
-                                            <span style="font-size:0.75rem;font-weight:600;">{% if ad.is_active %}Pause{% else %}Activate{% endif %}</span>
-                                            {% if ad.is_active %}
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                                            {% else %}
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                                            {% endif %}
-                                        </button>
-                                    </form>
-                                    <button onclick="confirmAction('{{ url_for('admin.delete_ad', ad_id=ad.id) }}', 'Delete ad &quot;{{ ad.title }}&quot;?')" class="admin-action-btn admin-action-delete" title="Delete">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-            <div class="dash-empty-state">
-                <p class="dash-empty-title">No advertisements yet</p>
-                <p class="dash-empty-desc">Add your first ad to start displaying on your site.</p>
-            </div>
-            {% endif %}
-        </div>
-
-    </div>
-</div>
-
-<!-- Add Ad Modal -->
-<div class="modal-overlay" id="ad-modal">
-    <div class="modal-box">
-        <button class="modal-close" onclick="closeAdModal()">&times;</button>
-        <h2 class="modal-title">Add Advertisement</h2>
-        <form method="POST" action="{{ url_for('admin.add_ad') }}" class="modal-form">
-            <div class="auth-field">
-                <label>Title (internal use)</label>
-                <input type="text" name="title" placeholder="e.g., January Sale Banner" required class="modal-input">
-            </div>
-            <div class="auth-field">
-                <label>Image URL</label>
-                <input type="text" name="image_url" id="ad-image-url" placeholder="Paste Cloudflare R2 image URL or upload below" required class="modal-input">
-                <button type="button" onclick="document.getElementById('ad-upload').click()" class="admin-btn admin-btn-ghost" style="margin-top:0.5rem;font-size:0.75rem;">Upload Image</button>
-                <input type="file" id="ad-upload" accept="image/*" class="editor-hidden-input" onchange="uploadAdImage(this)">
-            </div>
-            <div class="auth-field">
-                <label>Link URL (where clicking goes)</label>
-                <input type="url" name="link_url" placeholder="https://example.com" required class="modal-input">
-            </div>
-            <div class="auth-field">
-                <label>Position</label>
-                <select name="position" class="modal-input">
-                    <option value="header">Header (below nav)</option>
-                    <option value="between_sections">Between homepage sections</option>
-                    <option value="article_inline">Inside article body</option>
-                    <option value="article_bottom">Bottom of article</option>
-                </select>
-            </div>
-            <div class="auth-field">
-                <label>Priority (higher = shown first)</label>
-                <input type="number" name="priority" value="0" class="modal-input">
-            </div>
-            <button type="submit" class="modal-submit">Add Advertisement</button>
-        </form>
-    </div>
-</div>
-
-<!-- Confirm Modal -->
-<div class="modal-overlay" id="confirm-modal">
-    <div class="modal-box modal-box-sm">
-        <p id="confirm-message" class="modal-confirm-text"></p>
-        <div class="modal-confirm-actions">
-            <button onclick="closeConfirmModal()" class="admin-btn admin-btn-ghost">Cancel</button>
-            <form id="confirm-form" method="POST">
-                <button type="submit" class="admin-btn admin-btn-primary">Confirm</button>
+        <div class="nr-card-body">
+            <form method="POST" action="{{ url_for('admin.add_ad') }}" style="display:flex;flex-direction:column;gap:0.85rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label class="nr-label">Campaign Title *</label>
+                    <input type="text" name="title" class="nr-input" style="width:100%;" placeholder="e.g. Brand Sponsor Q4 Banner" required>
+                </div>
+                <div>
+                    <label class="nr-label">Banner Image (Upload to R2 or URL) *</label>
+                    <div style="display:flex;gap:0.45rem;margin-bottom:0.45rem;">
+                        <label class="nr-btn nr-btn--sm nr-btn--dark" style="cursor:pointer;">
+                            Upload Banner
+                            <input type="file" id="ad-banner-file" accept="image/*" style="display:none;">
+                        </label>
+                        <span id="ad-upload-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);align-self:center;"></span>
+                    </div>
+                    <input type="url" name="image_url" id="ad-image-url" class="nr-input" style="width:100%;" placeholder="https://..." required>
+                </div>
+                <div>
+                    <label class="nr-label">Destination Link URL *</label>
+                    <input type="url" name="link_url" class="nr-input" style="width:100%;" placeholder="https://sponsor-website.com" required>
+                </div>
+                <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:0.65rem;">
+                    <div>
+                        <label class="nr-label">Slot Position</label>
+                        <select name="position" class="nr-select" style="width:100%;">
+                            <option value="header">Header Banner</option>
+                            <option value="between_sections">Homepage Mid-Page</option>
+                            <option value="article_inline">Article Inline</option>
+                            <option value="article_bottom">Article Bottom</option>
+                            <option value="sidebar">Article Right Sidebar</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="nr-label">Priority</label>
+                        <input type="number" name="priority" class="nr-input" style="width:100%;" value="10">
+                    </div>
+                </div>
+                <button type="submit" class="nr-btn nr-btn--primary">Launch Ad Placement</button>
             </form>
         </div>
     </div>
+
+    <!-- Campaigns Table -->
+    <div class="nr-card" style="grid-column:span 2;">
+        <div class="nr-card-head">
+            <h2 class="nr-card-title">Active &amp; Paused Campaigns ({{ ads|length }})</h2>
+        </div>
+        <div class="nr-table-wrap">
+            <table class="nr-table">
+                <thead>
+                    <tr>
+                        <th>Banner &amp; Campaign</th>
+                        <th>Slot</th>
+                        <th>Clicks</th>
+                        <th>Status</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ad in ads %}
+                    <tr>
+                        <td>
+                            <div style="display:flex;align-items:center;gap:0.75rem;">
+                                <img src="{{ ad.image_url }}" alt="" style="width:84px;height:44px;object-fit:cover;border-radius:2px;background:#141414;flex-shrink:0;" loading="lazy">
+                                <div style="min-width:0;">
+                                    <div style="font-weight:700;">{{ ad.title }}</div>
+                                    <a href="{{ ad.link_url }}" target="_blank" rel="noopener" style="font-size:0.74rem;color:var(--nr-ink-muted);word-break:break-all;">{{ ad.link_url }}</a>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="nr-badge nr-badge--draft">{{ ad.position }}</span></td>
+                        <td style="font-weight:800;font-variant-numeric:tabular-nums;">{{ ad.clicks or 0 }}</td>
+                        <td>
+                            {% if ad.is_active %}
+                            <span class="nr-badge nr-badge--published">Live</span>
+                            {% else %}
+                            <span class="nr-badge nr-badge--draft">Paused</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                            <form method="POST" action="{{ url_for('admin.toggle_ad', ad_id=ad.id) }}" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="nr-btn nr-btn--sm">{% if ad.is_active %}Pause{% else %}Activate{% endif %}</button>
+                            </form>
+                            <button type="button" class="nr-btn nr-btn--sm nr-btn--danger"
+                                    data-delete-url="{{ url_for('admin.delete_ad', ad_id=ad.id) }}"
+                                    data-title="{{ ad.title }}"
+                                    onclick="deleteAdRow(this)">Delete</button>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" style="text-align:center;padding:2.5rem;color:var(--nr-ink-muted);">No ad campaigns created yet.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 
+<form method="POST" id="ad-delete-form" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</form>
+
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
-function openAdModal() { document.getElementById('ad-modal').classList.add('active'); }
-function closeAdModal() { document.getElementById('ad-modal').classList.remove('active'); }
-
-function uploadAdImage(input) {
-    if (!input.files[0]) return;
-    const fd = new FormData();
-    fd.append('file', input.files[0]);
-    fetch('/admin/media/upload', { method: 'POST', body: fd })
-        .then(r => r.json())
-        .then(d => {
-            if (d.success) {
-                document.getElementById('ad-image-url').value = d.media.url;
+const adFile = document.getElementById('ad-banner-file');
+const adMsg = document.getElementById('ad-upload-msg');
+if (adFile) {
+    adFile.addEventListener('change', async () => {
+        if (!adFile.files[0]) return;
+        adMsg.textContent = 'Uploading to R2...';
+        const fd = new FormData();
+        fd.append('file', adFile.files[0]);
+        try {
+            const res = await fetch('{{ url_for("admin.upload_media") }}', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                document.getElementById('ad-image-url').value = data.media.url;
+                adMsg.textContent = 'Uploaded ✓';
             } else {
-                alert('Upload failed');
+                adMsg.textContent = data.error || 'Upload failed';
             }
-        });
+        } catch (e) {
+            adMsg.textContent = 'Upload failed';
+        }
+    });
 }
-
-function confirmAction(url, message) {
-    document.getElementById('confirm-message').textContent = message;
-    document.getElementById('confirm-form').action = url;
-    document.getElementById('confirm-modal').classList.add('active');
+function deleteAdRow(btn) {
+    if (!confirm(`Delete ad campaign "${btn.dataset.title}"?`)) return;
+    const f = document.getElementById('ad-delete-form');
+    f.action = btn.dataset.deleteUrl;
+    f.submit();
 }
-function closeConfirmModal() { document.getElementById('confirm-modal').classList.remove('active'); }
-document.querySelectorAll('.modal-overlay').forEach(m => {
-    m.addEventListener('click', function(e) { if(e.target === this) this.classList.remove('active'); });
-});
 </script>
 {% endblock %}

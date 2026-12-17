@@ -1,90 +1,95 @@
-{% extends 'base.html' %}
+{% extends 'admin/base_admin.html' %}
 
-{% block title %}Comments{% endblock %}
+{% block title %}Comments Moderation{% endblock %}
+{% block page_title %}Comments Moderation{% endblock %}
 
 {% block content %}
-<div class="admin-layout">
-    <div class="admin-container">
 
-        <div class="admin-page-header">
-            <h1 class="admin-page-title">Comments</h1>
-        </div>
+<div class="nr-tabs">
+    <a href="{{ url_for('admin.comments') }}" class="nr-tab {% if not status_filter %}is-active{% endif %}">
+        All <span class="nr-tab-count">{{ counts.all }}</span>
+    </a>
+    <a href="{{ url_for('admin.comments', status='pending') }}" class="nr-tab {% if status_filter == 'pending' %}is-active{% endif %}">
+        Pending Review <span class="nr-tab-count">{{ counts.pending }}</span>
+    </a>
+    <a href="{{ url_for('admin.comments', status='approved') }}" class="nr-tab {% if status_filter == 'approved' %}is-active{% endif %}">
+        Approved <span class="nr-tab-count">{{ counts.approved }}</span>
+    </a>
+</div>
 
-        {% if comments.items %}
-        <div class="admin-comments-list">
-            {% for comment in comments.items %}
-            <div class="admin-comment-row">
-                <div class="admin-comment-avatar">{{ comment.user.name[:1].upper() }}</div>
-                <div class="admin-comment-content">
-                    <div class="admin-comment-header">
-                        <strong>{{ comment.user.name }}</strong>
-                        <span>on</span>
-                        <a href="{{ url_for('main.article', slug=comment.article.slug) }}" class="admin-comment-article-link">
-                            {{ comment.article.title[:60] }}{% if comment.article.title|length > 60 %}...{% endif %}
+<div class="nr-card">
+    <div class="nr-table-wrap">
+        <table class="nr-table">
+            <thead>
+                <tr>
+                    <th>Reader</th>
+                    <th>Comment</th>
+                    <th>Story</th>
+                    <th>Status</th>
+                    <th>Posted</th>
+                    <th style="text-align:right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in comments.items %}
+                <tr>
+                    <td style="white-space:nowrap;">
+                        <div style="font-weight:700;">{{ c.user.name if c.user else 'Reader' }}</div>
+                        <div style="font-size:0.74rem;color:var(--nr-ink-muted);">{{ c.user.email if c.user else '' }}</div>
+                    </td>
+                    <td style="max-width:400px;line-height:1.5;">{{ c.body }}</td>
+                    <td style="max-width:240px;">
+                        {% if c.article %}
+                        <a href="{{ url_for('main.article', slug=c.article.slug) }}" target="_blank" rel="noopener" style="color:var(--nr-ink);font-weight:600;text-decoration:none;">
+                            {{ c.article.title }}
                         </a>
-                        <span>· {{ comment.created_at|timeago }}</span>
-                        {% if not comment.is_approved %}
-                        <span class="admin-status-badge admin-status-draft">Pending</span>
+                        {% else %}
+                        <span style="color:var(--nr-ink-muted);">—</span>
                         {% endif %}
-                    </div>
-                    <p class="admin-comment-body">{{ comment.body }}</p>
-                    <div class="admin-comment-actions">
-                        {% if not comment.is_approved %}
-                        <form method="POST" action="{{ url_for('admin.approve_comment', comment_id=comment.id) }}" style="display:inline">
-                            <button class="admin-btn-text admin-btn-text-green">Approve</button>
+                    </td>
+                    <td>
+                        {% if c.is_approved %}
+                        <span class="nr-badge nr-badge--published">Approved</span>
+                        {% else %}
+                        <span class="nr-badge nr-badge--review">Pending</span>
+                        {% endif %}
+                    </td>
+                    <td style="white-space:nowrap;color:var(--nr-ink-muted);font-size:0.78rem;">{{ c.created_at|timeago }}</td>
+                    <td style="text-align:right;white-space:nowrap;">
+                        {% if not c.is_approved %}
+                        <form method="POST" action="{{ url_for('admin.approve_comment', comment_id=c.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="nr-btn nr-btn--sm nr-btn--success">Approve</button>
                         </form>
                         {% endif %}
-                        <button onclick="confirmAction('{{ url_for('admin.delete_comment', comment_id=comment.id) }}', 'Delete this comment?')" class="admin-btn-text admin-btn-text-red">Delete</button>
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
+                        <form method="POST" action="{{ url_for('admin.delete_comment', comment_id=c.id) }}" style="display:inline;" onsubmit="return confirm('Delete this comment permanently?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" style="text-align:center;padding:2.5rem;color:var(--nr-ink-muted);">No comments in this queue.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 
-        {% if comments.pages > 1 %}
-        <div class="admin-pagination">
+    {% if comments.pages > 1 %}
+    <div class="nr-pagination">
+        <span>Page {{ comments.page }} of {{ comments.pages }}</span>
+        <div class="nr-page-btns">
             {% if comments.has_prev %}
-            <a href="{{ url_for('admin.comments', page=comments.prev_num) }}">← Prev</a>
+            <a href="{{ url_for('admin.comments', page=comments.prev_num, status=status_filter) }}" class="nr-btn nr-btn--sm">&larr; Previous</a>
             {% endif %}
-            <span>Page {{ comments.page }} of {{ comments.pages }}</span>
             {% if comments.has_next %}
-            <a href="{{ url_for('admin.comments', page=comments.next_num) }}">Next →</a>
+            <a href="{{ url_for('admin.comments', page=comments.next_num, status=status_filter) }}" class="nr-btn nr-btn--sm">Next &rarr;</a>
             {% endif %}
         </div>
-        {% endif %}
-
-        {% else %}
-        <div class="admin-empty-full">
-            <p>No comments yet.</p>
-        </div>
-        {% endif %}
-
     </div>
+    {% endif %}
 </div>
 
-<div class="modal-overlay" id="confirm-modal">
-    <div class="modal-box modal-box-sm">
-        <p id="confirm-message" class="modal-confirm-text"></p>
-        <div class="modal-confirm-actions">
-            <button onclick="closeModal()" class="admin-btn admin-btn-ghost">Cancel</button>
-            <form id="confirm-form" method="POST">
-                <button type="submit" class="admin-btn admin-btn-primary">Confirm</button>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script>
-function confirmAction(url, message) {
-    document.getElementById('confirm-message').textContent = message;
-    document.getElementById('confirm-form').action = url;
-    document.getElementById('confirm-modal').classList.add('active');
-}
-function closeModal() {
-    document.getElementById('confirm-modal').classList.remove('active');
-}
-document.getElementById('confirm-modal').addEventListener('click', function(e) {
-    if (e.target === this) closeModal();
-});
-</script>
 {% endblock %}

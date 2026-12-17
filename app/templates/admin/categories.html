@@ -1,174 +1,172 @@
-{% extends 'base.html' %}
+{% extends 'admin/base_admin.html' %}
 
-{% block title %}Categories{% endblock %}
+{% block title %}News Desks{% endblock %}
+{% block page_title %}News Desks &amp; Categories{% endblock %}
 
 {% block content %}
-<div class="admin-layout">
-    <div class="admin-container">
 
-        <!-- Header -->
-        <div class="admin-page-header">
-            <div>
-                <h1 class="admin-page-title">Categories</h1>
-                <p class="admin-page-subtitle">{{ categories|length }} total</p>
-            </div>
-            <button onclick="openCategoryModal()" class="admin-btn admin-btn-blue">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add Category
-            </button>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1.25rem;align-items:start;">
+
+    <!-- Add New Desk Form -->
+    <div class="nr-card">
+        <div class="nr-card-head">
+            <h2 class="nr-card-title">Add News Desk</h2>
         </div>
+        <div class="nr-card-body">
+            <form method="POST" action="{{ url_for('admin.add_category') }}" style="display:flex;flex-direction:column;gap:0.85rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label class="nr-label" for="cat-name">Desk Name *</label>
+                    <input type="text" id="cat-name" name="name" class="nr-input" style="width:100%;" placeholder="e.g. World, Markets, Investigations" required>
+                </div>
+                <div>
+                    <label class="nr-label" for="cat-slug">URL Slug (optional)</label>
+                    <input type="text" id="cat-slug" name="slug" class="nr-input" style="width:100%;" placeholder="auto-generated if blank">
+                </div>
+                <div>
+                    <label class="nr-label" for="cat-desc">Desk Description</label>
+                    <textarea id="cat-desc" name="description" class="nr-textarea" rows="2" style="width:100%;" placeholder="Short editorial description..."></textarea>
+                </div>
+                <div>
+                    <label class="nr-label" for="cat-color">Accent Color</label>
+                    <input type="color" id="cat-color" name="color" value="#CC0000" style="width:60px;height:36px;border:1px solid var(--nr-border-strong);border-radius:3px;cursor:pointer;">
+                </div>
+                <button type="submit" class="nr-btn nr-btn--primary">Create News Desk</button>
+            </form>
+        </div>
+    </div>
 
-        <!-- Categories List -->
-        <div class="admin-panel">
-            {% if categories %}
-            <div class="admin-table-wrapper">
-                <table class="admin-data-table">
-                    <thead>
-                        <tr>
-                            <th>Color</th>
-                            <th>Name</th>
-                            <th>Slug</th>
-                            <th>Status</th>
-                            <th>Order</th>
-                            <th>Articles</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for cat in categories %}
-                        <tr>
-                            <td>
-                                <div style="width:24px;height:24px;border-radius:6px;background:{{ cat.color }};"></div>
-                            </td>
-                            <td><span class="admin-user-name-text">{{ cat.name }}</span></td>
-                            <td><code style="font-size:0.75rem;color:#64748B;">{{ cat.slug }}</code></td>
-                            <td>
-                                {% if cat.is_active %}
-                                <span class="admin-status-badge admin-status-published">Active</span>
-                                {% else %}
-                                <span class="admin-status-badge admin-status-draft">Inactive</span>
-                                {% endif %}
-                            </td>
-                            <td>{{ cat.sort_order }}</td>
-                            <td>{{ cat.articles.filter_by(status='published').count() }}</td>
-                            <td>
-                                <div class="admin-row-actions">
-                                    <button onclick="editCategory({{ cat.id }}, '{{ cat.name }}', '{{ cat.slug }}', '{{ cat.description or '' }}', '{{ cat.color }}', {{ cat.sort_order }}, {{ 'true' if cat.is_active else 'false' }})" class="admin-action-btn" title="Edit">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                    </button>
-                                    <button onclick="confirmAction('{{ url_for('admin.delete_category', category_id=cat.id) }}', 'Delete category &quot;{{ cat.name }}&quot;?')" class="admin-action-btn admin-action-delete" title="Delete">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-                                    </button>
+    <!-- Existing Desks Table -->
+    <div class="nr-card" style="grid-column:span 2;">
+        <div class="nr-card-head">
+            <h2 class="nr-card-title">Active News Desks ({{ categories|length }})</h2>
+        </div>
+        <div class="nr-table-wrap">
+            <table class="nr-table">
+                <thead>
+                    <tr>
+                        <th>Order</th>
+                        <th>Desk</th>
+                        <th>Slug</th>
+                        <th>Stories</th>
+                        <th>Status</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for cat in categories %}
+                    <tr>
+                        <td style="font-variant-numeric:tabular-nums;font-weight:700;">{{ cat.sort_order }}</td>
+                        <td>
+                            <div style="display:flex;align-items:center;gap:0.55rem;">
+                                <span style="width:12px;height:12px;border-radius:2px;background:{{ cat.color or '#CC0000' }};flex-shrink:0;"></span>
+                                <div>
+                                    <div style="font-weight:700;">{{ cat.name }}</div>
+                                    {% if cat.description %}<div style="font-size:0.75rem;color:var(--nr-ink-muted);">{{ cat.description }}</div>{% endif %}
                                 </div>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-            <div class="dash-empty-state">
-                <p class="dash-empty-title">No categories yet</p>
-                <p class="dash-empty-desc">Add your first category to organize articles.</p>
-            </div>
-            {% endif %}
+                            </div>
+                        </td>
+                        <td style="font-family:monospace;font-size:0.78rem;color:var(--nr-ink-muted);">/{{ cat.slug }}</td>
+                        <td style="font-weight:800;font-variant-numeric:tabular-nums;">{{ category_counts.get(cat.id, 0) }}</td>
+                        <td>
+                            {% if cat.is_active %}
+                            <span class="nr-badge nr-badge--published">Active</span>
+                            {% else %}
+                            <span class="nr-badge nr-badge--draft">Hidden</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                            <button type="button" class="nr-btn nr-btn--sm"
+                                    data-id="{{ cat.id }}"
+                                    data-name="{{ cat.name }}"
+                                    data-slug="{{ cat.slug }}"
+                                    data-desc="{{ cat.description or '' }}"
+                                    data-color="{{ cat.color or '#CC0000' }}"
+                                    data-order="{{ cat.sort_order or 0 }}"
+                                    data-active="{{ '1' if cat.is_active else '0' }}"
+                                    data-edit-url="{{ url_for('admin.edit_category', category_id=cat.id) }}"
+                                    onclick="openEditCat(this)">Edit</button>
+                            <button type="button" class="nr-btn nr-btn--sm nr-btn--danger"
+                                    data-delete-url="{{ url_for('admin.delete_category', category_id=cat.id) }}"
+                                    data-name="{{ cat.name }}"
+                                    onclick="deleteCat(this)">Delete</button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-
     </div>
 </div>
 
-<!-- Add/Edit Category Modal -->
-<div class="modal-overlay" id="category-modal">
-    <div class="modal-box">
-        <button class="modal-close" onclick="closeCategoryModal()">&times;</button>
-        <h2 class="modal-title" id="category-modal-title">Add Category</h2>
-        <form method="POST" id="category-form" action="{{ url_for('admin.add_category') }}" class="modal-form">
-            <div class="auth-field">
-                <label>Name</label>
-                <input type="text" name="name" id="cat-name" placeholder="e.g., Technology" required class="modal-input">
-            </div>
-            <div class="auth-field">
-                <label>URL PATH</label>
-                <input type="text" name="slug" id="cat-slug" placeholder="e.g., technology" class="modal-input">
-            </div>
-            <div class="auth-field">
-                <label>Description</label>
-                <textarea name="description" id="cat-desc" rows="2" placeholder="Short description..." class="modal-input" style="resize:vertical;"></textarea>
-            </div>
-            <div class="auth-field">
-                <label>Color</label>
-                <input type="color" name="color" id="cat-color" value="#2563EB" class="modal-input" style="height:40px;padding:4px;cursor:pointer;">
-            </div>
-            <div class="auth-field">
-                <label>Sort Order</label>
-                <input type="number" name="sort_order" id="cat-order" value="0" class="modal-input">
-            </div>
-            <div class="auth-field" id="cat-active-field" style="display:none;">
-                <label class="auth-checkbox">
-                    <input type="checkbox" name="is_active" id="cat-active" checked>
-                    <span>Active</span>
+<!-- Edit Category Modal -->
+<div class="nr-modal-backdrop" id="edit-cat-modal">
+    <div class="nr-modal">
+        <div class="nr-modal-head">
+            <h3>Edit News Desk</h3>
+            <button type="button" class="nr-modal-close" onclick="document.getElementById('edit-cat-modal').classList.remove('is-open')">&times;</button>
+        </div>
+        <form method="POST" id="edit-cat-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="nr-modal-body" style="display:flex;flex-direction:column;gap:0.85rem;">
+                <div>
+                    <label class="nr-label">Desk Name</label>
+                    <input type="text" name="name" id="ec-name" class="nr-input" style="width:100%;" required>
+                </div>
+                <div>
+                    <label class="nr-label">URL Slug</label>
+                    <input type="text" name="slug" id="ec-slug" class="nr-input" style="width:100%;" required>
+                </div>
+                <div>
+                    <label class="nr-label">Description</label>
+                    <textarea name="description" id="ec-desc" class="nr-textarea" rows="2" style="width:100%;"></textarea>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+                    <div>
+                        <label class="nr-label">Color</label>
+                        <input type="color" name="color" id="ec-color" style="width:100%;height:36px;">
+                    </div>
+                    <div>
+                        <label class="nr-label">Sort Order</label>
+                        <input type="number" name="sort_order" id="ec-order" class="nr-input" style="width:100%;">
+                    </div>
+                </div>
+                <label class="ed-toggle-row">
+                    <span>Visible in Public Navigation</span>
+                    <input type="checkbox" name="is_active" id="ec-active">
                 </label>
             </div>
-            <button type="submit" class="modal-submit" id="category-submit-btn">Add Category</button>
+            <div class="nr-modal-foot">
+                <button type="button" class="nr-btn" onclick="document.getElementById('edit-cat-modal').classList.remove('is-open')">Cancel</button>
+                <button type="submit" class="nr-btn nr-btn--primary">Save Changes</button>
+            </div>
         </form>
     </div>
 </div>
 
-<!-- Confirm Modal -->
-<div class="modal-overlay" id="confirm-modal">
-    <div class="modal-box modal-box-sm">
-        <p id="confirm-message" class="modal-confirm-text"></p>
-        <div class="modal-confirm-actions">
-            <button onclick="closeConfirmModal()" class="admin-btn admin-btn-ghost">Cancel</button>
-            <form id="confirm-form" method="POST">
-                <button type="submit" class="admin-btn admin-btn-primary">Confirm</button>
-            </form>
-        </div>
-    </div>
-</div>
+<form method="POST" id="cat-delete-form" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</form>
 
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
-function openCategoryModal() {
-    document.getElementById('category-modal-title').textContent = 'Add Category';
-    document.getElementById('category-form').action = '{{ url_for('admin.add_category') }}';
-    document.getElementById('category-submit-btn').textContent = 'Add Category';
-    document.getElementById('cat-name').value = '';
-    document.getElementById('cat-slug').value = '';
-    document.getElementById('cat-desc').value = '';
-    document.getElementById('cat-color').value = '#2563EB';
-    document.getElementById('cat-order').value = '0';
-    document.getElementById('cat-active-field').style.display = 'none';
-    document.getElementById('category-modal').classList.add('active');
+function openEditCat(btn) {
+    document.getElementById('edit-cat-form').action = btn.dataset.editUrl;
+    document.getElementById('ec-name').value = btn.dataset.name;
+    document.getElementById('ec-slug').value = btn.dataset.slug;
+    document.getElementById('ec-desc').value = btn.dataset.desc;
+    document.getElementById('ec-color').value = btn.dataset.color;
+    document.getElementById('ec-order').value = btn.dataset.order;
+    document.getElementById('ec-active').checked = btn.dataset.active === '1';
+    document.getElementById('edit-cat-modal').classList.add('is-open');
 }
-
-function editCategory(id, name, slug, desc, color, order, active) {
-    document.getElementById('category-modal-title').textContent = 'Edit Category';
-    document.getElementById('category-form').action = '/admin/categories/' + id + '/edit';
-    document.getElementById('category-submit-btn').textContent = 'Update Category';
-    document.getElementById('cat-name').value = name;
-    document.getElementById('cat-slug').value = slug;
-    document.getElementById('cat-desc').value = desc || '';
-    document.getElementById('cat-color').value = color;
-    document.getElementById('cat-order').value = order;
-    document.getElementById('cat-active').checked = active;
-    document.getElementById('cat-active-field').style.display = 'block';
-    document.getElementById('category-modal').classList.add('active');
+function deleteCat(btn) {
+    if (!confirm(`Delete news desk "${btn.dataset.name}"?`)) return;
+    const f = document.getElementById('cat-delete-form');
+    f.action = btn.dataset.deleteUrl;
+    f.submit();
 }
-
-function closeCategoryModal() {
-    document.getElementById('category-modal').classList.remove('active');
-}
-
-function confirmAction(url, message) {
-    document.getElementById('confirm-message').textContent = message;
-    document.getElementById('confirm-form').action = url;
-    document.getElementById('confirm-modal').classList.add('active');
-}
-function closeConfirmModal() {
-    document.getElementById('confirm-modal').classList.remove('active');
-}
-document.querySelectorAll('.modal-overlay').forEach(m => {
-    m.addEventListener('click', function(e) { if(e.target === this) this.classList.remove('active'); });
-});
 </script>
 {% endblock %}
