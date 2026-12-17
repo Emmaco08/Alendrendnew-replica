@@ -294,6 +294,7 @@ h1, h2, h3, h4 {
     align-items: center;
     gap: 0.7rem;
     min-width: 0;
+    overflow: hidden;
 }
 
 .psg-date {
@@ -301,6 +302,16 @@ h1, h2, h3, h4 {
     font-weight: 500;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.psg-date--full { display: none; }
+.psg-date--short { display: inline; }
+
+@media (min-width: 540px) {
+    .psg-date--full { display: inline; }
+    .psg-date--short { display: none; }
 }
 
 .psg-topbar-sep {
@@ -2174,7 +2185,7 @@ h1, h2, h3, h4 {
 
 .psg-contact-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
     gap: 1rem;
     margin: 1.5rem 0 2rem;
 }
@@ -2202,11 +2213,11 @@ h1, h2, h3, h4 {
 }
 
 .psg-contact-card-val {
-    font-size: 1rem;
+    font-size: 0.94rem;
     font-weight: 700;
     color: var(--psg-ink);
     font-variant-numeric: tabular-nums;
-    word-break: break-word;
+    overflow-wrap: break-word;
 }
 
 /* ==========================================================================

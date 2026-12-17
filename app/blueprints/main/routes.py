@@ -102,14 +102,25 @@ def index():
         if cat_articles:
             category_sections.append({'category': cat, 'articles': cat_articles})
 
-    # Choose dark spotlight stories (Editor's Picks if available, else Spotlight from first category with 4 stories)
+    # Choose dark spotlight stories (always top up to 4 stories so left + right rail stay balanced)
     spotlight_title = "Editor's Picks"
     spotlight_link = None
-    spotlight_stories = editors_picks
-    if not spotlight_stories and featured_articles:
-        spotlight_title = 'Featured Reports'
-        spotlight_stories = featured_articles
-    elif not spotlight_stories and category_sections:
+    spotlight_stories = list(editors_picks)
+    if len(spotlight_stories) < 4:
+        spot_exclude = list(exclude) + [a.id for a in spotlight_stories]
+        extra_spot = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.is_featured == True)
+            .filter(~Article.id.in_(spot_exclude) if spot_exclude else True)
+            .order_by(Article.published_at.desc())
+            .limit(4 - len(spotlight_stories))
+            .all()
+        )
+        spotlight_stories.extend(extra_spot)
+        exclude.extend([a.id for a in extra_spot])
+
+    if not spotlight_stories and category_sections:
         first_sec = category_sections.pop(0)
         spotlight_title = first_sec['category'].name
         spotlight_link = first_sec['category'].slug
