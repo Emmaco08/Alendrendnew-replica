@@ -1840,8 +1840,8 @@ h1, h2, h3, h4 {
     .ed-briefing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (min-width: 1120px) {
-    .ed-briefing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1080px) {
+    .ed-briefing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.75rem; }
 }
 
 /* ==========================================================================
@@ -2796,13 +2796,14 @@ h1, h2, h3, h4 {
 .psg-footer-partner-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.64rem 1.05rem;
+    gap: 0.45rem;
+    padding: 0.6rem 0.9rem;
     border-radius: 2px;
     background: var(--psg-crimson);
     color: #FFFFFF;
-    font-size: 0.86rem;
+    font-size: 0.8125rem;
     font-weight: 700;
+    white-space: nowrap;
     text-decoration: none;
     transition: background-color var(--dur-fast) ease;
 }
