@@ -702,6 +702,26 @@ h1, h2, h3, h4 { text-wrap: balance; }
     margin: 2rem 0;
 }
 
+.bbc-ad-band--embedded {
+    margin: 1.5rem 0;
+    padding: 8px 1rem 16px;
+}
+
+.bbc-ad-embedded-media {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.bbc-ad-embedded-media img {
+    display: block;
+    max-width: 100%;
+    max-height: 280px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+}
+
 .bbc-ad-inner {
     max-width: 1248px;
     margin: 0 auto;
@@ -961,6 +981,16 @@ h1, h2, h3, h4 { text-wrap: balance; }
     background: #141414;
     overflow: hidden;
     margin-bottom: 1rem;
+}
+
+@media (max-width: 719px) {
+    .ed-lead-media {
+        width: calc(100% + 2rem);
+        max-width: none;
+        margin-left: -1rem;
+        margin-right: -1rem;
+        margin-bottom: 0.9rem;
+    }
 }
 
 .ed-lead-img {
