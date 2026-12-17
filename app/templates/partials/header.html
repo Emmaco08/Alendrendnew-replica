@@ -1,0 +1,159 @@
+<header class="psg-header" id="psg-header">
+    <!-- Top Broadcast Bar -->
+    <div class="psg-topbar">
+        <div class="psg-topbar-inner">
+            <div class="psg-topbar-left">
+                <span class="psg-date">{{ current_datetime.strftime('%A, %B %d, %Y') if current_datetime is defined else '' }}</span>
+                <span class="psg-motto-pill">{{ site_motto }}</span>
+            </div>
+            <div class="psg-topbar-actions">
+                {% if current_user.is_authenticated %}
+                    <span class="psg-user-chip">
+                        {% if current_user.avatar %}
+                        <img src="{{ current_user.avatar }}" alt="{{ current_user.name }}">
+                        {% endif %}
+                        <span class="hidden sm:inline">{{ current_user.name }}</span>
+                    </span>
+                    {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                    <a href="{{ url_for('admin.dashboard') }}" class="psg-topbar-cta">Dashboard</a>
+                    {% endif %}
+                    <a href="{{ url_for('account.dashboard') }}" class="psg-topbar-link">My Account</a>
+                    <a href="{{ url_for('auth.logout') }}" class="psg-topbar-link">Logout</a>
+                {% else %}
+                    <a href="{{ url_for('auth.login') }}" class="psg-topbar-link">Sign In</a>
+                    <a href="{{ url_for('auth.register') }}" class="psg-topbar-cta">Join Free</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Navigation Row -->
+    <div class="psg-nav-row">
+        <!-- Brand Logo -->
+        <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
+            <span class="psg-brand-logo-wrap">
+                <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="{{ site_name }}" class="psg-brand-logo">
+            </span>
+            <span class="psg-brand-text">
+                <span class="psg-brand-title">PSG <span>Global Media</span></span>
+                <span class="psg-brand-sub">Inform &bull; Inspire &bull; Connect</span>
+            </span>
+        </a>
+
+        <!-- Desktop Navigation -->
+        <nav class="psg-desktop-nav" aria-label="Primary navigation">
+            <a href="{{ url_for('main.index') }}" class="psg-nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
+            {% for cat in categories[:7] %}
+            <a href="{{ url_for('main.category', slug=cat.slug) }}"
+               class="psg-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
+                {{ cat.name }}
+            </a>
+            {% endfor %}
+            {% if categories|length > 7 %}
+            <div class="psg-nav-more">
+                <button type="button" class="psg-nav-more-btn" aria-haspopup="true">
+                    More
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="psg-dropdown">
+                    {% for cat in categories[7:] %}
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}">
+                        <span class="psg-mobile-dot" style="background-color: {{ cat.color or '#0B4FD9' }}"></span>
+                        {{ cat.name }}
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </nav>
+
+        <!-- Search & Mobile Trigger -->
+        <div class="psg-header-actions">
+            <form action="{{ url_for('main.search') }}" method="GET" class="psg-search-form" role="search">
+                <input
+                    type="search"
+                    name="q"
+                    value="{{ request.args.get('q', '') }}"
+                    placeholder="Search stories..."
+                    aria-label="Search stories"
+                    class="psg-search-input"
+                >
+                <svg class="psg-search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+            </form>
+
+            <button type="button" id="mobile-menu-btn" class="psg-mobile-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="psg-mobile-drawer">
+                <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 6h16M4 12h16M4 18h16"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Mobile Quick Category Ribbon -->
+    <nav class="psg-mobile-ribbon" aria-label="Quick categories">
+        <a href="{{ url_for('main.index') }}" class="psg-ribbon-pill {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
+        {% for cat in categories %}
+        <a href="{{ url_for('main.category', slug=cat.slug) }}"
+           class="psg-ribbon-pill {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
+            {{ cat.name }}
+        </a>
+        {% endfor %}
+    </nav>
+</header>
+
+<!-- Mobile Slide-Over Drawer -->
+<div class="psg-mobile-drawer" id="psg-mobile-drawer" aria-hidden="true">
+    <div class="psg-mobile-backdrop" id="mobile-drawer-backdrop"></div>
+    <aside class="psg-mobile-panel" aria-label="Mobile menu">
+        <div class="psg-mobile-panel-head">
+            <div style="display:flex;align-items:center;gap:0.75rem;">
+                <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="{{ site_name }}" style="width:48px;height:34px;border-radius:8px;object-fit:cover;">
+                <span style="font-weight:800;font-size:0.95rem;">{{ site_name }}</span>
+            </div>
+            <button type="button" class="psg-mobile-close" id="mobile-drawer-close" aria-label="Close menu">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="psg-mobile-panel-body">
+            <!-- Mobile Search -->
+            <form action="{{ url_for('main.search') }}" method="GET" class="psg-mobile-search" role="search">
+                <svg class="psg-search-icon" style="left:0.9rem;" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+                <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search articles..." aria-label="Search articles">
+            </form>
+
+            <!-- Categories -->
+            <div class="psg-mobile-links">
+                <a href="{{ url_for('main.index') }}" class="psg-mobile-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">
+                    <span>Home</span>
+                    <span class="psg-mobile-dot" style="background:#F97316;"></span>
+                </a>
+                {% for cat in categories %}
+                <a href="{{ url_for('main.category', slug=cat.slug) }}"
+                   class="psg-mobile-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
+                    <span>{{ cat.name }}</span>
+                    <span class="psg-mobile-dot" style="background-color: {{ cat.color or '#0B4FD9' }}"></span>
+                </a>
+                {% endfor %}
+            </div>
+
+            <!-- Account Actions -->
+            <div class="psg-mobile-account">
+                {% if current_user.is_authenticated %}
+                    {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                    <a href="{{ url_for('admin.dashboard') }}" class="psg-mobile-btn psg-mobile-btn-primary">Newsroom Dashboard</a>
+                    {% endif %}
+                    <a href="{{ url_for('account.dashboard') }}" class="psg-mobile-btn psg-mobile-btn-secondary">My Account</a>
+                    <a href="{{ url_for('auth.logout') }}" class="psg-mobile-btn psg-mobile-btn-secondary">Log Out</a>
+                {% else %}
+                    <a href="{{ url_for('auth.register') }}" class="psg-mobile-btn psg-mobile-btn-primary">Create Free Account</a>
+                    <a href="{{ url_for('auth.login') }}" class="psg-mobile-btn psg-mobile-btn-secondary">Sign In</a>
+                {% endif %}
+            </div>
+        </div>
+    </aside>
+</div>

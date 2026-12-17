@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}About Us{% endblock %}
+{% block content %}
+<div class="page-prose" data-reveal>
+    <h1>About {{ site_name }}</h1>
+    <p>{{ site_name }} is an independent digital news and broadcast media platform dedicated to <strong>{{ site_tagline }}</strong> Guided by our motto &mdash; <em>{{ site_motto }}</em> &mdash; we deliver timely breaking news, political and economic reporting, sports, entertainment, features, and video journalism.</p>
+
+    <h2>Our Mission</h2>
+    <p>We believe trustworthy journalism informs decisions, inspires communities, and connects people across borders. Every story published on {{ site_name }} is held to clear standards of accuracy, fairness, and accountability.</p>
+
+    <h2>What We Cover</h2>
+    <ul>
+        <li><strong>News &amp; Politics:</strong> National and international developments, governance, and public policy.</li>
+        <li><strong>Business &amp; Economy:</strong> Markets, enterprise, entrepreneurship, and financial insights.</li>
+        <li><strong>Entertainment &amp; Sports:</strong> Culture, arts, football, athletics, and global tournaments.</li>
+        <li><strong>Blog &amp; Videos:</strong> Opinion pieces, interviews, explainers, and visual storytelling.</li>
+    </ul>
+
+    <h2>Get in Touch</h2>
+    <p>News tips, press releases, corrections, and enquiries: <a href="mailto:{{ site_email }}">{{ site_email }}</a> or visit our <a href="{{ url_for('main.contact') }}">Contact page</a>. For brand partnerships, see <a href="{{ url_for('main.advertise') }}">Advertise With Us</a>.</p>
+</div>
+{% endblock %}

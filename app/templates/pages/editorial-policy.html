@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Editorial Policy &amp; Corrections{% endblock %}
+{% block content %}
+<div class="page-prose" data-reveal>
+    <h1>Editorial Policy</h1>
+    <p>{{ site_name }} is committed to independent, accurate, and fair reporting &mdash; <em>{{ site_tagline }}</em></p>
+
+    <h2>Core Standards</h2>
+    <ul>
+        <li><strong>Verification:</strong> Reports are verified through primary sources, official records, or named correspondents prior to publication.</li>
+        <li><strong>Fairness &amp; Right of Reply:</strong> Subjects of significant reporting are given a fair opportunity to respond.</li>
+        <li><strong>Independence:</strong> Editorial decisions are made solely in the public interest, separate from advertising and commercial sponsorships.</li>
+        <li><strong>Transparency:</strong> Opinion and blog commentary are clearly distinguished from straight news reporting.</li>
+    </ul>
+
+    <h2>Contact the Editorial Desk</h2>
+    <p>Questions about our reporting standards: <a href="mailto:{{ site_email }}">{{ site_email }}</a>.</p>
+</div>
+{% endblock %}

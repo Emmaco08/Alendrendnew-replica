@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Corrections Policy{% endblock %}
+{% block content %}
+<div class="page-prose" data-reveal>
+    <h1>Corrections</h1>
+    <p>Accuracy is foundational to {{ site_name }}. When an error is verified, we correct it promptly and transparently.</p>
+
+    <h2>Report an Error</h2>
+    <p>Email <a href="mailto:{{ site_email }}">{{ site_email }}</a> with:</p>
+    <ul>
+        <li>The full URL or headline of the article.</li>
+        <li>The specific statement that needs review.</li>
+        <li>Supporting evidence or official source link where available.</li>
+    </ul>
+</div>
+{% endblock %}

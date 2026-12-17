@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+{% from 'partials/article_card.html' import article_card %}
+
+{% block title %}Search{% if query %}: {{ query }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="page-bg">
+    <div class="psg-container">
+
+        <!-- Search Hero Panel -->
+        <section class="category-header" style="display:block;" data-reveal>
+            <h1 class="category-title" style="margin-bottom:0.5rem;">Search {{ site_name }}</h1>
+            <p class="category-desc" style="margin-bottom:1.25rem;">Explore breaking headlines, in-depth reports, and stories across every desk.</p>
+            <form action="{{ url_for('main.search') }}" method="GET" style="max-width:640px;">
+                <div class="relative flex gap-2">
+                    <div class="relative flex-1">
+                        <input
+                            type="search"
+                            name="q"
+                            value="{{ query }}"
+                            placeholder="Search headlines, topics, or people..."
+                            autofocus
+                            style="width:100%;padding:0.85rem 1rem 0.85rem 2.85rem;border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.96);color:#0B152B;font-size:1rem;"
+                        >
+                        <svg style="position:absolute;left:0.95rem;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#5A6A85;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    </div>
+                    <button type="submit" style="padding:0.85rem 1.35rem;border-radius:12px;border:none;background:var(--psg-amber-500);color:#FFFFFF;font-weight:700;cursor:pointer;white-space:nowrap;">Search</button>
+                </div>
+            </form>
+        </section>
+
+        {% if query %}
+            {% if articles %}
+            <p style="font-size:0.9rem;color:var(--psg-ink-muted);margin-bottom:1.25rem;">
+                Found <strong style="color:var(--psg-navy-950);">{{ total }}</strong> result{% if total != 1 %}s{% endif %} for "<strong style="color:var(--psg-navy-950);">{{ query }}</strong>"
+            </p>
+
+            <div class="bbc-grid" data-stagger>
+                {% for article in articles %}
+                <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-item group">
+                    <div class="bbc-thumbnail">
+                        {% if article.featured_image %}
+                        <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" class="bbc-thumb-img" loading="lazy">
+                        {% else %}
+                        <div class="bbc-thumb-placeholder">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="bbc-text">
+                        {% if article.category %}
+                        <span class="bbc-category" style="color: {{ article.category.color or '#0B4FD9' }}">{{ article.category.name }}</span>
+                        {% endif %}
+                        <h3 class="bbc-headline">{{ article.title }}</h3>
+                        <p class="bbc-excerpt">{{ article.get_excerpt(115) | safe }}</p>
+                        <div class="bbc-meta">
+                            <span>{{ article.author.name }}</span>
+                            <span>&middot;</span>
+                            <span>{{ article.published_at|timeago }}</span>
+                        </div>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+
+            {% if total > per_page %}
+            <nav class="category-pagination" aria-label="Search pages">
+                {% if page > 1 %}
+                <a href="{{ url_for('main.search', q=query, page=page-1) }}" class="category-page-link">&larr; Previous</a>
+                {% endif %}
+                <span style="font-size:0.875rem;color:var(--psg-ink-muted);padding:0 0.5rem;">Page {{ page }} of {{ ((total - 1) // per_page) + 1 }}</span>
+                {% if page * per_page < total %}
+                <a href="{{ url_for('main.search', q=query, page=page+1) }}" class="category-page-link">Next &rarr;</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+
+            {% else %}
+            <div class="psg-error-card" data-reveal>
+                <h3 style="font-family:var(--font-serif);font-size:1.45rem;font-weight:800;color:var(--psg-navy-950);margin-bottom:0.4rem;">No matches for "{{ query }}"</h3>
+                <p style="color:var(--psg-ink-muted);margin-bottom:1.25rem;">Try a broader keyword or browse one of our top desks below.</p>
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.5rem;">
+                    {% for cat in categories[:6] %}
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}" class="category-page-link">{{ cat.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        {% else %}
+            <div class="section-block" style="text-align:center;" data-reveal>
+                <p style="color:var(--psg-ink-muted);margin-bottom:1.1rem;">Browse stories by section:</p>
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.55rem;">
+                    {% for cat in categories %}
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}" class="category-page-link">{{ cat.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
+
+    </div>
+</div>
+{% endblock %}

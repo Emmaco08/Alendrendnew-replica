@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth" prefix="og: https://ogp.me/ns#">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#030E29">
+    {% block seo %}
+    <meta name="description" content="{{ site_description }}">
+    <meta property="og:site_name" content="{{ site_name }}">
+    <meta property="og:title" content="{{ site_name }}">
+    <meta property="og:description" content="{{ site_description }}">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ site_url }}{{ request.path }}">
+    <meta property="og:image" content="{{ site_url }}{{ url_for('static', filename='images/logo.jpg') }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ site_name }}">
+    <meta name="twitter:description" content="{{ site_description }}">
+    {% endblock %}
+
+    <title>{% block title %}{{ site_name }}{% endblock %} | {{ site_name }}</title>
+
+    <!-- Canonical URL -->
+    <link rel="canonical" href="{{ site_url }}{{ request.path }}">
+
+    <!-- Fonts: Plus Jakarta Sans (UI & body) + Newsreader (Editorial Display) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}">
+
+    <!-- Stylesheets -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}">
+
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Header & Mobile Navigation -->
+    {% include 'partials/header.html' %}
+
+    <!-- Breaking News Bar -->
+    {% include 'partials/breaking_banner.html' %}
+
+    <!-- Welcome Ticker (public pages only) -->
+    {% if request.blueprint == 'main' and not no_welcome %}
+    {% include 'partials/welcome_marquee.html' %}
+    {% endif %}
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div id="flash-messages" role="status" aria-live="polite">
+            {% for category, message in messages %}
+            <div class="flash-message text-white flex items-center gap-2
+                {% if category == 'error' %}bg-red-600
+                {% elif category == 'success' %}bg-emerald-600
+                {% elif category == 'warning' %}bg-amber-600
+                {% else %}bg-blue-600{% endif %}">
+                {% if category == 'success' %}
+                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                {% elif category == 'error' %}
+                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                {% else %}
+                <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                {% endif %}
+                <span>{{ message }}</span>
+                <button type="button" onclick="this.parentElement.remove()" class="ml-auto text-white/80 hover:text-white px-1" aria-label="Dismiss">&times;</button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    {% endwith %}
+
+    <!-- Header Advertisement Rotation (managed via Admin > Ads) -->
+    {% if not no_ads %}
+    {% set header_ads = get_active_ads('header') %}
+    {% if header_ads %}
+    <div class="psg-container mt-4">
+        <div class="ad-wrapper" id="ad-header">
+            <div class="ad-slides-container">
+                {% for ad in header_ads %}
+                <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
+                   target="_blank" rel="nofollow sponsored"
+                   class="ad-slide-link {% if loop.first %}active{% endif %}"
+                   data-index="{{ loop.index0 }}">
+                    <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
+                </a>
+                {% endfor %}
+            </div>
+            {% if header_ads|length > 1 %}
+            <div class="ad-nav-dots">
+                {% for ad in header_ads %}
+                <button type="button" class="ad-nav-dot {% if loop.first %}active{% endif %}"
+                        data-index="{{ loop.index0 }}"
+                        aria-label="Ad {{ loop.index }}"></button>
+                {% endfor %}
+            </div>
+            {% endif %}
+            <span class="ad-tag">Sponsored</span>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    <!-- Main Content -->
+    <main class="flex-1">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    {% include 'partials/footer.html' %}
+
+    <!-- Core Scripts -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    {% block extra_scripts %}{% endblock %}
+
+    <!-- Ad Rotation Script -->
+    <script>
+    (function() {
+        const rotators = {};
+        document.querySelectorAll('.ad-wrapper').forEach(wrapper => {
+            const wrapperId = wrapper.id;
+            const slides = wrapper.querySelectorAll('.ad-slide-link');
+            const dots = wrapper.querySelectorAll('.ad-nav-dot');
+            const total = slides.length;
+            if (total <= 1) return;
+
+            let currentIndex = 0;
+            let adTimer = null;
+            let isPaused = false;
+
+            function goToSlide(index) {
+                slides[currentIndex].classList.remove('active');
+                currentIndex = index;
+                slides[currentIndex].classList.add('active');
+                dots.forEach((dot, i) => dot.classList.toggle('active', i === currentIndex));
+            }
+
+            function startRotation() {
+                if (adTimer) clearInterval(adTimer);
+                adTimer = setInterval(() => {
+                    if (!isPaused) goToSlide((currentIndex + 1) % total);
+                }, 4500);
+            }
+
+            wrapper.addEventListener('mouseenter', () => { isPaused = true; });
+            wrapper.addEventListener('mouseleave', () => { isPaused = false; });
+
+            rotators[wrapperId] = {
+                goToSlide(index) {
+                    goToSlide(index);
+                    startRotation();
+                }
+            };
+
+            dots.forEach((dot, i) => {
+                dot.addEventListener('click', () => rotators[wrapperId].goToSlide(i));
+            });
+
+            startRotation();
+        });
+        window.goToAdSlide = function(id, idx) {
+            if (rotators[id]) rotators[id].goToSlide(idx);
+        };
+    })();
+    </script>
+</body>
+</html>

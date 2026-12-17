@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Access Denied{% endblock %}
+{% block content %}
+<div class="psg-container">
+    <div class="psg-error-card" data-reveal>
+        <div class="psg-error-code">4<span>0</span>3</div>
+        <h1 style="font-family:var(--font-serif);font-size:1.6rem;font-weight:800;color:var(--psg-navy-950);margin-bottom:0.5rem;">Access Restricted</h1>
+        <p style="color:var(--psg-ink-muted);margin-bottom:1.5rem;">You do not have permission to view this newsroom resource.</p>
+        <a href="{{ url_for('main.index') }}" class="dash-btn dash-btn-primary" style="display:inline-flex;padding:0.75rem 1.5rem;text-decoration:none;">Return Home</a>
+    </div>
+</div>
+{% endblock %}

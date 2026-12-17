@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Advertise With Us{% endblock %}
+{% block content %}
+<div class="page-prose" data-reveal>
+    <h1>Advertise With {{ site_name }}</h1>
+    <p>Reach an engaged, mobile-first audience across Nigeria, Africa, and the global diaspora with high-visibility placements on {{ site_name }}.</p>
+
+    <h2>Available Formats</h2>
+    <ul>
+        <li><strong>Header &amp; Section Sponsorships:</strong> Prime banner placements across desktop and mobile.</li>
+        <li><strong>In-Article Native Placements:</strong> High-attention visibility inside breaking news and feature reports.</li>
+        <li><strong>Sponsored Features &amp; Media Coverage:</strong> Branded editorial storytelling clearly labelled as sponsored content.</li>
+    </ul>
+
+    <h2>Start a Campaign</h2>
+    <p>Reach our commercial team at <a href="mailto:{{ site_email }}">{{ site_email }}</a> with your campaign goals, timeline, and budget.</p>
+</div>
+{% endblock %}

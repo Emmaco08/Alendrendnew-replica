@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Contact Us{% endblock %}
+{% block content %}
+<div class="page-prose" data-reveal>
+    <h1>Contact {{ site_name }}</h1>
+    <p>We welcome news tips, press releases, reader feedback, and partnership enquiries.</p>
+
+    <h2>Editorial &amp; Newsroom</h2>
+    <p>Email: <a href="mailto:{{ site_email }}">{{ site_email }}</a></p>
+
+    <h2>Corrections</h2>
+    <p>Spotted an inaccuracy in a story? Email <a href="mailto:{{ site_email }}">{{ site_email }}</a> with the article link and details. Read our <a href="{{ url_for('main.corrections') }}">Corrections Policy</a> to learn how we review and publish updates.</p>
+
+    <h2>Advertising &amp; Media Partnerships</h2>
+    <p>To promote your business or campaign on {{ site_name }}, visit <a href="{{ url_for('main.advertise') }}">Advertise With Us</a> or email us directly.</p>
+</div>
+{% endblock %}

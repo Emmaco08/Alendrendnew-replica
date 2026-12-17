@@ -1,0 +1,62 @@
+<footer class="site-footer">
+    <div class="footer-container">
+        <div class="psg-footer-top">
+            <!-- Brand & Mission -->
+            <div class="psg-footer-brand-wrap">
+                <a href="{{ url_for('main.index') }}" aria-label="{{ site_name }}">
+                    <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="{{ site_name }}" class="footer-brand-logo">
+                </a>
+                <p class="psg-footer-tagline">{{ site_tagline }}</p>
+                <span class="psg-footer-motto">{{ site_motto }}</span>
+                <div class="footer-social-icons">
+                    <a href="https://x.com" class="footer-social-icon" aria-label="X (Twitter)" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                    </a>
+                    <a href="https://facebook.com" class="footer-social-icon" aria-label="Facebook" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                    </a>
+                    <a href="https://instagram.com" class="footer-social-icon" aria-label="Instagram" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/><circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/></svg>
+                    </a>
+                    <a href="https://youtube.com" class="footer-social-icon" aria-label="YouTube" target="_blank" rel="noopener">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                    </a>
+                    <a href="mailto:{{ site_email }}" class="footer-social-icon" aria-label="Email">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 4L12 13 2 4"/></svg>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Sections -->
+            <div>
+                <h3 class="psg-footer-col-title">Sections</h3>
+                <ul class="psg-footer-links" role="list">
+                    <li><a href="{{ url_for('main.index') }}">Home</a></li>
+                    {% for cat in categories[:9] %}
+                    <li><a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a></li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+            <!-- Corporate & Trust -->
+            <div>
+                <h3 class="psg-footer-col-title">About &amp; Policies</h3>
+                <ul class="psg-footer-links" role="list">
+                    <li><a href="{{ url_for('main.about_us') }}">About Us</a></li>
+                    <li><a href="{{ url_for('main.contact') }}">Contact Us</a></li>
+                    <li><a href="{{ url_for('main.advertise') }}">Advertise With Us</a></li>
+                    <li><a href="{{ url_for('main.editorial_policy') }}">Editorial Policy</a></li>
+                    <li><a href="{{ url_for('main.corrections') }}">Corrections</a></li>
+                    <li><a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a></li>
+                    <li><a href="{{ url_for('main.terms_of_service') }}">Terms of Use</a></li>
+                    <li><a href="{{ url_for('main.privacy_policy') }}#cookies">Cookies</a></li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <p>&copy; {{ current_year }} {{ site_name }}. All rights reserved.</p>
+            <p><a href="{{ url_for('main.editorial_policy') }}">Independent journalism &amp; editorial standards</a></p>
+        </div>
+    </div>
+</footer>
