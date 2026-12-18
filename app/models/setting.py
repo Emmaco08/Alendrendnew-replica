@@ -37,6 +37,7 @@ DEFAULT_SETTINGS = {
     'ads_enabled': '1',
     'ads_txt_content': '# PSG Global Media (psgglobalmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
     'google_analytics_id': '',
+    'og_card_style': 'auto',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
 
     # Brevo Transactional Email & OTP Delivery (Authenticated on psgglobalmedia.com.ng)

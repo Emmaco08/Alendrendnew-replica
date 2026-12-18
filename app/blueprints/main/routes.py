@@ -706,3 +706,66 @@ def unsubscribe(token):
         no_ads=True,
     )
 
+
+@main_bp.route('/og/article/<slug>.png')
+def og_article_image(slug):
+    """Dynamic multi-style 1200x630 PNG OpenGraph social card for any article."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.og_image import render_article_og_card
+
+    article = Article.query.filter_by(slug=slug, status='published').first_or_404()
+    settings = SiteSetting.get_all()
+    domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+    style = (request.args.get('style') or settings.get('og_card_style') or 'auto').strip().lower()
+
+    png_bytes = render_article_og_card(
+        title=article.title,
+        excerpt=article.get_excerpt(165),
+        category_name=article.category.name if article.category else 'News',
+        image_url=article.featured_image,
+        domain=domain,
+        style=style,
+        article_id=article.id,
+    )
+    resp = make_response(png_bytes)
+    resp.headers['Content-Type'] = 'image/png'
+    resp.headers['Cache-Control'] = 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'
+    return resp
+
+
+@main_bp.route('/og/site.png')
+def og_site_image():
+    """Dynamic 1200x630 PNG OpenGraph social card for homepage & section shares."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.og_image import render_article_og_card
+
+    settings = SiteSetting.get_all()
+    domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+    site_name = settings.get('site_name') or 'PSG Global Media'
+    tagline = settings.get('site_tagline') or 'Giving Voice to the People, Reporting the Truth.'
+    lead = (
+        Article.query.filter_by(status='published')
+        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .first()
+    )
+    style = (request.args.get('style') or settings.get('og_card_style') or 'broadcast-dark').strip().lower()
+    if style == 'auto':
+        style = 'broadcast-dark'
+
+    png_bytes = render_article_og_card(
+        title=f'{site_name} — {tagline}',
+        excerpt=settings.get('site_description') or '',
+        category_name='LIVE NEWSROOM',
+        image_url=lead.featured_image if lead else None,
+        domain=domain,
+        style=style,
+        article_id=1,
+    )
+    resp = make_response(png_bytes)
+    resp.headers['Content-Type'] = 'image/png'
+    resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
+    return resp
+
+

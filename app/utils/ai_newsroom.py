@@ -422,11 +422,18 @@ def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news") -> str:
         if "text/html" in (ctype or "").lower():
             return image_url
 
-        ext = "jpg"
-        if "png" in (ctype or "").lower():
-            ext = "png"
-        elif "webp" in (ctype or "").lower():
-            ext = "webp"
+        # Apply PSG Global Media broadcast cover watermark (cleanly covers upstream bottom-left badges)
+        try:
+            from app.utils.og_image import apply_psg_cover_watermark
+            raw = apply_psg_cover_watermark(raw, label="NEWS")
+            ext = "jpg"
+            ctype = "image/jpeg"
+        except Exception:
+            ext = "jpg"
+            if "png" in (ctype or "").lower():
+                ext = "png"
+            elif "webp" in (ctype or "").lower():
+                ext = "webp"
 
         fname = f"{slugify(title_hint, max_length=48) or 'news'}.{ext}"
         fs = FileStorage(stream=io.BytesIO(raw), filename=fname, content_type=ctype or "image/jpeg")

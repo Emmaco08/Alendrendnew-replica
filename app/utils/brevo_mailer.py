@@ -99,6 +99,9 @@ def _bbc_email_shell(
             f'<a href="{_e(unsubscribe_url)}" style="color:#545658;text-decoration:underline;">Unsubscribe</a>'
         )
 
+    today_str = datetime.now(timezone.utc).strftime('%d %B %Y')
+    logo_url = f"{site_url}/static/images/apple-touch-icon.png"
+
     return f"""<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -108,35 +111,62 @@ def _bbc_email_shell(
   <meta name="supported-color-schemes" content="light">
   <title>{site_name}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#F6F6F6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#000000;">
+<body style="margin:0;padding:0;background-color:#F2F3F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#000000;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{_e(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
 
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F6F6;padding:24px 12px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F2F3F5;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #E6E8EA;">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #DCDFE4;">
 
-          <!-- BBC-Exact Monochrome Masthead ([P][S][G] Tiles built in HTML tables — works even with images blocked) -->
+          <!-- BBC Editorial Red Top Accent Bar -->
           <tr>
-            <td style="background-color:#000000;padding:20px 28px;border-bottom:4px solid #000000;">
+            <td height="4" style="background-color:#BB1919;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- BBC-Exact Monochrome Masthead with Official PSG Logo + [P][S][G] Tiles -->
+          <tr>
+            <td style="background-color:#000000;padding:18px 28px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td align="left" valign="middle">
                     <a href="{site_url}" style="text-decoration:none;display:inline-block;">
                       <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="display:inline-table;vertical-align:middle;">
                         <tr>
-                          <td width="28" height="28" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:900;line-height:28px;">P</td>
-                          <td width="4"></td>
-                          <td width="28" height="28" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:900;line-height:28px;">S</td>
-                          <td width="4"></td>
-                          <td width="28" height="28" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:900;line-height:28px;">G</td>
-                          <td width="12"></td>
-                          <td valign="middle" style="color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;">GLOBAL MEDIA</td>
+                          <td valign="middle" style="padding-right:10px;">
+                            <img src="{logo_url}" width="32" height="32" alt="PSG" style="display:block;width:32px;height:32px;border:1px solid #333333;background:#000000;">
+                          </td>
+                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">P</td>
+                          <td width="3"></td>
+                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">S</td>
+                          <td width="3"></td>
+                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">G</td>
+                          <td width="10"></td>
+                          <td valign="middle" style="color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;">GLOBAL MEDIA</td>
                         </tr>
                       </table>
                     </a>
                   </td>
-                  <td align="right" valign="middle" style="color:#A0A4A8;font-size:11px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;">
+                  <td align="right" valign="middle" style="color:#B4B8BE;font-size:11px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;">
+                    {today_str}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Subtle BBC Desk Sub-Bar -->
+          <tr>
+            <td style="background-color:#141517;padding:8px 28px;border-bottom:1px solid #26292E;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#FFFFFF;">
+                    <a href="{site_url}/category/news" style="color:#FFFFFF;text-decoration:none;margin-right:14px;">News</a>
+                    <a href="{site_url}/category/business" style="color:#C4C7CB;text-decoration:none;margin-right:14px;">Business</a>
+                    <a href="{site_url}/category/world" style="color:#C4C7CB;text-decoration:none;margin-right:14px;">World</a>
+                    <a href="{site_url}/category/sports" style="color:#C4C7CB;text-decoration:none;">Sports</a>
+                  </td>
+                  <td align="right" style="font-size:11px;font-weight:600;color:#9DA1A8;">
                     {site_domain}
                   </td>
                 </tr>
@@ -153,15 +183,17 @@ def _bbc_email_shell(
 
           <!-- BBC Monochrome Footer -->
           <tr>
-            <td style="padding:20px 28px;background-color:#F6F6F6;border-top:1px solid #E6E8EA;font-size:12px;line-height:1.6;color:#545658;">
-              <p style="margin:0 0 6px 0;font-weight:700;color:#000000;">{site_name} &middot; Independent News &amp; Global Coverage</p>
+            <td style="padding:22px 28px;background-color:#F6F6F6;border-top:2px solid #000000;font-size:12px;line-height:1.65;color:#545658;">
+              <p style="margin:0 0 6px 0;font-weight:800;color:#000000;letter-spacing:0.2px;">{site_name} &middot; Independent Nigerian &amp; Global Journalism</p>
               <p style="margin:0 0 8px 0;">
-                <a href="{site_url}" style="color:#000000;text-decoration:underline;font-weight:600;">Visit Front Page</a>
+                <a href="{site_url}" style="color:#000000;text-decoration:underline;font-weight:700;">Front Page</a>
+                &nbsp;&middot;&nbsp;
+                <a href="{site_url}/subscribe" style="color:#000000;text-decoration:underline;font-weight:600;">Newsletters</a>
                 &nbsp;&middot;&nbsp;
                 <a href="mailto:{contact_email}" style="color:#545658;text-decoration:underline;">{contact_email}</a>
                 {unsub_block}
               </p>
-              <p style="margin:0;font-size:11px;color:#76797C;">&copy; {year} {site_name}. All rights reserved.</p>
+              <p style="margin:0;font-size:11px;color:#76797C;">&copy; {year} {site_name} ({site_domain}). All rights reserved.</p>
             </td>
           </tr>
 
@@ -175,36 +207,48 @@ def _bbc_email_shell(
 
 def render_otp_email(code: str, first_name: str | None, cfg: dict, purpose: str = 'login') -> tuple[str, str, str]:
     """Build (subject, html_content, text_content) for a 6-digit passwordless OTP verification email."""
-    spaced = f"{code[:3]} {code[3:]}" if len(code) == 6 else code
     greeting = f"Hi {_e(first_name)}," if first_name else "Hello,"
     action_text = "create your account on" if purpose == 'register' else "sign in to"
     subject = f"{code} is your {cfg['site_name']} verification code"
 
+    # Individual crisp BBC-style digit tiles for instant scannability
+    digit_cells = []
+    for idx, ch in enumerate(str(code).strip()):
+        spacer = '<td width="8"></td>' if idx > 0 else ''
+        digit_cells.append(
+            f'{spacer}<td width="46" height="56" align="center" valign="middle" '
+            f'style="background-color:#FFFFFF;border:2px solid #000000;'
+            f'font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
+            f'font-size:28px;font-weight:800;color:#000000;">{_e(ch)}</td>'
+        )
+
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#545658;">Account Verification</p>
-      <h1 style="margin:0 0 14px 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.2;color:#000000;">Your one-time sign-in code</h1>
-      <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#202224;">
-        {greeting} enter the 6-digit security code below to {action_text} <strong>{_e(cfg['site_name'])}</strong>. No password required.
+      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#BB1919;">Account Security</p>
+      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.18;color:#000000;">Your one-time sign-in code</h1>
+      <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#202224;">
+        {greeting} enter the 6-digit verification code below to {action_text} <strong>{_e(cfg['site_name'])}</strong>. No password required.
       </p>
 
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;background-color:#F6F6F6;border:1px solid #E2E4E8;">
         <tr>
-          <td align="center" style="background-color:#F6F6F6;border:2px solid #000000;padding:22px 16px;">
-            <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:36px;font-weight:800;letter-spacing:8px;color:#000000;display:inline-block;">{_e(spaced)}</span>
+          <td align="center" style="padding:24px 12px;">
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+              <tr>{''.join(digit_cells)}</tr>
+            </table>
           </td>
         </tr>
       </table>
 
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:3px solid #000000;background-color:#FAFAFA;margin:0 0 20px 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:4px solid #000000;background-color:#FAFAFA;margin:0 0 20px 0;">
         <tr>
           <td style="padding:12px 16px;font-size:13px;line-height:1.55;color:#3A3C3E;">
-            <strong>Valid for 10 minutes.</strong> Never share this code with anyone. {cfg['site_name']} staff will never ask for your verification code.
+            <strong>Expires in 10 minutes.</strong> Never share this code with anyone. {_e(cfg['site_name'])} staff will never ask for your verification code.
           </td>
         </tr>
       </table>
 
       <p style="margin:0;font-size:13px;line-height:1.55;color:#545658;">
-        If you didn't request this code, you can safely ignore this email — your account remains secure.
+        If you didn't request this code, you can safely ignore this email &mdash; your account remains protected.
       </p>
     """
     html_out = _bbc_email_shell(

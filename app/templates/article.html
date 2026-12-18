@@ -2,33 +2,24 @@
 {% from 'partials/ad_slot.html' import bbc_ad_slot with context %}
 
 {% block seo %}
-{# Exact BBC OpenGraph, Twitter & NewsArticle Structured Data #}
+{# Dynamic Multi-Style 1200x630 OpenGraph, Twitter, Google Discover & NewsArticle Structured Data #}
 <meta name="description" content="{{ article.get_excerpt(160) }}">
 <meta name="author" content="{{ article.author.name }}">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 
+{%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug) -%}
 <meta property="og:site_name" content="{{ site_name }}">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ article.title }}">
 <meta property="og:description" content="{{ article.get_excerpt(200) }}">
 <meta property="og:url" content="{{ site_url }}{{ request.path }}">
 <meta property="og:locale" content="en_GB">
-
-{%- set _asset_origin = request.url_root.rstrip('/') -%}
-{% if article.featured_image %}
-  {%- set _img_url = article.featured_image if article.featured_image.startswith(('http://', 'https://')) else (_asset_origin ~ article.featured_image) -%}
-  <meta property="og:image" content="{{ _img_url }}">
-  <meta property="og:image:secure_url" content="{{ _img_url }}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="{{ article.featured_image_alt or article.title }}">
-{% else %}
-  {%- set _img_url = _asset_origin ~ url_for('static', filename='images/logo.jpg') ~ '?v=4' -%}
-  <meta property="og:image" content="{{ _img_url }}">
-  <meta property="og:image:secure_url" content="{{ _img_url }}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="{{ article.title }}">
-{% endif %}
+<meta property="og:image" content="{{ _og_card_url }}">
+<meta property="og:image:secure_url" content="{{ _og_card_url }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ article.featured_image_alt or article.title }}">
 
 <meta property="article:published_time" content="{{ article.published_at.isoformat() if article.published_at else '' }}">
 <meta property="article:modified_time" content="{{ article.updated_at.isoformat() if article.updated_at else '' }}">
@@ -40,8 +31,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ article.title }}">
 <meta name="twitter:description" content="{{ article.get_excerpt(200) }}">
-<meta name="twitter:image:src" content="{{ _img_url }}">
-<meta name="twitter:image" content="{{ _img_url }}">
+<meta name="twitter:image:src" content="{{ _og_card_url }}">
+<meta name="twitter:image" content="{{ _og_card_url }}">
 <meta name="twitter:image:alt" content="{{ article.featured_image_alt or article.title }}">
 
 <script type="application/ld+json">
@@ -50,9 +41,11 @@
     "@type": "NewsArticle",
     "headline": {{ article.title[:110] | tojson }},
     "description": {{ article.get_excerpt(200) | tojson }},
-    "image": [{{ _img_url | tojson }}],
+    "image": [{{ _og_card_url | tojson }}{% if article.featured_image %}, {{ article.featured_image | tojson }}{% endif %}],
     "datePublished": {{ (article.published_at.isoformat() if article.published_at else '') | tojson }},
     "dateModified": {{ (article.updated_at.isoformat() if article.updated_at else '') | tojson }},
+    "articleSection": {{ (article.category.name if article.category else 'News') | tojson }},
+    "inLanguage": "en",
     "author": {
         "@type": "Person",
         "name": {{ article.author.name | tojson }},
@@ -61,15 +54,28 @@
     "publisher": {
         "@type": "Organization",
         "name": {{ site_name | tojson }},
+        "url": {{ site_url | tojson }},
         "logo": {
             "@type": "ImageObject",
-            "url": {{ (_asset_origin ~ '/static/images/logo.jpg') | tojson }}
+            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }}
         }
     },
     "mainEntityOfPage": {
         "@type": "WebPage",
         "@id": {{ (site_url ~ request.path) | tojson }}
     }
+}
+</script>
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}}{% if article.category %},
+        {"@type": "ListItem", "position": 2, "name": {{ article.category.name | tojson }}, "item": {{ (site_url ~ '/category/' ~ article.category.slug) | tojson }}},
+        {"@type": "ListItem", "position": 3, "name": {{ article.title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% else %},
+        {"@type": "ListItem", "position": 2, "name": {{ article.title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% endif %}
+    ]
 }
 </script>
 {% endblock %}

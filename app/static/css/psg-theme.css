@@ -5437,3 +5437,108 @@ html[data-theme="dark"] .bbc-auth-switch,
 html[data-theme="dark"] .bbc-sub-foot { border-top-color: #2E3136; }
 html[data-theme="dark"] .bbc-pw-toggle { color: #FFFFFF; border-left-color: #3A3D42; }
 
+
+/* =====================================================================
+   BBC ACCOUNT MOTION CHOREOGRAPHY & INTERACTION POLISH
+   ===================================================================== */
+
+@keyframes bbcAuthCardIn {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bbcStepReveal {
+    from { opacity: 0; transform: translateX(10px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+.bbc-auth-container {
+    animation: bbcAuthCardIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#otp-step-email:not([hidden]),
+#otp-step-verify:not([hidden]) {
+    animation: bbcStepReveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bbc-auth-primary-btn:active,
+.bbc-google-btn:active,
+.bbc-auth-secondary-btn:active {
+    transform: scale(0.988);
+}
+
+.bbc-otp-digit:focus {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08), inset 0 0 0 1px #000000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bbc-auth-container,
+    #otp-step-email,
+    #otp-step-verify {
+        animation: none !important;
+    }
+    .bbc-otp-digit:focus,
+    .bbc-auth-primary-btn:active,
+    .bbc-google-btn:active {
+        transform: none !important;
+    }
+}
+
+
+/* =====================================================================
+   BBC-STYLE BOTTOM-LEFT [P][S][G] NEWS BROADCAST COVER ON ARTICLE IMAGES
+   Covers upstream bottom-left corner stamps cleanly across every card & hero
+   ===================================================================== */
+
+.ed-hero-lead-media,
+.ed-hero-side-media,
+.ed-only-media,
+.ed-card-media,
+.bbc-cat-lead-media,
+.bbc-cat-card-media,
+.bbc-article-hero-media,
+.ed-spot-media,
+.ed-desk-lead-media {
+    position: relative;
+}
+
+.ed-hero-lead-media::after,
+.ed-hero-side-media::after,
+.ed-only-media::after,
+.ed-card-media::after,
+.bbc-cat-lead-media::after,
+.bbc-cat-card-media::after,
+.bbc-article-hero-media::after,
+.ed-spot-media::after,
+.ed-desk-lead-media::after {
+    content: "P S G  NEWS";
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 3;
+    padding: 3px 8px 3px 9px;
+    background: rgba(10, 10, 12, 0.9);
+    border-left: 3px solid #BB1919;
+    color: #FFFFFF;
+    font-family: var(--font-sans);
+    font-size: 0.64rem;
+    font-weight: 900;
+    letter-spacing: 0.14em;
+    line-height: 1.25;
+    pointer-events: none;
+    user-select: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.ed-hero-lead-media::after,
+.bbc-cat-lead-media::after,
+.bbc-article-hero-media::after {
+    left: 14px;
+    bottom: 14px;
+    padding: 5px 11px 5px 12px;
+    font-size: 0.74rem;
+    border-left-width: 4px;
+}
+
+

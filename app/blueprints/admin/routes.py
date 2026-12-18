@@ -1089,7 +1089,7 @@ def site_settings():
             'social_x', 'social_facebook', 'social_instagram', 'social_youtube',
             'social_tiktok', 'social_linkedin', 'social_whatsapp_channel', 'social_telegram',
             'breaking_alert_text', 'breaking_alert_url',
-            'ads_txt_content', 'google_analytics_id', 'footer_note',
+            'ads_txt_content', 'google_analytics_id', 'og_card_style', 'footer_note',
             # Brevo & Subscribe Popup non-secret settings
             'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to', 'brevo_list_id',
             'google_client_id',

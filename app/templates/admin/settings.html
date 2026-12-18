@@ -312,6 +312,17 @@
                 <input type="text" id="google_analytics_id" name="google_analytics_id" class="nr-input" value="{{ settings.google_analytics_id }}" placeholder="G-XXXXXXXXXX">
                 <span class="nr-help">Automatically injects the official GA4 tag when populated.</span>
             </div>
+            <div class="nr-field">
+                <label class="nr-label" for="og_card_style">OpenGraph Social Share Card Style (1200&times;630)</label>
+                <select id="og_card_style" name="og_card_style" class="nr-select">
+                    <option value="auto" {% if (settings.og_card_style or 'auto') == 'auto' %}selected{% endif %}>Auto-Rotate All 4 Editorial Styles (Recommended)</option>
+                    <option value="tilted-light" {% if settings.og_card_style == 'tilted-light' %}selected{% endif %}>Tilted Photo &amp; Soft Light Editorial</option>
+                    <option value="broadcast-dark" {% if settings.og_card_style == 'broadcast-dark' %}selected{% endif %}>Obsidian Broadcast Dark &amp; Vivid Accent</option>
+                    <option value="bbc-editorial" {% if settings.og_card_style == 'bbc-editorial' %}selected{% endif %}>BBC Full-Bleed Newsroom Photo</option>
+                    <option value="magazine-split" {% if settings.og_card_style == 'magazine-split' %}selected{% endif %}>Monochrome Magazine Split</option>
+                </select>
+                <span class="nr-help">Preview live at <a href="{{ url_for('main.og_site_image') }}" target="_blank" rel="noopener">/og/site.png</a>.</span>
+            </div>
             <div class="nr-field nr-field--full">
                 <label class="nr-label" for="ads_txt_content">Live <code>/ads.txt</code> File Content</label>
                 <textarea id="ads_txt_content" name="ads_txt_content" class="nr-textarea" rows="4" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;">{{ settings.ads_txt_content }}</textarea>
