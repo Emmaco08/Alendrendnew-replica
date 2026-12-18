@@ -5648,6 +5648,14 @@ html[data-theme="dark"] .bbc-pw-toggle { color: #FFFFFF; border-left-color: #3A3
     animation: bbcShake 320ms ease both;
 }
 
+/* Ensure HTML [hidden] always hides inactive auth step panels even when styled with display:flex */
+#otp-step-email[hidden],
+#otp-step-verify[hidden],
+#otp-step-success[hidden],
+.bbc-auth-success[hidden] {
+    display: none !important;
+}
+
 /* Animated Verified Success State */
 .bbc-auth-success {
     text-align: center;
