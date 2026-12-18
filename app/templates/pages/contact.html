@@ -1,16 +1,19 @@
 {% extends 'base.html' %}
+{% from 'partials/social_icons.html' import render_social_icon %}
+{%- set _tel_primary = site_phone_primary | replace(' ', '') | replace('-', '') -%}
+{%- set _tel_secondary = site_phone_secondary | replace(' ', '') | replace('-', '') -%}
 {% block title %}Contact Us{% endblock %}
 {% block content %}
 <div class="page-prose">
     <h1>Contact {{ site_name }}</h1>
-    <p>We welcome news tips, press releases, reader feedback, corrections, and commercial partnership enquiries.</p>
+    <p>We welcome news tips, press releases, reader feedback, corrections, and commercial partnership enquiries for <strong>{{ site_domain }}</strong>.</p>
 
     <div class="psg-contact-cards">
-        <a href="tel:+2348148261585" class="psg-contact-card">
+        <a href="tel:{{ _tel_primary }}" class="psg-contact-card">
             <span class="psg-contact-card-label">Primary Hotline</span>
             <span class="psg-contact-card-val">{{ site_phone_primary }}</span>
         </a>
-        <a href="tel:+2347067141526" class="psg-contact-card">
+        <a href="tel:{{ _tel_secondary }}" class="psg-contact-card">
             <span class="psg-contact-card-label">Editorial Line</span>
             <span class="psg-contact-card-val">{{ site_phone_secondary }}</span>
         </a>
@@ -20,8 +23,24 @@
         </a>
     </div>
 
+    {% if site_office %}
+    <h2>Newsroom Bureau</h2>
+    <p>{{ site_name }} &mdash; {{ site_office }} &middot; Official web portal: <a href="{{ site_url }}">{{ site_domain }}</a>.</p>
+    {% endif %}
+
     <h2>Editorial &amp; Newsroom</h2>
-    <p>Send news tips, press releases, and enquiries to <a href="mailto:{{ site_email }}">{{ site_email }}</a> or call us directly on <a href="tel:+2348148261585">{{ site_phone_primary }}</a> or <a href="tel:+2347067141526">{{ site_phone_secondary }}</a>.</p>
+    <p>Send news tips, press releases, and enquiries to <a href="mailto:{{ site_email }}">{{ site_email }}</a> or call us directly on <a href="tel:{{ _tel_primary }}">{{ site_phone_primary }}</a> or <a href="tel:{{ _tel_secondary }}">{{ site_phone_secondary }}</a>.</p>
+
+    {% if social_links %}
+    <h2>Official Channels</h2>
+    <div class="bbc-footer-socials" style="margin: 1rem 0 1.5rem;">
+        {% for s in social_links %}
+        <a href="{{ s.url }}" aria-label="{{ s.label }}" title="{{ s.label }}" target="_blank" rel="noopener">
+            {{ render_social_icon(s.key, 18) }}
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
 
     <h2>Corrections</h2>
     <p>Spotted an inaccuracy in a story? Email <a href="mailto:{{ site_email }}">{{ site_email }}</a> with the article link and details. Read our <a href="{{ url_for('main.corrections') }}">Corrections Policy</a> to learn how we review and publish updates.</p>

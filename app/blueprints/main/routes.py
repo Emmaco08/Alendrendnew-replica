@@ -113,7 +113,18 @@ def index():
     # Slim broadcast Trending strip (top 4 developing headlines)
     trending_stories = (wire_stories[:4] if len(wire_stories) >= 4 else hero_articles[:4])
 
-    # Latest News — 4-column top stories strip directly beneath the front page
+    # Only from PSG Global Media — BBC signature 2-column large feature showcase
+    only_from_psg = (
+        Article.query
+        .filter(Article.status == 'published')
+        .filter(~Article.id.in_(exclude) if exclude else True)
+        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .limit(2)
+        .all()
+    )
+    exclude.extend([a.id for a in only_from_psg])
+
+    # Latest News — 4-column top stories strip
     latest_news = (
         Article.query
         .filter(Article.status == 'published')
@@ -123,6 +134,17 @@ def index():
         .all()
     )
     exclude.extend([a.id for a in latest_news])
+
+    # Audio Headlines Briefing (top 5 headlines for built-in Web Speech News Briefing player)
+    audio_briefing = [
+        {
+            'title': a.title,
+            'summary': a.get_excerpt(180),
+            'category': a.category.name if a.category else 'News',
+            'slug': a.slug,
+        }
+        for a in hero_articles[:5]
+    ]
 
     # Editor's Picks (full-bleed dark broadcast Spotlight showcase — topped up to 4)
     editors_picks = (
@@ -136,7 +158,7 @@ def index():
     )
     exclude.extend([a.id for a in editors_picks])
 
-    spotlight_title = "Spotlight & Editor's Picks"
+    spotlight_title = "Must Read & Spotlight"
     spotlight_link = None
     spotlight_stories = list(editors_picks)
     if len(spotlight_stories) < 4:
@@ -168,7 +190,7 @@ def index():
         if cat_articles:
             category_sections.append({'category': cat, 'articles': cat_articles})
 
-    # First 4 active desks form the BBC/CNN 4-column Category Matrix; rest form asymmetric feature bands
+    # First 4 active desks form the BBC 4-column Category Matrix; rest form asymmetric feature bands
     matrix_sections = category_sections[:4]
     feature_sections = category_sections[4:]
 
@@ -182,6 +204,8 @@ def index():
         wire_stories=wire_stories,
         most_read=most_read,
         trending_stories=trending_stories,
+        only_from_psg=only_from_psg,
+        audio_briefing=audio_briefing,
         latest_news=latest_news,
         editors_picks=editors_picks,
         spotlight_title=spotlight_title,
@@ -307,7 +331,9 @@ def category(slug):
 def robots():
     """Robots.txt file."""
     from flask import make_response
-    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
+    from app.models.setting import SiteSetting
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
     robots_txt = f"""User-agent: *
 Allow: /
 Disallow: /admin/
@@ -335,7 +361,9 @@ def sitemap():
     """Generate XML sitemap."""
     from flask import make_response
     from app.models.article import Article
-    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
+    from app.models.setting import SiteSetting
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
 
     pages = []
     pages.append({
@@ -393,12 +421,15 @@ def search():
 
 @main_bp.route('/ads.txt')
 def ads_txt():
-    """ads.txt — authorised digital sellers file for Google AdSense."""
+    """ads.txt — authorised digital sellers file for Google AdSense (admin-editable)."""
     from flask import make_response
-    response = make_response(
-        "# Former AdSense publisher ID removed for the new Google account.\n"
-        "# The new publisher line will be added here once the new account issues its ID.\n"
+    from app.models.setting import SiteSetting
+    settings = SiteSetting.get_all()
+    content = settings.get('ads_txt_content') or (
+        "# PSG Global Media authorized digital sellers\n"
+        "# Add your Google AdSense publisher line in Admin -> Site Settings.\n"
     )
+    response = make_response(content.rstrip() + "\n")
     response.headers['Content-Type'] = 'text/plain; charset=utf-8'
     return response
 
@@ -468,6 +499,7 @@ def news_sitemap():
     """Google News sitemap: only articles from the last 48 hours."""
     from flask import make_response
     from datetime import timedelta
+    from app.models.setting import SiteSetting
     since = datetime.now(timezone.utc) - timedelta(days=2)
     articles = (
         Article.query
@@ -477,7 +509,8 @@ def news_sitemap():
         .limit(1000)
         .all()
     )
-    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
     xml = render_template('news_sitemap.xml', articles=articles, site_url=site_url)
     response = make_response(xml)
     response.headers['Content-Type'] = 'application/xml'
@@ -488,10 +521,13 @@ def news_sitemap():
 def llms_txt():
     """Plain-text site guide for AI crawlers (no ranking guarantee)."""
     from flask import make_response
-    site_url = current_app.config.get('SITE_URL', 'https://psg-global-media.vercel.app')
-    site_name = current_app.config.get('SITE_NAME', 'PSG Global Media')
+    from app.models.setting import SiteSetting
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+    site_name = settings.get('site_name') or current_app.config.get('SITE_NAME', 'PSG Global Media')
     description = (
-        current_app.config.get('SITE_DESCRIPTION')
+        settings.get('site_description')
+        or current_app.config.get('SITE_DESCRIPTION')
         or 'Your trusted source for breaking news and in-depth analysis'
     )
     categories = Category.query.filter_by(is_active=True).order_by(Category.name).all()

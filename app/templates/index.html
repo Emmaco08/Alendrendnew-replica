@@ -154,6 +154,83 @@
     </section>
     {% endif %}
 
+    <!-- ==================== BEYOND-BBC: DAILY AUDIO HEADLINES BRIEFING STRIP ==================== -->
+    {% if enable_audio_briefing and audio_briefing %}
+    <section class="bbc-briefing-bar" aria-label="Daily audio headlines briefing" data-reveal>
+        <div class="psg-container">
+            <div class="bbc-briefing-box" id="psg-audio-briefing" data-briefing='{{ audio_briefing | tojson }}'>
+                <div class="bbc-briefing-controls">
+                    <button type="button" class="bbc-briefing-play" id="briefing-play-btn" aria-label="Play daily headlines briefing">
+                        <svg class="briefing-ico-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                        <svg class="briefing-ico-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                        <span id="briefing-play-label">Listen</span>
+                    </button>
+                    <button type="button" class="bbc-briefing-step" id="briefing-next-btn" aria-label="Next headline" title="Next headline">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5,4 15,12 5,20"/><rect x="17" y="4" width="3" height="16"/></svg>
+                    </button>
+                </div>
+
+                <div class="bbc-briefing-meta">
+                    <div class="bbc-briefing-kicker">
+                        <span class="bbc-briefing-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                        <span class="bbc-briefing-tag">Audio Briefing</span>
+                        <span class="bbc-briefing-counter" id="briefing-counter">1 / {{ audio_briefing|length }}</span>
+                    </div>
+                    <a href="{{ url_for('main.article', slug=audio_briefing[0].slug) }}" class="bbc-briefing-headline" id="briefing-headline">
+                        {{ audio_briefing[0].title }}
+                    </a>
+                </div>
+
+                <div class="bbc-briefing-right">
+                    <button type="button" class="bbc-briefing-speed" id="briefing-speed-btn" title="Playback speed">1x</button>
+                    <div class="bbc-briefing-track" aria-hidden="true">
+                        <div class="bbc-briefing-fill" id="briefing-progress"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- ==================== EXACT BBC SIGNATURE 2-COLUMN "ONLY FROM PSG GLOBAL MEDIA" ==================== -->
+    {% if only_from_psg %}
+    <section class="ed-band ed-band--only-from" aria-label="Only from {{ site_name }}" data-reveal>
+        <div class="psg-container">
+            <div class="ed-band-head">
+                <h2 class="ed-band-title">Only from {{ site_name }}</h2>
+            </div>
+            <div class="ed-only-grid" data-stagger>
+                {% for story in only_from_psg %}
+                <article class="ed-only-card">
+                    <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-card-link">
+                        <div class="ed-only-media">
+                            {% if story.featured_image %}
+                            <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                            {% else %}
+                            <div class="ed-media-placeholder"></div>
+                            {% endif %}
+                        </div>
+                        <div class="ed-only-body">
+                            <h3 class="ed-only-headline">{{ story.title }}</h3>
+                            <p class="ed-only-excerpt">{{ story.get_excerpt(165) | safe }}</p>
+                            <div class="ed-meta-line">
+                                <span>{{ story.published_at|timeago }}</span>
+                                {% if story.category %}
+                                <span class="ed-meta-sep">|</span>
+                                <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                {% endif %}
+                                <span class="ed-meta-sep">|</span>
+                                <span>{{ story.get_reading_time() }}</span>
+                            </div>
+                        </div>
+                    </a>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
     <!-- ==================== LATEST NEWS — 4-COLUMN BBC STRIP ==================== -->
     {% if latest_news %}
     <section class="ed-band" aria-label="Latest News" data-reveal>

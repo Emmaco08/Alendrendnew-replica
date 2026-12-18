@@ -65,7 +65,11 @@ def create_app(config_name=None):
 
     # Import models so they're registered with SQLAlchemy
     with app.app_context():
-        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity
+        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting
+        try:
+            db.create_all()
+        except Exception:
+            pass
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -91,7 +95,11 @@ def create_app(config_name=None):
     def inject_ads():
         def get_active_ads(position):
             from app.models.ad import Advertisement
+            from app.models.setting import SiteSetting
             try:
+                settings = SiteSetting.get_all()
+                if settings.get('ads_enabled', '1') != '1':
+                    return []
                 return Advertisement.query.filter_by(
                     position=position,
                     is_active=True
@@ -104,11 +112,13 @@ def create_app(config_name=None):
     def inject_globals():
         from app.models.category import Category
         from app.models.article import Article
+        from app.models.setting import SiteSetting
         from app.utils.r2_helper import is_r2_configured
 
         now = datetime.now(timezone.utc)
         breaking = []
         cats = []
+        settings = SiteSetting.get_all()
         try:
             breaking_raw = (
                 Article.query
@@ -133,15 +143,40 @@ def create_app(config_name=None):
         except Exception:
             pass
 
+        social_links = [
+            {'key': 'x', 'label': 'X (Twitter)', 'url': settings.get('social_x', '').strip()},
+            {'key': 'facebook', 'label': 'Facebook', 'url': settings.get('social_facebook', '').strip()},
+            {'key': 'instagram', 'label': 'Instagram', 'url': settings.get('social_instagram', '').strip()},
+            {'key': 'youtube', 'label': 'YouTube', 'url': settings.get('social_youtube', '').strip()},
+            {'key': 'tiktok', 'label': 'TikTok', 'url': settings.get('social_tiktok', '').strip()},
+            {'key': 'linkedin', 'label': 'LinkedIn', 'url': settings.get('social_linkedin', '').strip()},
+            {'key': 'whatsapp', 'label': 'WhatsApp Channel', 'url': settings.get('social_whatsapp_channel', '').strip()},
+            {'key': 'telegram', 'label': 'Telegram', 'url': settings.get('social_telegram', '').strip()},
+        ]
+        active_socials = [s for s in social_links if s['url']]
+
+        site_url = (settings.get('site_url') or app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+
         return {
-            'site_name': app.config['SITE_NAME'],
-            'site_tagline': app.config.get('SITE_TAGLINE', 'Giving Voice to the People, Reporting the Truth.'),
-            'site_motto': app.config.get('SITE_MOTTO', 'Inform • Inspire • Connect'),
-            'site_url': app.config.get('SITE_URL', 'https://psg-global-media.vercel.app'),
-            'site_email': app.config.get('SITE_EMAIL', 'psgglobalworldltd@gmail.com'),
-            'site_phone_primary': app.config.get('SITE_PHONE_PRIMARY', '+234 814 826 1585'),
-            'site_phone_secondary': app.config.get('SITE_PHONE_SECONDARY', '07067141526'),
-            'site_description': app.config['SITE_DESCRIPTION'],
+            'site_settings': settings,
+            'site_name': settings.get('site_name') or app.config['SITE_NAME'],
+            'site_tagline': settings.get('site_tagline') or app.config.get('SITE_TAGLINE', 'Giving Voice to the People, Reporting the Truth.'),
+            'site_motto': settings.get('site_motto') or app.config.get('SITE_MOTTO', 'Inform · Inspire · Connect'),
+            'site_domain': settings.get('custom_domain') or 'psgworldmedia.com.ng',
+            'site_url': site_url,
+            'site_email': settings.get('email') or app.config.get('SITE_EMAIL', 'psgglobalworldltd@gmail.com'),
+            'site_phone_primary': settings.get('phone_primary') or app.config.get('SITE_PHONE_PRIMARY', '+234 814 826 1585'),
+            'site_phone_secondary': settings.get('phone_secondary') or app.config.get('SITE_PHONE_SECONDARY', '07067141526'),
+            'site_office': settings.get('office_address') or 'Lagos, Nigeria',
+            'site_description': settings.get('site_description') or app.config['SITE_DESCRIPTION'],
+            'social_links': active_socials,
+            'enable_audio_briefing': settings.get('enable_audio_briefing', '1') == '1',
+            'enable_dark_mode': settings.get('enable_dark_mode', '1') == '1',
+            'enable_comments': settings.get('enable_comments', '1') == '1',
+            'breaking_alert_text': settings.get('breaking_alert_text', '').strip(),
+            'breaking_alert_url': settings.get('breaking_alert_url', '').strip(),
+            'google_analytics_id': settings.get('google_analytics_id', '').strip(),
+            'footer_note': settings.get('footer_note', '').strip(),
             'categories': cats,
             'current_year': now.year,
             'current_datetime': now,

@@ -85,6 +85,33 @@ def search_api():
         } for a in articles],
         'total': total,
     })
+
+
+@api_bp.route('/search/suggest')
+def search_suggest():
+    """Instant headline suggestions for the Ctrl+K / Slash BBC Command Search overlay."""
+    query = request.args.get('q', '').strip()
+    if len(query) < 2:
+        latest = (
+            Article.query
+            .filter(Article.status == 'published')
+            .order_by(Article.published_at.desc())
+            .limit(6)
+            .all()
+        )
+        items = latest
+    else:
+        items, _total = search_articles(query, limit=8, offset=0)
+
+    return jsonify({
+        'results': [{
+            'title': a.title,
+            'slug': a.slug,
+            'category': a.category.name if a.category else 'News',
+            'image': a.featured_image,
+            'time_ago': time_ago_str(a.published_at) if a.published_at else '',
+        } for a in items]
+    })
 @api_bp.route('/comments/<int:comment_id>', methods=['PUT'])
 @login_required
 def edit_comment(comment_id):

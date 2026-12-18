@@ -36,6 +36,7 @@
         </div>
 
         <div class="ed-studio-actions">
+            <button type="button" class="nr-btn nr-btn--sm ed-mobile-insp-btn" onclick="toggleMobileInspector(true)">⚙ Inspector</button>
             <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save')">Save Draft</button>
             <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('review')">Submit Review</button>
             {% if not article or current_user.can_publish(article) %}
@@ -55,6 +56,15 @@
         <!-- CENTER: Distraction-Free Writing Canvas -->
         <div class="ed-canvas-col">
             <div class="ed-canvas-inner">
+
+                <!-- LocalStorage Auto-Save Recovery Banner -->
+                <div class="ed-autosave-bar" id="ed-autosave-banner" role="status">
+                    <span id="ed-autosave-msg">Unsaved local draft detected from your last session.</span>
+                    <div style="display:flex;gap:0.4rem;">
+                        <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="restoreLocalAutosave()">Restore Draft</button>
+                        <button type="button" class="nr-btn nr-btn--sm" onclick="dismissLocalAutosave()">Discard</button>
+                    </div>
+                </div>
 
                 <!-- Story Format Selector -->
                 {% set cur_type = article.content_type if article else 'news' %}
@@ -102,7 +112,11 @@
         </div>
 
         <!-- RIGHT: Tabbed Newsroom Inspector (Publish | SEO & Brief | Revisions) -->
-        <aside class="ed-inspector" aria-label="Story inspector">
+        <aside class="ed-inspector" id="ed-inspector" aria-label="Story inspector">
+            <div class="ed-insp-mobile-bar">
+                <span>Story Inspector</span>
+                <button type="button" class="ed-insp-mobile-close" onclick="toggleMobileInspector(false)">Done &times;</button>
+            </div>
             <div class="ed-insp-tabs" role="tablist">
                 <button type="button" class="ed-insp-tab is-active" data-insp="insp-publish">Publish</button>
                 <button type="button" class="ed-insp-tab" data-insp="insp-seo">SEO &amp; Brief</button>
@@ -226,6 +240,14 @@
             <!-- TAB 2: SEO, STORY HIGHLIGHTS & LIVE SOCIAL PREVIEW -->
             <div class="ed-insp-pane" id="insp-seo" hidden>
                 <div class="ed-insp-box">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+                        <h3 class="ed-insp-title">Editorial Brief Assistant</h3>
+                        <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="autoExtractSummaryAndBullets()">Auto-Extract</button>
+                    </div>
+                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Instantly extracts a clean At-a-Glance summary &amp; 3 key takeaways from your draft paragraphs.</span>
+                </div>
+
+                <div class="ed-insp-box">
                     <label class="nr-label" for="ai_summary">At-a-Glance Summary (Meta &amp; Lead Box)</label>
                     <textarea name="ai_summary" id="ai_summary" class="nr-textarea" rows="3" style="width:100%;"
                               placeholder="1–2 crisp sentences summarizing why this story matters...">{{ article.ai_summary if article and article.ai_summary else '' }}</textarea>
@@ -235,7 +257,7 @@
                     <label class="nr-label" for="ai_bullets">Story Highlights / Key Takeaways (1 per line)</label>
                     <textarea name="ai_bullets" id="ai_bullets" class="nr-textarea" rows="4" style="width:100%;"
                               placeholder="Key takeaway 1&#10;Key takeaway 2&#10;Key takeaway 3">{% if article and article.ai_bullets and article.ai_bullets is iterable and article.ai_bullets is not string %}{{ article.ai_bullets | join('\n') }}{% endif %}</textarea>
-                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Renders as the BBC/CNN crimson-ruled "Story Highlights" box at the top of the article.</span>
+                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Renders as the monochrome BBC "At a glance" summary box at the top of the article.</span>
                 </div>
 
                 <div class="ed-insp-box">
@@ -795,6 +817,108 @@ function restoreRevision(btn) {
     f.submit();
 }
 
+// ============ MOBILE INSPECTOR DRAWER ============
+function toggleMobileInspector(open) {
+    const insp = document.getElementById('ed-inspector');
+    if (!insp) return;
+    insp.classList.toggle('is-mobile-open', !!open);
+    document.body.style.overflow = open ? 'hidden' : '';
+}
+
+// ============ 1-CLICK AUTO-EXTRACT SUMMARY & KEY TAKEAWAYS ============
+function autoExtractSummaryAndBullets() {
+    const plainParas = blocks
+        .filter(b => b.type === 'paragraph' && b.content)
+        .map(b => {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = b.content;
+            return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+        })
+        .filter(t => t.length > 25);
+
+    if (!plainParas.length) {
+        if (window.nrToast) window.nrToast('Write at least one paragraph first to extract highlights.', 'warning');
+        return;
+    }
+
+    const sentences = [];
+    plainParas.forEach(p => {
+        p.split(/(?<=[.!?])\s+/).forEach(s => {
+            const clean = s.trim();
+            if (clean.length >= 35 && clean.length <= 240) sentences.push(clean);
+        });
+    });
+
+    const summaryEl = document.getElementById('ai_summary');
+    const bulletsEl = document.getElementById('ai_bullets');
+    const summaryText = (sentences[0] || plainParas[0].slice(0, 200)).trim();
+    const picks = sentences.slice(1, 4);
+    if (!picks.length && plainParas.length > 1) {
+        plainParas.slice(1, 4).forEach(p => picks.push(p.slice(0, 155).trim()));
+    }
+
+    if (summaryEl) summaryEl.value = summaryText;
+    if (bulletsEl && picks.length) bulletsEl.value = picks.join('\n');
+    if (typeof updateMetricsAndPreview === 'function') updateMetricsAndPreview();
+    if (window.nrToast) window.nrToast('Extracted summary & key takeaways from your draft!', 'success');
+}
+
+// ============ LOCALSTORAGE AUTO-SAVE & RECOVERY ============
+const AUTOSAVE_KEY = 'psg_optimo_draft_{{ article.id if article else "new" }}';
+let pendingAutosave = null;
+
+function checkLocalAutosave() {
+    try {
+        const raw = localStorage.getItem(AUTOSAVE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (!saved || (!saved.title && (!saved.blocks || !saved.blocks.length))) return;
+        const currentTitle = (document.getElementById('story-title').value || '').trim();
+        if (saved.title === currentTitle && JSON.stringify(saved.blocks) === JSON.stringify(blocks)) return;
+        pendingAutosave = saved;
+        const banner = document.getElementById('ed-autosave-banner');
+        const msg = document.getElementById('ed-autosave-msg');
+        if (msg && saved.savedAt) {
+            const dt = new Date(saved.savedAt);
+            msg.textContent = `Unsaved local draft saved at ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+        }
+        if (banner) banner.classList.add('is-visible');
+    } catch (e) {}
+}
+
+function restoreLocalAutosave() {
+    if (!pendingAutosave) return;
+    if (pendingAutosave.title !== undefined) document.getElementById('story-title').value = pendingAutosave.title;
+    if (pendingAutosave.subtitle !== undefined) document.getElementById('story-subtitle').value = pendingAutosave.subtitle;
+    if (Array.isArray(pendingAutosave.blocks) && pendingAutosave.blocks.length) {
+        blocks = pendingAutosave.blocks;
+        renderBlocks();
+    }
+    dismissLocalAutosave();
+    if (window.nrToast) window.nrToast('Local draft restored.', 'success');
+}
+
+function dismissLocalAutosave() {
+    pendingAutosave = null;
+    try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) {}
+    const banner = document.getElementById('ed-autosave-banner');
+    if (banner) banner.classList.remove('is-visible');
+}
+
+setInterval(() => {
+    try {
+        const title = (document.getElementById('story-title').value || '').trim();
+        const subtitle = (document.getElementById('story-subtitle').value || '').trim();
+        if (!title && blocks.length <= 1 && !(blocks[0] && blocks[0].content)) return;
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+            title,
+            subtitle,
+            blocks,
+            savedAt: Date.now()
+        }));
+    } catch (e) {}
+}, 6000);
+
 // ============ SUBMIT & KEYBOARD SHORTCUT ============
 function submitEditor(action) {
     const title = (document.getElementById('story-title').value || '').trim();
@@ -805,9 +929,11 @@ function submitEditor(action) {
     }
     if (action === 'schedule' && !document.getElementById('publish_at').value) {
         if (window.nrToast) window.nrToast('Select a Schedule Publish date & time first.', 'warning');
+        toggleMobileInspector(true);
         document.getElementById('publish_at').focus();
         return;
     }
+    try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) {}
     document.getElementById('content-json-input').value = JSON.stringify(blocks);
     document.getElementById('editor-action-input').value = action;
     document.getElementById('story-editor-form').submit();
@@ -818,8 +944,12 @@ document.addEventListener('keydown', e => {
         e.preventDefault();
         submitEditor('save');
     }
+    if (e.key === 'Escape') {
+        toggleMobileInspector(false);
+    }
 });
 
 renderBlocks();
+checkLocalAutosave();
 </script>
 {% endblock %}

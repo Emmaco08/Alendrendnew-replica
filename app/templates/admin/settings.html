@@ -1,0 +1,216 @@
+{% extends 'admin/base_admin.html' %}
+
+{% block title %}Site Settings &amp; Channels{% endblock %}
+{% block page_title %}Site Settings &amp; Domain Control{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('main.index') }}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm">Preview Live ↗</a>
+<button type="submit" form="site-settings-form" class="nr-btn nr-btn--sm nr-btn--primary">Save All Changes</button>
+{% endblock %}
+
+{% block content %}
+<div class="nr-settings-banner">
+    <div>
+        <div class="nr-settings-banner-kicker">BBC Optimo Control Center</div>
+        <h2 class="nr-settings-banner-title">Domain, Social Channels &amp; Broadcast Controls</h2>
+        <p class="nr-settings-banner-sub">Every field below updates the live public website immediately — header, footer, contact desk, OpenGraph tags, <code>robots.txt</code>, <code>sitemap.xml</code>, and <code>ads.txt</code>.</p>
+    </div>
+    <div class="nr-settings-domain-pill">
+        <span>Active Domain</span>
+        <strong>{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</strong>
+    </div>
+</div>
+
+<form method="POST" action="{{ url_for('admin.site_settings') }}" id="site-settings-form" class="nr-settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <!-- 1. BRAND & DOMAIN -->
+    <section class="nr-card nr-settings-section">
+        <div class="nr-card-head">
+            <h2>1. Brand Identity &amp; Custom Domain</h2>
+            <span class="nr-badge nr-badge--published">psgworldmedia.com.ng Ready</span>
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="site_name">Publication Name</label>
+                <input type="text" id="site_name" name="site_name" class="nr-input" value="{{ settings.site_name }}" required>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="site_motto">Editorial Motto</label>
+                <input type="text" id="site_motto" name="site_motto" class="nr-input" value="{{ settings.site_motto }}">
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label" for="site_tagline">Primary Tagline</label>
+                <input type="text" id="site_tagline" name="site_tagline" class="nr-input" value="{{ settings.site_tagline }}">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="custom_domain">Planned / Live Custom Domain</label>
+                <input type="text" id="custom_domain" name="custom_domain" class="nr-input" value="{{ settings.custom_domain }}" placeholder="psgworldmedia.com.ng">
+                <span class="nr-help">Displayed in footer, contact bureau &amp; legal notices. Amend anytime after purchasing your domain.</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="site_url">Canonical Website URL</label>
+                <input type="url" id="site_url" name="site_url" class="nr-input" value="{{ settings.site_url }}" placeholder="https://psgworldmedia.com.ng">
+                <span class="nr-help">Used in canonical links, OpenGraph, XML sitemaps, and Google News feed.</span>
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label" for="site_description">SEO Meta &amp; OpenGraph Description</label>
+                <textarea id="site_description" name="site_description" class="nr-textarea" rows="2">{{ settings.site_description }}</textarea>
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label" for="footer_note">Footer Editorial Statement</label>
+                <input type="text" id="footer_note" name="footer_note" class="nr-input" value="{{ settings.footer_note }}">
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. NEWSROOM & COMMERCIAL CONTACTS -->
+    <section class="nr-card nr-settings-section">
+        <div class="nr-card-head">
+            <h2>2. Newsroom &amp; Commercial Contact Desk</h2>
+            <span class="nr-muted-note">Updates Footer, Drawer, Contact &amp; Advertise Pages</span>
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="phone_primary">Primary Hotline</label>
+                <input type="text" id="phone_primary" name="phone_primary" class="nr-input" value="{{ settings.phone_primary }}" placeholder="+234 814 826 1585">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="phone_secondary">Editorial / Secondary Line</label>
+                <input type="text" id="phone_secondary" name="phone_secondary" class="nr-input" value="{{ settings.phone_secondary }}" placeholder="07067141526">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="email">Official Newsroom Email</label>
+                <input type="email" id="email" name="email" class="nr-input" value="{{ settings.email }}" placeholder="psgglobalworldltd@gmail.com">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="whatsapp_number">WhatsApp News Desk Number</label>
+                <input type="text" id="whatsapp_number" name="whatsapp_number" class="nr-input" value="{{ settings.whatsapp_number }}" placeholder="+2348148261585">
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label" for="office_address">Bureau / Office Address</label>
+                <input type="text" id="office_address" name="office_address" class="nr-input" value="{{ settings.office_address }}" placeholder="Lagos, Nigeria">
+            </div>
+        </div>
+    </section>
+
+    <!-- 3. SOCIAL MEDIA LINKS (100% ADMIN-AMENDABLE) -->
+    <section class="nr-card nr-settings-section">
+        <div class="nr-card-head">
+            <h2>3. Social Media Channels</h2>
+            <span class="nr-muted-note">Leave any channel blank to hide its icon automatically</span>
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="social_x">X (Twitter) URL</label>
+                <input type="url" id="social_x" name="social_x" class="nr-input" value="{{ settings.social_x }}" placeholder="https://x.com/psgworldmedia">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_facebook">Facebook Page URL</label>
+                <input type="url" id="social_facebook" name="social_facebook" class="nr-input" value="{{ settings.social_facebook }}" placeholder="https://facebook.com/psgworldmedia">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_instagram">Instagram URL</label>
+                <input type="url" id="social_instagram" name="social_instagram" class="nr-input" value="{{ settings.social_instagram }}" placeholder="https://instagram.com/psgworldmedia">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_youtube">YouTube Channel URL</label>
+                <input type="url" id="social_youtube" name="social_youtube" class="nr-input" value="{{ settings.social_youtube }}" placeholder="https://youtube.com/@psgworldmedia">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_tiktok">TikTok URL</label>
+                <input type="url" id="social_tiktok" name="social_tiktok" class="nr-input" value="{{ settings.social_tiktok }}" placeholder="https://tiktok.com/@psgworldmedia">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_linkedin">LinkedIn URL</label>
+                <input type="url" id="social_linkedin" name="social_linkedin" class="nr-input" value="{{ settings.social_linkedin }}" placeholder="https://linkedin.com/company/psg-global-media">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_whatsapp_channel">WhatsApp Channel Invite URL</label>
+                <input type="url" id="social_whatsapp_channel" name="social_whatsapp_channel" class="nr-input" value="{{ settings.social_whatsapp_channel }}" placeholder="https://whatsapp.com/channel/...">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="social_telegram">Telegram Channel URL</label>
+                <input type="url" id="social_telegram" name="social_telegram" class="nr-input" value="{{ settings.social_telegram }}" placeholder="https://t.me/psgworldmedia">
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. BROADCAST ALERT & BEYOND-BBC FEATURE SWITCHES -->
+    <section class="nr-card nr-settings-section">
+        <div class="nr-card-head">
+            <h2>4. Broadcast Alert &amp; Reader Feature Switches</h2>
+        </div>
+        <div class="nr-card-body">
+            <div class="nr-form-grid" style="margin-bottom: 1.25rem;">
+                <div class="nr-field">
+                    <label class="nr-label" for="breaking_alert_text">Global Breaking Banner Headline (Optional)</label>
+                    <input type="text" id="breaking_alert_text" name="breaking_alert_text" class="nr-input" value="{{ settings.breaking_alert_text }}" placeholder="Leave blank to hide global broadcast alert bar">
+                </div>
+                <div class="nr-field">
+                    <label class="nr-label" for="breaking_alert_url">Global Breaking Banner Link URL (Optional)</label>
+                    <input type="text" id="breaking_alert_url" name="breaking_alert_url" class="nr-input" value="{{ settings.breaking_alert_url }}" placeholder="/article/your-breaking-slug or https://...">
+                </div>
+            </div>
+
+            <div class="nr-switch-grid">
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Audio Briefing &amp; Listen-to-Story</div>
+                        <div class="nr-switch-desc">Shows the homepage Daily Audio Headlines Briefing bar and per-article Listen player.</div>
+                    </div>
+                    <input type="checkbox" name="enable_audio_briefing" {% if settings.enable_audio_briefing == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Monochrome Dark / Light Toggle</div>
+                        <div class="nr-switch-desc">Allows readers to switch between crisp BBC Light and pure Obsidian Dark monochrome themes.</div>
+                    </div>
+                    <input type="checkbox" name="enable_dark_mode" {% if settings.enable_dark_mode == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Reader Comments</div>
+                        <div class="nr-switch-desc">Enables or pauses the reader discussion section beneath articles site-wide.</div>
+                    </div>
+                    <input type="checkbox" name="enable_comments" {% if settings.enable_comments == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Global Advertisements Master Switch</div>
+                        <div class="nr-switch-desc">Instantly enables or pauses all BBC-style advertisement bands across the website.</div>
+                    </div>
+                    <input type="checkbox" name="ads_enabled" {% if settings.ads_enabled == '1' %}checked{% endif %}>
+                </label>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5. MONETIZATION (ADS.TXT) & ANALYTICS -->
+    <section class="nr-card nr-settings-section">
+        <div class="nr-card-head">
+            <h2>5. Monetization (<code>/ads.txt</code>) &amp; Analytics</h2>
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="google_analytics_id">Google Analytics 4 Measurement ID</label>
+                <input type="text" id="google_analytics_id" name="google_analytics_id" class="nr-input" value="{{ settings.google_analytics_id }}" placeholder="G-XXXXXXXXXX">
+                <span class="nr-help">Automatically injects the official GA4 tag when populated.</span>
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label" for="ads_txt_content">Live <code>/ads.txt</code> File Content</label>
+                <textarea id="ads_txt_content" name="ads_txt_content" class="nr-textarea" rows="4" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;">{{ settings.ads_txt_content }}</textarea>
+                <span class="nr-help">Served live at <a href="{{ url_for('main.ads_txt') }}" target="_blank" rel="noopener">/ads.txt</a> for Google AdSense verification.</span>
+            </div>
+        </div>
+    </section>
+
+    <div class="nr-settings-sticky-save">
+        <span class="nr-muted-note">Changes apply immediately across all public pages.</span>
+        <button type="submit" class="nr-btn nr-btn--primary">Save All Site Settings</button>
+    </div>
+</form>
+{% endblock %}

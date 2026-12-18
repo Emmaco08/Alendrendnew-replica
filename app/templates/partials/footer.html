@@ -1,4 +1,7 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
+{% from 'partials/social_icons.html' import render_social_icon %}
+{%- set _tel_primary = site_phone_primary | replace(' ', '') | replace('-', '') -%}
+{%- set _tel_secondary = site_phone_secondary | replace(' ', '') | replace('-', '') -%}
 <footer class="bbc-footer" role="contentinfo">
     <div class="bbc-footer-inner">
 
@@ -7,6 +10,7 @@
             <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
                 {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
             </a>
+            <span class="bbc-footer-domain">{{ site_domain }}</span>
         </div>
 
         <!-- Row 2: Exact BBC Horizontal Nav Row (Stacks to Single Vertical Column on Mobile) -->
@@ -18,15 +22,15 @@
             <a href="{{ url_for('main.search') }}">Search</a>
         </nav>
 
-        <!-- Row 3: Sleek Monochrome Newsroom & Commercial Contact Strip -->
+        <!-- Row 3: Sleek Monochrome Newsroom & Commercial Contact Strip (100% Admin-Editable) -->
         <div class="bbc-footer-contact-strip">
             <div class="bbc-footer-contact-items">
-                <a href="tel:+2348148261585" class="bbc-footer-contact-link">
+                <a href="tel:{{ _tel_primary }}" class="bbc-footer-contact-link">
                     <span class="bbc-footer-contact-k">Hotline</span>
                     <span class="bbc-footer-contact-v">{{ site_phone_primary }}</span>
                 </a>
                 <span class="bbc-footer-contact-sep" aria-hidden="true">|</span>
-                <a href="tel:+2347067141526" class="bbc-footer-contact-link">
+                <a href="tel:{{ _tel_secondary }}" class="bbc-footer-contact-link">
                     <span class="bbc-footer-contact-k">Editorial</span>
                     <span class="bbc-footer-contact-v">{{ site_phone_secondary }}</span>
                 </a>
@@ -35,29 +39,29 @@
                     <span class="bbc-footer-contact-k">Email</span>
                     <span class="bbc-footer-contact-v">{{ site_email }}</span>
                 </a>
+                {% if site_office %}
+                <span class="bbc-footer-contact-sep" aria-hidden="true">|</span>
+                <span class="bbc-footer-contact-link">
+                    <span class="bbc-footer-contact-k">Desk</span>
+                    <span class="bbc-footer-contact-v">{{ site_office }}</span>
+                </span>
+                {% endif %}
             </div>
             <a href="{{ url_for('main.advertise') }}" class="bbc-btn-solid bbc-footer-adv-btn">Advertise with us</a>
         </div>
 
         <hr class="bbc-footer-rule">
 
-        <!-- Row 4: Exact BBC "Follow PSG on:" Monochrome Social Row -->
+        <!-- Row 4: Exact BBC "Follow PSG on:" Monochrome Social Row (Admin-Amendable) -->
         <div class="bbc-footer-social-row">
             <span class="bbc-footer-social-label">Follow {{ site_name }} on:</span>
             <div class="bbc-footer-socials">
-                <a href="https://x.com" aria-label="X (Twitter)" target="_blank" rel="noopener">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                {% for s in social_links %}
+                <a href="{{ s.url }}" aria-label="{{ s.label }}" title="{{ s.label }}" target="_blank" rel="noopener">
+                    {{ render_social_icon(s.key, 17) }}
                 </a>
-                <a href="https://facebook.com" aria-label="Facebook" target="_blank" rel="noopener">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-                </a>
-                <a href="https://instagram.com" aria-label="Instagram" target="_blank" rel="noopener">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/><circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/></svg>
-                </a>
-                <a href="https://youtube.com" aria-label="YouTube" target="_blank" rel="noopener">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-                </a>
-                <a href="mailto:{{ site_email }}" aria-label="Email {{ site_email }}">
+                {% endfor %}
+                <a href="mailto:{{ site_email }}" aria-label="Email {{ site_email }}" title="Email {{ site_email }}">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6L12 13 2 6"/></svg>
                 </a>
             </div>
@@ -80,8 +84,8 @@
         <!-- Row 6: Copyright & Back to Top -->
         <div class="bbc-footer-bottom">
             <p class="bbc-footer-copy">
-                Copyright &copy; {{ current_year }} {{ site_name }}. All rights reserved.
-                {{ site_tagline }}
+                Copyright &copy; {{ current_year }} {{ site_name }} ({{ site_domain }}). All rights reserved.
+                {{ footer_note or site_tagline }}
             </p>
             <a href="#top" class="bbc-footer-top" aria-label="Back to top">
                 <span>Back to top</span>

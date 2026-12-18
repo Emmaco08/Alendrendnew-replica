@@ -13,15 +13,16 @@
 <meta property="og:url" content="{{ site_url }}{{ request.path }}">
 <meta property="og:locale" content="en_GB">
 
+{%- set _asset_origin = request.url_root.rstrip('/') -%}
 {% if article.featured_image %}
-  {%- set _img_url = article.featured_image if article.featured_image.startswith(('http://', 'https://')) else (site_url ~ article.featured_image) -%}
+  {%- set _img_url = article.featured_image if article.featured_image.startswith(('http://', 'https://')) else (_asset_origin ~ article.featured_image) -%}
   <meta property="og:image" content="{{ _img_url }}">
   <meta property="og:image:secure_url" content="{{ _img_url }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="{{ article.featured_image_alt or article.title }}">
 {% else %}
-  {%- set _img_url = site_url ~ url_for('static', filename='images/logo.jpg') ~ '?v=4' -%}
+  {%- set _img_url = _asset_origin ~ url_for('static', filename='images/logo.jpg') ~ '?v=4' -%}
   <meta property="og:image" content="{{ _img_url }}">
   <meta property="og:image:secure_url" content="{{ _img_url }}">
   <meta property="og:image:width" content="1200">
@@ -62,7 +63,7 @@
         "name": {{ site_name | tojson }},
         "logo": {
             "@type": "ImageObject",
-            "url": {{ (site_url ~ '/static/images/logo.jpg') | tojson }}
+            "url": {{ (_asset_origin ~ '/static/images/logo.jpg') | tojson }}
         }
     },
     "mainEntityOfPage": {
@@ -101,7 +102,7 @@
             <div class="bbc-article-meta-left">
                 {% if article.published_at %}
                 <time class="bbc-article-time" datetime="{{ article.published_at.isoformat() }}">
-                    {{ article.published_at|timeago }} &middot; {{ article.published_at.strftime('%d %B %Y') }}
+                    {{ article.published_at|timeago }} &middot; {{ article.published_at.strftime('%d %B %Y') }} &middot; {{ article.get_reading_time() }}
                 </time>
                 {% endif %}
                 <div class="bbc-article-byline">
@@ -126,6 +127,25 @@
                 </div>
             </div>
         </div>
+
+        {% if enable_audio_briefing %}
+        <!-- Beyond-BBC: Built-in Monochrome "Listen to This Story" Audio Reader -->
+        <div class="bbc-story-audio" id="psg-article-audio" aria-label="Listen to this story">
+            <button type="button" class="bbc-audio-play-btn" id="article-audio-play" aria-label="Listen to this story">
+                <svg class="audio-ico-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                <svg class="audio-ico-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                <span id="article-audio-label">Listen to this story</span>
+            </button>
+            <div class="bbc-audio-bar-wrap">
+                <div class="bbc-audio-track" aria-hidden="true"><div class="bbc-audio-fill" id="article-audio-progress"></div></div>
+                <span class="bbc-audio-status" id="article-audio-status">{{ article.get_reading_time() }}</span>
+            </div>
+            <div class="bbc-audio-utils">
+                <button type="button" class="bbc-audio-speed" id="article-audio-speed" title="Playback speed">1x</button>
+                <button type="button" class="bbc-audio-stop" id="article-audio-stop" title="Stop audio" aria-label="Stop audio" hidden>&times;</button>
+            </div>
+        </div>
+        {% endif %}
     </header>
 
     <!-- 2. Exact BBC Breakout Wide Lead Media (932px centered, wider than 640px text) -->
@@ -292,6 +312,7 @@
         <!-- Monochrome Commercial & Follow Strip -->
         {% include 'partials/article_engage.html' %}
 
+        {% if enable_comments %}
         <!-- Comments Section -->
         <section class="story-comments" id="comments-section">
             <h3 class="story-comments-title">Comments <span id="comment-count">(0)</span></h3>
@@ -310,6 +331,7 @@
             </div>
             <div class="story-comments-list" id="comments-list"></div>
         </section>
+        {% endif %}
 
         <!-- Prev / Next Navigation -->
         <nav class="story-nav">
@@ -557,6 +579,8 @@ function shareStory(platform) {
     }
 }
 function escapeHtml(t) { const d = document.createElement('div'); d.textContent = String(t); return d.innerHTML; }
-loadComments();
+if (document.getElementById('comments-list')) {
+    loadComments();
+}
 </script>
 {% endblock %}

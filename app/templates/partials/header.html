@@ -1,7 +1,9 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
+{%- set _tel_primary = site_phone_primary | replace(' ', '') | replace('-', '') -%}
+{%- set _tel_secondary = site_phone_secondary | replace(' ', '') | replace('-', '') -%}
 <header class="bbc-header" id="psg-header" role="banner">
 
-    <!-- TIER 1: Exact BBC Centered Monochrome Masthead Bar (81px desktop / 52px mobile) -->
+    <!-- TIER 1: Exact BBC Centered Monochrome Masthead Bar (80px desktop / 54px mobile) -->
     <div class="bbc-header-top">
         <div class="bbc-header-top-inner">
 
@@ -29,9 +31,11 @@
                     <span>Live</span>
                 </a>
                 {% else %}
-                <a href="{{ url_for('main.contact') }}" class="bbc-desk-contact-link">
-                    <span>Newsroom Desk</span>
-                </a>
+                <button type="button" class="bbc-cmd-trigger" data-cmd-open aria-label="Quick search (Ctrl+K)" title="Instant Search (Ctrl+K or /)">
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span>Search</span>
+                    <kbd>/</kbd>
+                </button>
                 {% endif %}
             </div>
 
@@ -42,8 +46,15 @@
                 </a>
             </div>
 
-            <!-- Right Controls: Desktop Register + Sign In / Mobile Profile Icon -->
+            <!-- Right Controls: Monochrome Dark/Light Toggle + Desktop Register/Sign In / Mobile Profile -->
             <div class="bbc-header-right">
+                {% if enable_dark_mode %}
+                <button type="button" class="bbc-theme-toggle" id="psg-theme-toggle" aria-label="Toggle dark mode" title="Switch Light / Dark Monochrome Mode">
+                    <svg class="bbc-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+                    <svg class="bbc-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                </button>
+                {% endif %}
+
                 <div class="bbc-auth-desktop">
                     {% if current_user.is_authenticated %}
                         {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
@@ -147,11 +158,11 @@
                 {% endfor %}
             </nav>
 
-            <!-- Direct Newsroom Contacts -->
+            <!-- Direct Newsroom Contacts (100% Admin-Editable) -->
             <div class="bbc-drawer-contact">
-                <span class="bbc-drawer-contact-title">PSG Newsroom Desk</span>
-                <a href="tel:+2348148261585">{{ site_phone_primary }}</a>
-                <a href="tel:+2347067141526">{{ site_phone_secondary }}</a>
+                <span class="bbc-drawer-contact-title">PSG Newsroom Desk &middot; {{ site_domain }}</span>
+                <a href="tel:{{ _tel_primary }}">{{ site_phone_primary }}</a>
+                <a href="tel:{{ _tel_secondary }}">{{ site_phone_secondary }}</a>
                 <a href="mailto:{{ site_email }}">{{ site_email }}</a>
             </div>
 

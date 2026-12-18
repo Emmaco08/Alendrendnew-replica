@@ -1009,3 +1009,216 @@ def ad_click(ad_id):
     ad.increment_clicks()
     db.session.commit()
     return redirect(ad.link_url)
+
+
+# ===================================================================
+# SITE SETTINGS (100% ADMIN-AMENDABLE DOMAIN, CONTACTS, SOCIALS, ADS)
+# ===================================================================
+
+@admin_bp.route('/settings', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def site_settings():
+    """Manage site brand, domain (psgworldmedia.com.ng), contacts, social links, and broadcast switches."""
+    from app.models.setting import SiteSetting
+
+    if request.method == 'POST':
+        text_keys = [
+            'site_name', 'site_tagline', 'site_motto', 'site_description',
+            'custom_domain', 'site_url',
+            'phone_primary', 'phone_secondary', 'email', 'office_address', 'whatsapp_number',
+            'social_x', 'social_facebook', 'social_instagram', 'social_youtube',
+            'social_tiktok', 'social_linkedin', 'social_whatsapp_channel', 'social_telegram',
+            'breaking_alert_text', 'breaking_alert_url',
+            'ads_txt_content', 'google_analytics_id', 'footer_note',
+        ]
+        toggle_keys = [
+            'enable_audio_briefing', 'enable_dark_mode', 'enable_comments', 'ads_enabled',
+        ]
+        updates = {}
+        for k in text_keys:
+            if k in request.form:
+                updates[k] = request.form.get(k, '').strip()
+        # Normalize site_url to include https:// if user entered bare domain
+        if updates.get('site_url') and not updates['site_url'].startswith(('http://', 'https://')):
+            updates['site_url'] = 'https://' + updates['site_url']
+        for tk in toggle_keys:
+            updates[tk] = '1' if request.form.get(tk) == 'on' else '0'
+
+        SiteSetting.set_many(updates)
+        log_activity(current_user.id, 'updated_settings', 'settings', 0, 'Updated site settings & channels')
+        flash('Site settings updated live across the entire website!', 'success')
+        return redirect(url_for('admin.site_settings'))
+
+    settings = SiteSetting.get_all()
+    return render_template('admin/settings.html', settings=settings)
+
+
+# ===================================================================
+# LIVE FRONT-PAGE & BREAKING TICKER CURATOR (BBC OPTIMO DESK)
+# ===================================================================
+
+@admin_bp.route('/frontpage')
+@login_required
+@editor_required
+def frontpage_curator():
+    """Curate homepage hero slots, spotlight band, and live breaking news alerts."""
+    now = datetime.now(timezone.utc)
+    hero_pool = (
+        Article.query
+        .filter(Article.status == 'published', Article.is_featured == True)
+        .order_by(Article.published_at.desc())
+        .limit(10)
+        .all()
+    )
+    spotlight_pool = (
+        Article.query
+        .filter(Article.status == 'published', Article.is_editors_pick == True)
+        .order_by(Article.published_at.desc())
+        .limit(6)
+        .all()
+    )
+    breaking_pool = (
+        Article.query
+        .filter(Article.status == 'published', Article.is_breaking == True)
+        .order_by(Article.published_at.desc())
+        .limit(8)
+        .all()
+    )
+    recent_published = (
+        Article.query
+        .filter(Article.status == 'published')
+        .order_by(Article.published_at.desc())
+        .limit(25)
+        .all()
+    )
+    return render_template(
+        'admin/frontpage.html',
+        hero_pool=hero_pool,
+        spotlight_pool=spotlight_pool,
+        breaking_pool=breaking_pool,
+        recent_published=recent_published,
+        now_utc=now,
+    )
+
+
+@admin_bp.route('/frontpage/<int:article_id>/toggle', methods=['POST'])
+@login_required
+@editor_required
+def frontpage_toggle(article_id):
+    """Toggle Hero Featured, Spotlight Pick, or Breaking Ticker status in 1 click."""
+    article = Article.query.get_or_404(article_id)
+    slot = request.form.get('slot', '').strip()
+
+    if slot == 'featured':
+        article.is_featured = not article.is_featured
+        label = 'added to Hero Pool' if article.is_featured else 'removed from Hero Pool'
+    elif slot == 'spotlight':
+        article.is_editors_pick = not article.is_editors_pick
+        label = 'added to Spotlight Band' if article.is_editors_pick else 'removed from Spotlight Band'
+    elif slot == 'breaking':
+        hours = request.form.get('hours', 3, type=int)
+        if hours <= 0 or (article.is_breaking and request.form.get('force') != 'on'):
+            article.is_breaking = False
+            article.breaking_until = None
+            label = 'removed from Breaking Ticker'
+        else:
+            article.is_breaking = True
+            article.breaking_until = datetime.now(timezone.utc) + timedelta(hours=min(hours, 24))
+            label = f'marked Breaking for {hours}h'
+    else:
+        flash('Invalid placement slot.', 'error')
+        return redirect(url_for('admin.frontpage_curator'))
+
+    db.session.commit()
+    log_activity(current_user.id, 'curated_frontpage', 'article', article.id, f'{article.title[:60]} — {label}')
+    flash(f'"{article.title[:50]}" {label}.', 'success')
+    return redirect(request.referrer or url_for('admin.frontpage_curator'))
+
+
+# ===================================================================
+# NEWSROOM ANALYTICS & CSV EXPORT
+# ===================================================================
+
+@admin_bp.route('/analytics')
+@login_required
+@editor_required
+def analytics():
+    """Editorial intelligence: 7d/30d views, top desks, engagement totals, top stories."""
+    from sqlalchemy import func
+    now = datetime.now(timezone.utc)
+    since_7 = now - timedelta(days=7)
+    since_30 = now - timedelta(days=30)
+
+    views_7d = ArticleView.query.filter(ArticleView.viewed_at >= since_7).count()
+    views_30d = ArticleView.query.filter(ArticleView.viewed_at >= since_30).count()
+    total_likes = ArticleLike.query.count()
+    total_bookmarks = Bookmark.query.count()
+    total_comments = Comment.query.count()
+    total_published = Article.query.filter_by(status='published').count()
+
+    top_7d = get_top_articles(limit=10, days=7)
+    top_30d = get_top_articles(limit=10, days=30)
+    top_authors = get_top_authors(limit=8)
+    trend_days, trend_counts = get_weekly_publishing_trend()
+
+    # Desk performance breakdown (story count + 30d views)
+    desk_rows = (
+        db.session.query(
+            Category.name,
+            Category.slug,
+            func.count(Article.id).label('stories'),
+        )
+        .outerjoin(Article, (Article.category_id == Category.id) & (Article.status == 'published'))
+        .group_by(Category.id)
+        .order_by(func.count(Article.id).desc())
+        .all()
+    )
+
+    return render_template(
+        'admin/analytics.html',
+        views_7d=views_7d,
+        views_30d=views_30d,
+        total_likes=total_likes,
+        total_bookmarks=total_bookmarks,
+        total_comments=total_comments,
+        total_published=total_published,
+        top_7d=top_7d,
+        top_30d=top_30d,
+        top_authors=top_authors,
+        desk_rows=desk_rows,
+        trend_days=trend_days,
+        trend_counts=trend_counts,
+    )
+
+
+@admin_bp.route('/articles/export.csv')
+@login_required
+@editor_required
+def export_articles_csv():
+    """Export published & draft story catalog to CSV for editorial reporting."""
+    import csv, io
+    from flask import Response
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['ID', 'Title', 'Slug', 'Desk', 'Author', 'Status', 'Featured', 'Spotlight', 'Breaking', 'Published At'])
+    rows = Article.query.order_by(Article.created_at.desc()).limit(2000).all()
+    for a in rows:
+        writer.writerow([
+            a.id,
+            a.title,
+            a.slug,
+            a.category.name if a.category else '',
+            a.author.name if a.author else '',
+            a.status,
+            'Yes' if a.is_featured else 'No',
+            'Yes' if a.is_editors_pick else 'No',
+            'Yes' if a.is_breaking else 'No',
+            a.published_at.isoformat() if a.published_at else '',
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename=psg-global-media-stories.csv'},
+    )

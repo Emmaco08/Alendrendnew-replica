@@ -1,30 +1,69 @@
 /**
- * PSG Global Media — Interactive UI & Motion Controller
- * Handles: mobile drawer, header elevation, GPU reading progress,
- * scroll reveal stagger, hero swipe & arrows, flash toasts.
+ * PSG Global Media — Interactive UI, Audio Briefing, Command Search & Motion Controller
+ * Handles: sticky header, BBC slide-out drawer, GPU reading progress,
+ * editorial scroll reveal & stagger choreography, Command Search (Ctrl+K / /),
+ * Monochrome Dark/Light Mode, Daily Audio Headlines Briefing, Article Audio Reader,
+ * Back-to-Top button, and flash toasts.
  */
 
 document.addEventListener('DOMContentLoaded', function () {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    /* ---------- 1. Sticky Header Elevation on Scroll ---------- */
+    /* ---------- 1. Sticky Header Elevation + Floating Back-to-Top ---------- */
     const siteHeader = document.getElementById('psg-header');
-    if (siteHeader) {
+    const scrollTopBtn = document.getElementById('psg-scroll-top');
+    if (siteHeader || scrollTopBtn) {
         let ticking = false;
-        const updateHeader = () => {
-            siteHeader.classList.toggle('is-scrolled', window.scrollY > 12);
+        const updateScrollUI = () => {
+            const y = window.scrollY || 0;
+            if (siteHeader) siteHeader.classList.toggle('is-scrolled', y > 12);
+            if (scrollTopBtn) scrollTopBtn.classList.toggle('is-visible', y > 520);
             ticking = false;
         };
         window.addEventListener('scroll', () => {
             if (!ticking) {
-                window.requestAnimationFrame(updateHeader);
+                window.requestAnimationFrame(updateScrollUI);
                 ticking = true;
             }
         }, { passive: true });
-        updateHeader();
+        updateScrollUI();
     }
 
-    /* ---------- 2. Accessible Mobile Slide-Over Drawer ---------- */
+    if (scrollTopBtn) {
+        scrollTopBtn.addEventListener('click', () => {
+            window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+        });
+    }
+
+    /* ---------- 2. Monochrome Dark / Light Theme Toggle ---------- */
+    const themeToggle = document.getElementById('psg-theme-toggle');
+    const themeMeta = document.getElementById('psg-theme-color');
+    function applyTheme(mode) {
+        const isDark = mode === 'dark';
+        if (isDark) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+            if (themeMeta) themeMeta.setAttribute('content', '#0D0D0D');
+        } else {
+            document.documentElement.removeAttribute('data-theme');
+            if (themeMeta) themeMeta.setAttribute('content', '#ffffff');
+        }
+        if (themeToggle) {
+            themeToggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            themeToggle.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+        }
+    }
+    if (themeToggle) {
+        const currentDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeToggle.setAttribute('aria-pressed', currentDark ? 'true' : 'false');
+        themeToggle.addEventListener('click', () => {
+            const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            try { localStorage.setItem('psg_theme', next); } catch (e) {}
+            applyTheme(next);
+            if (window.psgToast) window.psgToast(next === 'dark' ? 'Dark monochrome mode enabled' : 'Light monochrome mode enabled');
+        });
+    }
+
+    /* ---------- 3. Accessible BBC Left Slide-Out Drawer ---------- */
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
     const mobileDrawer = document.getElementById('psg-mobile-drawer');
     const mobileCloseBtn = document.getElementById('mobile-drawer-close');
@@ -34,28 +73,330 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!mobileDrawer) return;
         mobileDrawer.classList.toggle('is-open', open);
         mobileDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
-        if (mobileMenuBtn) {
-            mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        }
+        if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
         document.body.style.overflow = open ? 'hidden' : '';
     }
 
     if (mobileMenuBtn && mobileDrawer) {
         mobileMenuBtn.addEventListener('click', () => setDrawerOpen(true));
     }
-    if (mobileCloseBtn) {
-        mobileCloseBtn.addEventListener('click', () => setDrawerOpen(false));
+    if (mobileCloseBtn) mobileCloseBtn.addEventListener('click', () => setDrawerOpen(false));
+    if (mobileBackdrop) mobileBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    /* ---------- 4. Instant BBC Command Search Overlay (/ or Ctrl+K) ---------- */
+    const cmdOverlay = document.getElementById('psg-cmd-search');
+    const cmdInput = document.getElementById('psg-cmd-input');
+    const cmdResults = document.getElementById('psg-cmd-results');
+    const initialCmdHtml = cmdResults ? cmdResults.innerHTML : '';
+    let cmdTimer = null;
+    let cmdAbort = null;
+
+    function openCmdSearch() {
+        if (!cmdOverlay) return;
+        setDrawerOpen(false);
+        cmdOverlay.classList.add('is-open');
+        cmdOverlay.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        if (cmdInput) {
+            setTimeout(() => { cmdInput.focus(); cmdInput.select(); }, 40);
+        }
     }
-    if (mobileBackdrop) {
-        mobileBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    function closeCmdSearch() {
+        if (!cmdOverlay || !cmdOverlay.classList.contains('is-open')) return;
+        cmdOverlay.classList.remove('is-open');
+        cmdOverlay.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
     }
+
+    document.querySelectorAll('[data-cmd-open]').forEach((btn) => {
+        btn.addEventListener('click', openCmdSearch);
+    });
+    document.querySelectorAll('[data-cmd-close]').forEach((btn) => {
+        btn.addEventListener('click', closeCmdSearch);
+    });
+
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && mobileDrawer && mobileDrawer.classList.contains('is-open')) {
-            setDrawerOpen(false);
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (cmdOverlay && cmdOverlay.classList.contains('is-open')) closeCmdSearch();
+            else openCmdSearch();
+            return;
+        }
+        if (e.key === '/' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (cmdOverlay) {
+                e.preventDefault();
+                openCmdSearch();
+            }
+            return;
+        }
+        if (e.key === 'Escape') {
+            if (cmdOverlay && cmdOverlay.classList.contains('is-open')) closeCmdSearch();
+            if (mobileDrawer && mobileDrawer.classList.contains('is-open')) setDrawerOpen(false);
         }
     });
 
-    /* ---------- 3. GPU-Composited Reading Progress Bar ---------- */
+    function esc(str) {
+        const d = document.createElement('div');
+        d.textContent = String(str || '');
+        return d.innerHTML;
+    }
+
+    if (cmdInput && cmdResults) {
+        cmdInput.addEventListener('input', () => {
+            const q = cmdInput.value.trim();
+            if (cmdTimer) clearTimeout(cmdTimer);
+            if (q.length < 2) {
+                cmdResults.innerHTML = initialCmdHtml;
+                return;
+            }
+            cmdTimer = setTimeout(() => {
+                if (cmdAbort) cmdAbort.abort();
+                cmdAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                cmdResults.innerHTML = '<div class="bbc-cmd-hint">Searching headlines...</div>';
+                fetch('/api/search/suggest?q=' + encodeURIComponent(q), cmdAbort ? { signal: cmdAbort.signal } : {})
+                    .then((r) => r.json())
+                    .then((data) => {
+                        const items = Array.isArray(data.results) ? data.results : [];
+                        if (!items.length) {
+                            cmdResults.innerHTML = `<div class="bbc-cmd-hint">No instant matches for "<strong>${esc(q)}</strong>". Press Enter to search the full archive.</div>`;
+                            return;
+                        }
+                        const listHtml = items.map((item) => `
+                            <a href="${esc(item.url)}" class="bbc-cmd-item">
+                                ${item.image ? `<img src="${esc(item.image)}" alt="" class="bbc-cmd-thumb" loading="lazy">` : '<span class="bbc-cmd-thumb bbc-cmd-thumb--empty"></span>'}
+                                <div class="bbc-cmd-item-body">
+                                    <span class="bbc-cmd-item-title">${esc(item.title)}</span>
+                                    <span class="bbc-cmd-item-meta">${esc(item.category)}${item.published ? ' &middot; ' + esc(item.published) : ''}</span>
+                                </div>
+                                <span class="bbc-cmd-arrow" aria-hidden="true">&rsaquo;</span>
+                            </a>
+                        `).join('');
+                        cmdResults.innerHTML = `
+                            <div class="bbc-cmd-list">${listHtml}</div>
+                            <a href="/search?q=${encodeURIComponent(q)}" class="bbc-cmd-all">View all results for "${esc(q)}" &rsaquo;</a>
+                        `;
+                    })
+                    .catch((err) => {
+                        if (err && err.name === 'AbortError') return;
+                        cmdResults.innerHTML = '<div class="bbc-cmd-hint">Press Enter to search the archive.</div>';
+                    });
+            }, 180);
+        });
+    }
+
+    /* ---------- 5. Daily Audio Headlines Briefing (Homepage Web Speech API) ---------- */
+    const briefingBox = document.getElementById('psg-audio-briefing');
+    if (briefingBox) {
+        let items = [];
+        try { items = JSON.parse(briefingBox.getAttribute('data-briefing') || '[]'); } catch (e) {}
+        const playBtn = document.getElementById('briefing-play-btn');
+        const nextBtn = document.getElementById('briefing-next-btn');
+        const speedBtn = document.getElementById('briefing-speed-btn');
+        const playLabel = document.getElementById('briefing-play-label');
+        const headlineEl = document.getElementById('briefing-headline');
+        const counterEl = document.getElementById('briefing-counter');
+        const progressEl = document.getElementById('briefing-progress');
+
+        const speeds = [1, 1.25, 1.5];
+        let speedIdx = 0;
+        let idx = 0;
+        let isPlaying = false;
+
+        function updateBriefingUI() {
+            if (!items.length) return;
+            const cur = items[idx];
+            if (headlineEl) {
+                headlineEl.textContent = cur.title;
+                headlineEl.href = '/article/' + encodeURIComponent(cur.slug);
+            }
+            if (counterEl) counterEl.textContent = `${idx + 1} / ${items.length}`;
+            if (progressEl) progressEl.style.width = `${Math.round(((idx + 1) / items.length) * 100)}%`;
+            briefingBox.classList.toggle('is-playing', isPlaying);
+            if (playLabel) playLabel.textContent = isPlaying ? 'Pause' : 'Listen';
+        }
+
+        function stopBriefing() {
+            isPlaying = false;
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            updateBriefingUI();
+        }
+
+        function speakBriefingIndex(i) {
+            if (!('speechSynthesis' in window)) {
+                if (window.psgToast) window.psgToast('Audio briefing is not supported in this browser.');
+                return;
+            }
+            if (!items.length) return;
+            window.speechSynthesis.cancel();
+            idx = ((i % items.length) + items.length) % items.length;
+            isPlaying = true;
+            updateBriefingUI();
+
+            const item = items[idx];
+            const cleanSummary = (item.summary || '').replace(/<[^>]+>/g, '');
+            const text = `${item.category}. ${item.title}. ${cleanSummary}`;
+            const utt = new SpeechSynthesisUtterance(text);
+            utt.rate = speeds[speedIdx];
+            utt.lang = 'en-GB';
+            utt.onend = () => {
+                if (!isPlaying) return;
+                if (idx + 1 < items.length) {
+                    speakBriefingIndex(idx + 1);
+                } else {
+                    isPlaying = false;
+                    updateBriefingUI();
+                }
+            };
+            utt.onerror = () => {
+                isPlaying = false;
+                updateBriefingUI();
+            };
+            window.speechSynthesis.speak(utt);
+        }
+
+        if (playBtn) {
+            playBtn.addEventListener('click', () => {
+                if (isPlaying) stopBriefing();
+                else speakBriefingIndex(idx);
+            });
+        }
+        if (nextBtn) {
+            nextBtn.addEventListener('click', () => {
+                if (isPlaying) speakBriefingIndex(idx + 1);
+                else {
+                    idx = (idx + 1) % items.length;
+                    updateBriefingUI();
+                }
+            });
+        }
+        if (speedBtn) {
+            speedBtn.addEventListener('click', () => {
+                speedIdx = (speedIdx + 1) % speeds.length;
+                speedBtn.textContent = speeds[speedIdx] + 'x';
+                if (isPlaying) speakBriefingIndex(idx);
+            });
+        }
+        updateBriefingUI();
+        window.addEventListener('beforeunload', () => {
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        });
+    }
+
+    /* ---------- 6. Article "Listen to This Story" Audio Reader ---------- */
+    const artAudio = document.getElementById('psg-article-audio');
+    if (artAudio) {
+        const playBtn = document.getElementById('article-audio-play');
+        const labelEl = document.getElementById('article-audio-label');
+        const statusEl = document.getElementById('article-audio-status');
+        const progressEl = document.getElementById('article-audio-progress');
+        const speedBtn = document.getElementById('article-audio-speed');
+        const stopBtn = document.getElementById('article-audio-stop');
+        const speeds = [1, 1.25, 1.5];
+        let speedIdx = 0;
+        let chunks = [];
+        let chunkIdx = 0;
+        let playing = false;
+        let paused = false;
+
+        function buildArticleChunks() {
+            const list = [];
+            const h1 = document.querySelector('.bbc-article-headline');
+            if (h1 && h1.textContent.trim()) list.push(h1.textContent.trim());
+            const standfirst = document.querySelector('.bbc-article-standfirst');
+            if (standfirst && standfirst.textContent.trim()) list.push(standfirst.textContent.trim());
+            document.querySelectorAll('#story-body .bbc-p, #story-body .bbc-h2, #story-body .bbc-quote p, #story-body .bbc-pullquote p').forEach((el) => {
+                const t = el.textContent.trim().replace(/\s+/g, ' ');
+                if (t.length > 2) list.push(t);
+            });
+            return list;
+        }
+
+        function updateArtAudioUI() {
+            artAudio.classList.toggle('is-playing', playing && !paused);
+            if (labelEl) labelEl.textContent = (playing && !paused) ? 'Pause audio' : (paused ? 'Resume audio' : 'Listen to this story');
+            if (stopBtn) stopBtn.hidden = !playing && !paused;
+            if (progressEl && chunks.length) {
+                const pct = playing || paused ? Math.min(100, Math.round(((chunkIdx + 1) / chunks.length) * 100)) : 0;
+                progressEl.style.width = pct + '%';
+            }
+            if (statusEl && (playing || paused) && chunks.length) {
+                statusEl.textContent = `Part ${Math.min(chunkIdx + 1, chunks.length)} of ${chunks.length}`;
+            }
+        }
+
+        function stopArtAudio() {
+            playing = false;
+            paused = false;
+            chunkIdx = 0;
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            if (progressEl) progressEl.style.width = '0%';
+            updateArtAudioUI();
+        }
+
+        function speakChunk(i) {
+            if (!('speechSynthesis' in window)) {
+                if (window.psgToast) window.psgToast('Audio reader is not supported in this browser.');
+                return;
+            }
+            if (!chunks.length) chunks = buildArticleChunks();
+            if (!chunks.length) return;
+            window.speechSynthesis.cancel();
+            chunkIdx = i;
+            playing = true;
+            paused = false;
+            updateArtAudioUI();
+
+            const utt = new SpeechSynthesisUtterance(chunks[chunkIdx]);
+            utt.rate = speeds[speedIdx];
+            utt.lang = 'en-GB';
+            utt.onend = () => {
+                if (!playing || paused) return;
+                if (chunkIdx + 1 < chunks.length) {
+                    speakChunk(chunkIdx + 1);
+                } else {
+                    stopArtAudio();
+                }
+            };
+            utt.onerror = () => { stopArtAudio(); };
+            window.speechSynthesis.speak(utt);
+        }
+
+        if (playBtn) {
+            playBtn.addEventListener('click', () => {
+                if (!('speechSynthesis' in window)) {
+                    if (window.psgToast) window.psgToast('Audio reader is not supported in this browser.');
+                    return;
+                }
+                if (playing && !paused) {
+                    paused = true;
+                    window.speechSynthesis.cancel();
+                    updateArtAudioUI();
+                } else if (paused) {
+                    speakChunk(chunkIdx);
+                } else {
+                    chunks = buildArticleChunks();
+                    speakChunk(0);
+                }
+            });
+        }
+        if (stopBtn) stopBtn.addEventListener('click', stopArtAudio);
+        if (speedBtn) {
+            speedBtn.addEventListener('click', () => {
+                speedIdx = (speedIdx + 1) % speeds.length;
+                speedBtn.textContent = speeds[speedIdx] + 'x';
+                if (playing && !paused) speakChunk(chunkIdx);
+            });
+        }
+        window.addEventListener('beforeunload', () => {
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        });
+    }
+
+    /* ---------- 7. GPU-Composited Reading Progress Bar ---------- */
     const articleBody = document.getElementById('story-body') || document.querySelector('.prose');
     if (articleBody) {
         const progressBar = document.createElement('div');
@@ -82,7 +423,7 @@ document.addEventListener('DOMContentLoaded', function () {
         updateProgress();
     }
 
-    /* ---------- 4. Scroll Reveal & Stagger Observer ---------- */
+    /* ---------- 8. Editorial Scroll Reveal & Stagger Choreography ---------- */
     const revealEls = document.querySelectorAll('[data-reveal], [data-stagger]');
     if (revealEls.length > 0) {
         if (prefersReducedMotion || !('IntersectionObserver' in window)) {
@@ -95,13 +436,13 @@ document.addEventListener('DOMContentLoaded', function () {
                         observer.unobserve(entry.target);
                     }
                 });
-            }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
+            }, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' });
 
             revealEls.forEach((el) => io.observe(el));
         }
     }
 
-    /* ---------- 5. Smooth Anchor Scroll ---------- */
+    /* ---------- 9. Smooth Anchor Scroll ---------- */
     document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
         anchor.addEventListener('click', function (e) {
             const href = this.getAttribute('href');
@@ -114,7 +455,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    /* ---------- 6. Auto-dismiss Flash Messages (Single Clean Handler) ---------- */
+    /* ---------- 10. Auto-dismiss Flash Messages ---------- */
     const flashMessages = document.querySelectorAll('.flash-message');
     if (flashMessages.length > 0) {
         setTimeout(() => {
@@ -126,7 +467,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }, 5000);
     }
 
-    /* ---------- 7. Native Share & Toast Helper ---------- */
+    /* ---------- 11. Monochrome Toast & Native Share Helper ---------- */
     window.psgToast = function (message) {
         const toast = document.createElement('div');
         toast.textContent = message;
@@ -143,7 +484,7 @@ document.addEventListener('DOMContentLoaded', function () {
             'font-weight:700',
             'box-shadow:0 12px 28px rgba(0,0,0,0.28)',
             'border:1px solid #3A3C3E',
-            'z-index:140',
+            'z-index:160',
             'opacity:0',
             'transition:transform 200ms cubic-bezier(0.23,1,0.32,1), opacity 200ms ease'
         ].join(';');
