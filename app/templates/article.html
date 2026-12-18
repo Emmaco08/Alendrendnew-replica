@@ -200,7 +200,7 @@
 
         {% set related_inserted = false %}
 
-        {% for block in article.content_blocks %}
+        {% for block in article.public_content_blocks %}
             {% if block.type == 'paragraph' %}
             <p class="bbc-p">{{ block.content | safe }}</p>
 

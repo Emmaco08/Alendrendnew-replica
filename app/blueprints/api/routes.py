@@ -51,7 +51,7 @@ def get_article(slug):
         'id': article.public_id,
         'title': article.title,
         'slug': article.slug,
-        'content_blocks': article.content_blocks,
+        'content_blocks': article.public_content_blocks,
         'featured_image': article.featured_image,
         'category': article.category.name if article.category else None,
         'author': {'name': article.author.name, 'bio': article.author.bio},

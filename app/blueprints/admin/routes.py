@@ -1673,6 +1673,8 @@ def ai_newsroom_write_url():
     if res.get('ok') and res.get('article'):
         art = res['article']
         flash(f'Story saved as {art["status"]} — {art["title"][:60]}', 'success')
+        if art.get('review_note'):
+            flash(art['review_note'], 'warning')
     else:
         flash(res.get('error') or 'Could not generate story from URL.', 'error')
     return redirect(url_for('admin.ai_newsroom'))

@@ -109,6 +109,12 @@ class Article(db.Model):
                 query = query.filter(Article.id != self.id)
         return slug
     
+    @property
+    def public_content_blocks(self):
+        from app.utils.story_quality import public_story_blocks
+
+        return list(public_story_blocks(self.content_blocks))
+
     def update_searchable_text(self):
         """Extract all text from content_blocks for full-text search."""
         text_parts = [self.title or '', self.subtitle or '']
