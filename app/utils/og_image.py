@@ -15,6 +15,9 @@ OG_STYLES = (
     'editorial-split',
     'crimson-breaking',
     'glass-spotlight',
+    'atlas',
+    'folio',
+    'signal',
 )
 _AUTO_ROTATE_STYLES = (
     'tilted-light',
@@ -22,6 +25,9 @@ _AUTO_ROTATE_STYLES = (
     'bbc-broadcast',
     'editorial-split',
     'glass-spotlight',
+    'atlas',
+    'folio',
+    'signal',
 )
 
 _FONTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'static', 'fonts'))
@@ -191,6 +197,9 @@ PALETTES = {
     'bbc-broadcast': ('#151515', '#ffffff', '#ffcc59'),
     'editorial-split': ('#ffffff', '#101010', '#333333'),
     'crimson-breaking': ('#a20e22', '#ffffff', '#ffdac9'),
+    'atlas': ('#102642', '#fefbf4', '#79ddce'),
+    'folio': ('#f8eee1', '#25170d', '#992521'),
+    'signal': ('#ffda43', '#161616', '#161616'),
     'glass-spotlight': ('#003f38', '#ffffff', '#a6edc9'),
 }
 
@@ -221,7 +230,7 @@ def render_article_og_card(
     article_id: int = 1,
     is_breaking: bool = False,
 ) -> bytes:
-    """Render a publication-grade 1200x630 PNG OpenGraph card in one of 6 editorial styles."""
+    """Render a publication-grade 1200x630 PNG OpenGraph card in the selected editorial style."""
     chosen = (style or 'auto').strip().lower()
     # Backwards-compatible aliases from previous version
     aliases = {
@@ -237,12 +246,44 @@ def render_article_og_card(
         else:
             chosen = _AUTO_ROTATE_STYLES[abs(int(article_id or 1)) % len(_AUTO_ROTATE_STYLES)]
 
-    photo = _fetch_photo(image_url)
+    photo = None if chosen == 'atlas' else _fetch_photo(image_url)
 
     paper, ink, accent = PALETTES[chosen]
     img = Image.new('RGB', (OG_W, OG_H), paper)
     x, width = 54, 1092
-    if photo and chosen == 'bbc-broadcast':
+    if chosen == 'atlas':
+        # Orthographic grid, cropped beyond the right edge.
+        draw = ImageDraw.Draw(img)
+        for r in (40, 100, 160, 220, 280, 340):
+            draw.ellipse((1060-r, 315-280, 1060+r, 315+280), outline=accent, width=3)
+        for y in range(-210, 211, 70):
+            half = int(340 * (1 - (y / 280) ** 2) ** .5)
+            draw.line((1060-half, 315+y, 1060+half, 315+y), fill=accent, width=3)
+        for px, py in [(890, 245), (960, 315), (1080, 455)]:
+            draw.ellipse((px-10, py-10, px+10, py+10), fill=ink)
+        width = 602
+    elif chosen == 'folio':
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((0, 0, 22, OG_H), fill=accent)
+        draw.rectangle((1178, 0, 1199, OG_H), fill=accent)
+        if photo:
+            img.paste(ImageOps.fit(photo, (428, 506)), (710, 62))
+            width = 610
+        else:
+            draw.rectangle((773, 0, 1200, 630), fill=accent)
+            for row, letter in enumerate('PSG'):
+                draw.text((986, 110+row*200), letter, font=_load_font('serif_bold',175), fill=paper, anchor='mm')
+            width = 650
+    elif chosen == 'signal':
+        width = 606
+        if photo:
+            img.paste(ImageOps.fit(photo, (502, 630)), (698, 0))
+        else:
+            draw = ImageDraw.Draw(img)
+            draw.rectangle((698, 0, 1200, 630), fill=ink)
+            _draw_psg_tiles(draw, 769, 235, 110, 15, paper, ink, suffix=None)
+            draw.text((949, 393), 'GLOBAL MEDIA', font=_load_font('sans_extrabold',44), fill=paper, anchor='mm')
+    elif photo and chosen == 'bbc-broadcast':
         img = ImageOps.fit(photo, img.size)
         img = Image.blend(img, Image.new('RGB', img.size, 'black'), 0.68)
     elif photo:
@@ -258,7 +299,7 @@ def render_article_og_card(
     draw.text((x + 185, 72), _wrap_lines(draw, label, small, width - 190, 1)[0] if label.strip() else 'NEWS',
               font=small, fill=accent, anchor='lm')
     draw.rectangle((x, 120, x + width, 124), fill=accent)
-    face = 'serif_bold' if chosen in ('editorial-split', 'tilted-light', 'bbc-broadcast') else 'sans_bold'
+    face = 'serif_bold' if chosen in ('editorial-split', 'tilted-light', 'bbc-broadcast', 'folio', 'atlas') else 'sans_bold'
     _headline(draw, title, face, x, width, ink)
     draw.line((x, 529, x + width, 529), fill=accent, width=2)
     draw.text((x, 567), domain, font=small, fill=ink, anchor='lm')

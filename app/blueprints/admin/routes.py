@@ -1,5 +1,5 @@
-import os, uuid, json, secrets
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, jsonify, session
+import os, json
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, jsonify
 from flask_login import login_required, current_user
 from slugify import slugify
 from datetime import datetime, timezone, timedelta
@@ -75,6 +75,13 @@ def _parse_tags(raw_text):
 @admin_bp.before_request
 def _require_staff_role():
     """Block non-staff readers from all Newsroom routes except public ad_click & self avatar upload."""
+    if request.method == 'POST' and request.endpoint in ('admin.new_article', 'admin.edit_article'):
+        if request.form.get('action') in ('schedule', 'publish') and current_user.is_authenticated and current_user.role == 'reporter':
+            abort(403)
+        if request.form.get('action') == 'schedule':
+            publish_at = parse_datetime(request.form.get('publish_at'))
+            if not publish_at or publish_at <= datetime.now(timezone.utc):
+                abort(400, description='Choose a future publication time in UTC.')
     if request.endpoint in ('admin.ad_click', 'admin.upload_avatar'):
         return None
     if not current_user.is_authenticated:
@@ -194,13 +201,15 @@ def articles():
         'published': base_query.filter_by(status='published').count(),
         'draft': base_query.filter_by(status='draft').count(),
         'review': base_query.filter_by(status='review').count(),
-        'ready': base_query.filter_by(status='ready').count(),
+        'ready': base_query.filter(Article.status.in_(['ready', 'scheduled'])).count(),
     }
 
     query = base_query
     if current_user.role in ('superadmin', 'admin', 'editor') and author_id:
         query = query.filter_by(author_id=author_id)
-    if status:
+    if status == 'ready':
+        query = query.filter(Article.status.in_(['ready', 'scheduled']))
+    elif status:
         query = query.filter_by(status=status)
     if category_id:
         query = query.filter_by(category_id=category_id)
@@ -210,9 +219,7 @@ def articles():
     articles_page = query.order_by(Article.updated_at.desc(), Article.id.desc()).paginate(page=page, per_page=15, error_out=False)
     categories = Category.query.order_by(Category.sort_order, Category.name).all()
 
-    article_stats = {}
-    for a in articles_page.items:
-        article_stats[a.id] = get_article_stats(a.id)
+    article_stats = get_article_stats([a.id for a in articles_page.items])
 
     authors = []
     if current_user.role in ('superadmin', 'admin', 'editor'):
@@ -245,7 +252,7 @@ def bulk_action():
 
     selected = Article.query.filter(Article.id.in_(article_ids)).all()
     if current_user.role in ('reporter', 'author'):
-        selected = [a for a in selected if a.author_id == current_user.id]
+        selected = [a for a in selected if current_user.can_edit(a)]
 
     if action == 'publish':
         count = 0
@@ -339,7 +346,7 @@ def new_article():
             ai_summary=request.form.get('ai_summary', '').strip() or None,
             ai_bullets=_parse_bullets(request.form.get('ai_bullets', '')),
             ai_tags=_parse_tags(request.form.get('ai_tags', '')),
-            publish_at=parse_datetime(request.form.get('publish_at')),
+            publish_at=parse_datetime(request.form.get('publish_at')) if request.form.get('action') == 'schedule' else None,
             is_breaking=is_breaking,
             breaking_until=datetime.now(timezone.utc) + timedelta(minutes=breaking_minutes) if is_breaking else None,
         )
@@ -361,7 +368,7 @@ def new_article():
             log_activity(current_user.id, 'submitted_review', 'article', article.id, f'Submitted for review: {article.title}')
             flash('Story submitted to the Editorial Desk for review.', 'success')
             return redirect(url_for('admin.edit_article', article_id=article.id))
-        elif action == 'schedule' and article.publish_at:
+        elif action == 'schedule' and article.publish_at and current_user.can_publish(article):
             schedule_article(article, article.publish_at)
             log_activity(current_user.id, 'scheduled', 'article', article.id, f'Scheduled: {article.title}')
             flash('Story scheduled for publication.', 'success')
@@ -432,7 +439,9 @@ def edit_article(article_id):
         else:
             article.breaking_until = None
 
-        article.publish_at = parse_datetime(request.form.get('publish_at'))
+        if article.status == 'scheduled' and request.form.get('action') == 'save':
+            article.status = 'draft'
+        article.publish_at = parse_datetime(request.form.get('publish_at')) if request.form.get('action') == 'schedule' else None
         article.update_searchable_text()
         db.session.commit()
 
@@ -455,7 +464,7 @@ def edit_article(article_id):
             log_activity(current_user.id, 'submitted_review', 'article', article.id, f'Submitted for review: {article.title}')
             flash('Story submitted for editorial review.', 'success')
             return redirect(url_for('admin.edit_article', article_id=article.id))
-        elif action == 'schedule' and article.publish_at:
+        elif action == 'schedule' and article.publish_at and current_user.can_publish(article):
             schedule_article(article, article.publish_at)
             log_activity(current_user.id, 'scheduled', 'article', article.id, f'Scheduled: {article.title}')
             flash('Story scheduled for publication.', 'success')
@@ -592,7 +601,10 @@ def upload_media():
 
     from app.utils.r2_helper import upload_to_r2
     try:
-        result = upload_to_r2(file, folder='news')
+        banner = request.form.get('purpose') == 'advertisement'
+        if banner and (not current_user.is_admin or file.filename.rsplit('.', 1)[-1].lower() not in ('jpg', 'jpeg', 'png', 'webp', 'gif')):
+            return jsonify({'error': 'Select a valid banner image.'}), 400
+        result = upload_to_r2(file, folder='ads' if banner else 'news')
 
         media = Media(
             filename=result['url'],
@@ -729,79 +741,12 @@ def users():
     except Exception:
         invites = []
 
-    fresh_invite_url = session.pop('fresh_invite_url', None)
-    fresh_invite_role = session.pop('fresh_invite_role', None)
-    fresh_invite_label = session.pop('fresh_invite_label', None)
-
     return render_template(
         'admin/users.html',
         users=users_page,
         invites=invites,
-        fresh_invite_url=fresh_invite_url,
-        fresh_invite_role=fresh_invite_role,
-        fresh_invite_label=fresh_invite_label,
-        search=search,
         role_filter=role_filter
     )
-
-
-@admin_bp.route('/users/create', methods=['POST'])
-@login_required
-@admin_required
-def create_user():
-    name = request.form.get('name', '').strip()[:120]
-    email = request.form.get('email', '').strip().lower()
-    password = request.form.get('password', '')
-    bio = request.form.get('bio', '').strip()[:500]
-    role = request.form.get('role', 'editor').strip().lower()
-
-    if not name or not email:
-        flash('Full name and email address are required.', 'error')
-        return redirect(url_for('admin.users'))
-
-    allowed_roles = (
-        ('superadmin', 'admin', 'editor', 'author', 'reporter', 'reader')
-        if current_user.is_superadmin
-        else ('admin', 'editor', 'author', 'reporter', 'reader')
-    )
-    if role not in allowed_roles:
-        role = 'editor'
-
-    if User.query.filter_by(email=email).first():
-        flash('An account with this email already exists.', 'error')
-        return redirect(url_for('admin.users'))
-
-    avatar_url = None
-    avatar_file = request.files.get('avatar')
-    if avatar_file and avatar_file.filename:
-        if allowed_file(avatar_file.filename):
-            from app.utils.r2_helper import upload_to_r2
-            try:
-                result = upload_to_r2(avatar_file, folder='avatars', max_width=400, watermark=False)
-                avatar_url = result['url']
-            except Exception as e:
-                print(f"Avatar upload during create_user failed: {e}")
-                flash('Account created, but profile photo upload failed. You can retry from the table.', 'warning')
-        else:
-            flash('Unsupported image type for profile photo; skipped photo.', 'warning')
-
-    user = User(
-        name=name,
-        email=email,
-        role=role,
-        bio=bio or None,
-        avatar=avatar_url,
-        is_active=True,
-        email_verified=True,
-    )
-    # Password is optional because staff can immediately sign in with Google or 6-digit Email OTP
-    user.set_password(password if len(password) >= 8 else (uuid.uuid4().hex + secrets.token_urlsafe(12)))
-    db.session.add(user)
-    db.session.commit()
-
-    log_activity(current_user.id, 'created', 'user', user.id, f'Created {user.role}: {user.name}')
-    flash(f'{user.get_role_display()} account for {user.name} created! They can sign in with Google or Email Code right away.', 'success')
-    return redirect(url_for('admin.users'))
 
 
 @admin_bp.route('/users/<int:user_id>/role', methods=['POST'])
@@ -823,6 +768,9 @@ def update_user_role(user_id):
         if current_user.is_superadmin
         else ('admin', 'editor', 'author', 'reporter', 'reader')
     )
+    if user.role == 'reader' and new_role != 'reader':
+        flash('Invite this reader by email to grant newsroom access.', 'info')
+        return redirect(url_for('admin.users'))
     if new_role in allowed_roles:
         old_role = user.role
         user.role = new_role
@@ -832,6 +780,13 @@ def update_user_role(user_id):
     else:
         flash('You do not have permission to assign that role.', 'error')
     return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    from app.blueprints.account.routes import edit_profile
+    return edit_profile('admin/profile.html', 'admin.profile')
 
 
 @admin_bp.route('/users/<int:user_id>/profile', methods=['POST'])
@@ -902,6 +857,8 @@ def upload_avatar(user_id):
     """Upload user avatar to Cloudflare R2 (or local fallback) without news watermark."""
     user = User.query.get_or_404(user_id)
 
+    if user.is_superadmin and not current_user.is_superadmin:
+        abort(403)
     if not current_user.can_manage_users() and current_user.id != user.id:
         abort(403)
 
@@ -931,37 +888,45 @@ def upload_avatar(user_id):
 @login_required
 @admin_required
 def create_invite_link():
-    """Generate a cryptographic one-time-use invite URL for Superadmin, Admin, Editor, Author, or Reporter."""
-    role = request.form.get('role', 'admin').strip().lower()
-    label = request.form.get('label', '').strip()[:160]
+    from app.blueprints.auth.routes import EMAIL_RE
+    from app.utils.brevo_mailer import send_staff_invitation
+
+    role = request.form.get('role', '').strip().lower()
+    email = request.form.get('email', '').strip().lower()
+    if role not in STAFF_ROLES or (role == 'superadmin' and not current_user.is_superadmin):
+        abort(403)
+    if not EMAIL_RE.fullmatch(email) or len(email) > 155:
+        flash('Enter a valid email address.', 'error')
+        return redirect(url_for('admin.users'))
+    existing = User.query.filter_by(email=email).first()
+    if existing and (existing.is_staff or not existing.is_active):
+        flash('This address already belongs to staff or a disabled account.', 'error')
+        return redirect(url_for('admin.users'))
+
+    label = 'mail:' + email
+    invite, raw = AdminInviteToken.create_invite(
+        role=role, label=label, created_by_id=current_user.id, expires_hours=72,
+    )
+    from app.models.setting import SiteSetting
+    settings = SiteSetting.get_all()
+    origin = (settings.get('site_url') or current_app.config['SITE_URL']).rstrip('/')
+    link = origin + url_for('auth.redeem_invite', token=raw)
     try:
-        expires_hours = int(request.form.get('expires_hours', 72))
-    except (TypeError, ValueError):
-        expires_hours = 72
-
-    allowed_roles = (
-        ('superadmin', 'admin', 'editor', 'author', 'reporter')
-        if current_user.is_superadmin
-        else ('admin', 'editor', 'author', 'reporter')
-    )
-    if role not in allowed_roles:
-        role = 'admin'
-
-    invite, raw_token = AdminInviteToken.create_invite(
-        role=role,
-        label=label or f'One-time {role.title()} invite',
-        created_by_id=current_user.id,
-        expires_hours=expires_hours,
-    )
-
-    site_origin = (current_app.config.get('SITE_URL') or request.url_root or '').rstrip('/')
-    invite_url = f"{site_origin}{url_for('auth.redeem_invite', token=raw_token)}"
-    session['fresh_invite_url'] = invite_url
-    session['fresh_invite_role'] = invite.role_display
-    session['fresh_invite_label'] = invite.label
-
-    log_activity(current_user.id, 'created_invite', 'user', current_user.id, f'Generated one-time {role} invite ({invite.label})')
-    flash(f'One-time {invite.role_display} invite link generated! Copy it below — it is shown only once.', 'success')
+        sent = send_staff_invitation(email, invite.role_display, link, settings).get('ok')
+    except Exception:
+        sent = False
+    if sent:
+        # Supersede earlier pending offers only when the replacement was sent.
+        AdminInviteToken.query.filter_by(label=label, is_used=False).filter(
+            AdminInviteToken.id < invite.id
+        ).delete()
+        db.session.commit()
+        log_activity(current_user.id, 'created_invite', 'user', current_user.id, f'Invited {email} as {role}')
+        flash(f'Invitation sent to {email}. Valid for 72 hours.', 'success')
+    else:
+        db.session.delete(invite)
+        db.session.commit()
+        flash('Invitation was not sent. Check your email provider settings and retry.', 'error')
     return redirect(url_for('admin.users'))
 
 
@@ -1090,7 +1055,7 @@ def delete_category(category_id):
 @admin_required
 def manage_ads():
     ads = Advertisement.query.order_by(Advertisement.created_at.desc()).all()
-    return render_template('admin/ads.html', ads=ads)
+    return render_template('admin/ads.html', ads=ads, live_ads=[ad for ad in ads if ad.is_live_now()])
 
 
 def _parse_optional_dt(val: str):
@@ -1104,50 +1069,58 @@ def _parse_optional_dt(val: str):
         return None
 
 
+def _web_url(url):
+    from urllib.parse import urlsplit
+    parsed = urlsplit(url)
+    return parsed.scheme in ('http', 'https') and parsed.hostname and len(url) <= 500
+
+
+def _campaign_fields(ad):
+    form = request.form
+    ad.title = form.get('title', '').strip()
+    ad.position = form.get('position', 'header')
+    ad.ad_type = form.get('ad_type', 'image')
+    ad.priority = form.get('priority', 0, type=int)
+    ad.image_url = form.get('image_url', '').strip()
+    ad.mobile_image_url = form.get('mobile_image_url', '').strip() or None
+    ad.link_url = form.get('link_url', '').strip()
+    ad.html_code = form.get('html_code', '').strip() or None
+    if not ad.title or len(ad.title) > 255:
+        raise ValueError('Enter a title up to 255 characters.')
+    if ad.position not in ('header', 'between_sections', 'sidebar', 'article_inline', 'article_bottom', 'popup'):
+        raise ValueError('Select an available placement.')
+    if ad.ad_type not in ('image', 'html') or (ad.ad_type == 'html' and not ad.html_code):
+        raise ValueError('Enter the ad code or choose an image.')
+    if ad.ad_type == 'image':
+        if not _web_url(ad.link_url) or not ad.image_url:
+            raise ValueError('Add a banner and a valid sponsor link.')
+        for image in (ad.image_url, ad.mobile_image_url):
+            if image and not (_web_url(image) or (image.startswith('/uploads/') and len(image) <= 500)):
+                raise ValueError('Use a valid image URL or upload a banner.')
+    for field in ('starts_at', 'ends_at'):
+        if field in form:
+            value = _parse_optional_dt(form[field])
+            if form[field] and not value:
+                raise ValueError('Enter a valid schedule in UTC.')
+            setattr(ad, field, value)
+    if ad.starts_at and ad.ends_at and ad.ends_at.replace(tzinfo=timezone.utc) <= ad.starts_at.replace(tzinfo=timezone.utc):
+        raise ValueError('The end time must be after the start time.')
+
+
 @admin_bp.route('/ads/add', methods=['POST'])
 @login_required
 @admin_required
 def add_ad():
-    title = request.form.get('title', '').strip()
-    ad_type = request.form.get('ad_type', 'image').strip().lower()
-    if ad_type not in ('image', 'html'):
-        ad_type = 'image'
-    image_url = request.form.get('image_url', '').strip()
-    mobile_image_url = request.form.get('mobile_image_url', '').strip() or None
-    html_code = request.form.get('html_code', '').strip() or None
-    link_url = request.form.get('link_url', '').strip()
-    position = request.form.get('position', 'header')
-    priority = request.form.get('priority', 0, type=int)
-    starts_at = _parse_optional_dt(request.form.get('starts_at', ''))
-    ends_at = _parse_optional_dt(request.form.get('ends_at', ''))
-
-    if not title:
-        flash('Campaign title is required.', 'error')
+    ad = Advertisement(is_active='hold' not in request.form)
+    try:
+        _campaign_fields(ad)
+    except ValueError as error:
+        flash(str(error), 'error')
         return redirect(url_for('admin.manage_ads'))
-    if ad_type == 'image' and (not image_url or not link_url):
-        flash('Desktop banner image and destination link are required for Image Banners.', 'error')
-        return redirect(url_for('admin.manage_ads'))
-    if ad_type == 'html' and not html_code:
-        flash('HTML / AdSense code is required for HTML format ads.', 'error')
-        return redirect(url_for('admin.manage_ads'))
-
-    ad = Advertisement(
-        title=title,
-        ad_type=ad_type,
-        image_url=image_url,
-        mobile_image_url=mobile_image_url,
-        html_code=html_code,
-        link_url=link_url,
-        position=position,
-        priority=priority,
-        starts_at=starts_at,
-        ends_at=ends_at,
-        is_active=True
-    )
     db.session.add(ad)
     db.session.commit()
 
-    flash(f'Ad campaign "{title}" launched!', 'success')
+    flash(f'Ad campaign "{ad.title}" saved.', 'success')
     return redirect(url_for('admin.manage_ads'))
 
 
@@ -1156,15 +1129,12 @@ def add_ad():
 @admin_required
 def edit_ad(ad_id):
     ad = Advertisement.query.get_or_404(ad_id)
-    ad.title = request.form.get('title', ad.title).strip() or ad.title
-    ad_type = request.form.get('ad_type', ad.ad_type or 'image').strip().lower()
-    ad.ad_type = ad_type if ad_type in ('image', 'html') else 'image'
-    ad.position = request.form.get('position', ad.position).strip() or ad.position
-    ad.image_url = request.form.get('image_url', '').strip()
-    ad.mobile_image_url = request.form.get('mobile_image_url', '').strip() or None
-    ad.link_url = request.form.get('link_url', '').strip()
-    ad.html_code = request.form.get('html_code', '').strip() or None
-    ad.priority = request.form.get('priority', ad.priority or 0, type=int)
+    try:
+        _campaign_fields(ad)
+    except ValueError as error:
+        db.session.rollback()
+        flash(str(error), 'error')
+        return redirect(url_for('admin.manage_ads'))
     db.session.commit()
     flash(f'Ad campaign "{ad.title}" updated!', 'success')
     return redirect(url_for('admin.manage_ads'))
@@ -1218,6 +1188,8 @@ def delete_ad(ad_id):
 def ad_click(ad_id):
     """Track ad click and redirect."""
     ad = Advertisement.query.get_or_404(ad_id)
+    if not ad.is_live_now() or ad.ad_type != 'image' or not _web_url(ad.link_url):
+        abort(404)
     ad.increment_clicks()
     db.session.commit()
     return redirect(ad.link_url)
@@ -1546,7 +1518,9 @@ def ai_newsroom():
             'ai_tone': request.form.get('ai_tone', '').strip(),
             'ai_training_playbook': request.form.get('ai_training_playbook', '').strip(),
         }
-        if 'ai_nvidia_api_key' in request.form:
+        if request.form.get('clear_ai_key') == 'on':
+            updates['ai_nvidia_api_key'] = ''
+        elif request.form.get('ai_nvidia_api_key', '').strip():
             updates['ai_nvidia_api_key'] = request.form.get('ai_nvidia_api_key', '').strip()
         SiteSetting.set_many(updates)
         log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, SmartPlacement={updates["ai_smart_placement"]}')
@@ -1568,6 +1542,10 @@ def ai_newsroom():
         ng_count=ng_count,
         intl_count=intl_count,
         recent_logs=recent_logs,
+        review_queue=(db.session.query(Article, AIRunLog)
+                      .join(AIRunLog, AIRunLog.article_id == Article.id)
+                      .filter(Article.status.in_(['draft', 'review']))
+                      .order_by(AIRunLog.created_at.desc()).limit(40).all()),
         total_generated=total_generated,
         categories=categories,
         recommended_models=NVIDIA_RECOMMENDED_MODELS,
@@ -1590,6 +1568,7 @@ def ai_newsroom_run():
     res = run_ai_news_cycle(
         source_id=source_id,
         max_articles=max_articles,
+        draft_only=True,
         region_mode=region_mode,
         placement_override=placement_override,
         author_user=current_user,
@@ -1597,7 +1576,7 @@ def ai_newsroom_run():
     )
     if res.get('created_count', 0) > 0:
         titles = ', '.join(a['title'][:42] for a in res['articles'][:3])
-        flash(f'AI Agent published {res["created_count"]} story(s): {titles}', 'success')
+        flash(f'Created {res["created_count"]} drafts: {titles}', 'success')
     elif res.get('error'):
         flash(res['error'], 'error')
     elif res.get('errors'):
@@ -1632,7 +1611,7 @@ def ai_newsroom_run_step():
         max_articles=1,
         region_mode=region_mode,
         placement_override=placement_override,
-        draft_only=str(data.get('draft_only', '')).lower() in ('1', 'true', 'on'),
+        draft_only=str(data.get('draft_only', '1')).lower() not in ('0', 'false'),
         author_user=current_user,
         force=True,
     )
@@ -1648,7 +1627,10 @@ def ai_newsroom_scout():
 
     data = request.get_json(silent=True) or {}
     region = str(data.get('region') or 'balanced').strip().lower()
-    limit = max(6, min(30, int(data.get('limit') or 24)))
+    try:
+        limit = max(6, min(30, int(data.get('limit') or 24)))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid headline limit.'}), 400
     res = scout_live_headlines(region=region, limit=limit)
     return jsonify(res)
 
@@ -1667,7 +1649,7 @@ def ai_newsroom_write_url():
     category_slug = str((data or {}).get('category_slug') or '').strip()
     placement_override = str((data or {}).get('placement_override') or 'auto').strip().lower()
 
-    if not url or not url.startswith(('http://', 'https://')):
+    if not url or len(url) > 600 or not url.startswith(('http://', 'https://')):
         if is_json:
             return jsonify({'ok': False, 'error': 'Please provide a valid http(s) news article URL.'}), 400
         flash('Please provide a valid http(s) news article URL.', 'error')
@@ -1679,7 +1661,7 @@ def ai_newsroom_write_url():
             source_name=source_name,
             category_slug=category_slug,
             placement_override=placement_override,
-            draft_only=str(data.get('draft_only', '')).lower() in ('1', 'true', 'on'),
+            draft_only=str(data.get('draft_only', '1')).lower() not in ('0', 'false'),
             author_user=current_user,
         )
     except Exception as e:

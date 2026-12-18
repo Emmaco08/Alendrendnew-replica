@@ -171,3 +171,304 @@ def test_editor_can_hold_ai_story_for_review(app, monkeypatch):
         article = db.session.get(Article, response['article']['id'])
         assert article.status == 'draft'
         assert article.published_at is None
+
+
+def sign_in(client, user_id=1):
+    with client.session_transaction() as state:
+        state['_user_id'] = str(user_id)
+        state['_fresh'] = True
+
+
+@pytest.mark.parametrize('page', [
+    'dashboard', 'articles', 'articles/new', 'articles/1/edit', 'media',
+    'media/search', 'comments', 'users', 'categories', 'ads', 'frontpage',
+    'analytics', 'articles/export.csv', 'subscribers', 'subscribers/export.csv',
+    'settings', 'ai-newsroom', 'profile',
+])
+def test_admin_pages(client, page):
+    sign_in(client)
+    result = client.get('/admin/' + page)
+    assert result.status_code == 200
+    assert b'nr-mobile-dock' not in result.data
+    if page == 'users':
+        assert b'name="password"' not in result.data
+
+
+def test_email_invitation_round_trip(app, client, monkeypatch):
+    import re
+    from app.models.auth_otp import AdminInviteToken, EmailOTP
+    from app.utils import brevo_mailer
+
+    sign_in(client)
+    sent = []
+    monkeypatch.setattr(brevo_mailer, 'send_brevo_email', lambda **kw: sent.append(kw) or {'ok': True})
+    email = 'reporter@example.org'
+    form = {'role': 'reporter', 'email': email, 'password': 'Ignored-password1'}
+    assert client.post('/admin/users/create', data=form).status_code == 404
+    assert client.post('/admin/users/invites/create', data=form).status_code == 302
+    assert sent[0]['to_email'] == email
+    path = re.search(r'/auth/invite/[\w-]+', sent[0]['text_content']).group()
+    assert path in sent[0]['html_content']
+    assert path.encode() not in client.get('/admin/users').data
+    with app.app_context():
+        assert User.query.count() == 1
+        token = AdminInviteToken.query.one()
+        assert not token.is_used and token.recipient == email
+        _, code = EmailOTP.issue_code(email=email)
+    guest = app.test_client()
+    assert guest.get(path).status_code == 200
+    assert guest.post(path).location.startswith('/auth/login')
+    response = guest.post('/auth/otp/verify', json={'email': email, 'code': code, 'next': path})
+    assert response.json['redirect_url'] == path
+    assert guest.get('/admin/dashboard').status_code == 403
+    assert b'Accept invitation' in guest.get(path).data
+    assert guest.post(path).location.endswith('/admin/dashboard')
+    assert guest.get('/admin/dashboard').status_code == 200
+    assert guest.get('/admin/users').status_code == 403
+    assert guest.get('/admin/ai-newsroom').status_code == 403
+    assert b'Already Redeemed' in guest.post(path).data
+    with app.app_context():
+        user = User.query.filter_by(email=email).one()
+        assert user.role == 'reporter' and not user.check_password(form['password'])
+        assert AdminInviteToken.query.one().used_by_id == user.id
+
+
+def test_wrong_address_expiry_revocation_and_delivery_failure(app, client, monkeypatch):
+    from app.utils import brevo_mailer
+    from app.models.auth_otp import AdminInviteToken
+    from datetime import datetime, timezone, timedelta
+
+    sign_in(client)
+    reader = app.test_client()
+    with app.app_context():
+        u = User(name='Nora', email='nora@example.org', role='reader', password_hash='-', email_verified=True)
+        db.session.add(u)
+        db.session.commit()
+        sign_in(reader, u.id)
+        invite, raw = AdminInviteToken.create_invite(role='editor', label='mail:other@example.org', created_by_id=1)
+        invite_id = invite.id
+    path = '/auth/invite/' + raw
+    assert reader.post(path).status_code == 200
+    with app.app_context():
+        invite = db.session.get(AdminInviteToken, invite_id)
+        assert not invite.is_used
+        invite.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.session.commit()
+    assert b'expired' in reader.post(path).data
+    assert client.post(f'/admin/users/invites/{invite_id}/revoke').status_code == 302
+    assert b'Invitation not found' in reader.get(path).data
+    monkeypatch.setattr(brevo_mailer, 'send_brevo_email', lambda **kw: {'ok': False})
+    form = {'email': 'nora@example.org', 'role': 'superadmin'}
+    assert client.post('/admin/users/invites/create', data=form).status_code == 403
+    form['role'] = 'editor'
+    assert reader.post('/admin/users/invites/create', data=form).status_code == 403
+    assert client.post('/admin/users/invites/create', data=form).status_code == 302
+    client.post('/admin/users/2/role', data=form)
+    with app.app_context():
+        assert AdminInviteToken.query.count() == 0
+        assert db.session.get(User, 2).role == 'reader'
+
+
+def test_profile_photo_and_byline(app, client):
+    sign_in(client)
+    pic = io.BytesIO()
+    Image.new('RGB', (620, 560), 'white').save(pic, format='PNG')
+    pic.seek(0)
+    result = client.post('/admin/profile', data={'name': 'Ada Ojo', 'avatar': (pic, 'portrait.png'), 'bio': 'Political editor'})
+    assert result.status_code == 302
+    page = client.get('/article/psg-global-media-launches-digital-broadcast-desk')
+    assert b'Ada Ojo' in page.data and b'/uploads/avatars/' in page.data
+    client.post('/account/profile', data={'name': 'Wrong', 'avatar': (io.BytesIO(b'fake'), 'bad.png')})
+    with app.app_context():
+        assert db.session.get(User, 1).name == 'Ada Ojo'
+    client.post('/account/profile', data={'name': 'Ada Ojo', 'remove': 'on'})
+    with app.app_context():
+        assert db.session.get(User, 1).avatar is None
+
+
+def test_engagement_and_moderation(client):
+    sign_in(client)
+    prefix = '/api/articles/1/'
+    assert client.post(prefix + 'like').json == {'liked': True, 'count': 1}
+    assert client.post(prefix + 'bookmark').json['bookmarked']
+    assert b'Liked (1)' in client.get('/account/my-account').data
+    assert b'Saved Stories (1)' in client.get('/account/my-account').data
+    assert client.post(prefix + 'like').json == {'liked': False, 'count': 0}
+    assert not client.post(prefix + 'bookmark').json['bookmarked']
+    assert client.post(prefix + 'comments', json={'body': 'ok'}).status_code == 400
+    assert client.post(prefix + 'comments', json={'body': 'Question about the report'}).json['success']
+    assert client.post('/admin/comments/1/approve').status_code == 302
+    assert b'Question about the report' in client.get(prefix + 'comments').data
+    assert client.post('/admin/comments/1/delete').status_code == 302
+    assert not client.get(prefix + 'comments').json['comments']
+
+
+def test_manual_campaign_schedule_and_delivery(client, app):
+    from app.models.ad import Advertisement
+    sign_in(client)
+    form = dict(title='Test sponsor', position='sidebar', image_url='https://example.org/ad.png',
+                link_url='https://example.org/visit', mobile_image_url='https://example.org/mobile.png')
+    client.post('/admin/ads/add', data={**form, 'link_url': 'javascript:void(0)'})
+    client.post('/admin/ads/add', data={**form, 'starts_at': '2028-01-01', 'ends_at': '2027-01-01'})
+    with app.app_context():
+        assert Advertisement.query.count() == 0
+    client.post('/admin/ads/add', data={**form, 'hold': 'on'})
+    assert b'https://example.org/mobile.png' not in app.test_client().get('/').data
+    client.post('/admin/ads/1/toggle')
+    assert b'https://example.org/mobile.png' in client.get('/').data
+    assert client.post('/api/ads/1/impression').status_code == 204
+    assert client.get('/admin/ads/1/click').location == form['link_url']
+    client.post('/admin/ads/1/edit', data={**form, 'starts_at': '2090-01-01T10:00'})
+    assert b'Scheduled' in client.get('/admin/ads').data
+    assert client.get('/admin/ads/1/click').status_code == 404
+    with app.app_context():
+        ad = Advertisement.query.one()
+        assert ad.clicks == ad.views == 1
+    client.post('/admin/ads/1/delete')
+    with app.app_context():
+        assert not Advertisement.query.count()
+
+
+def test_new_story_workflow(app, client):
+    import json
+    sign_in(client)
+    client.post('/admin/categories/add', data={'name': 'Culture'})
+    form = dict(title='New community story', category_id=3, action='review',
+                content_json=json.dumps([{'type': 'paragraph', 'content': 'Local news'}]))
+    assert client.post('/admin/articles/new', data=form).status_code == 302
+    assert app.test_client().get('/article/new-community-story').status_code == 404
+    client.post('/admin/articles/2/publish')
+    assert app.test_client().get('/article/new-community-story').status_code == 200
+    assert b'New community story' in client.get('/feed.xml').data
+    client.post('/admin/articles/2/unpublish')
+    assert b'New community story' not in client.get('/feed.xml').data
+    client.post('/admin/articles/2/delete')
+    client.post('/admin/categories/3/delete')
+    with app.app_context():
+        assert Article.query.count() == 1 and Category.query.count() == 2
+
+
+def test_metadata_and_feed(client):
+    from xml.etree import ElementTree
+    import re
+    import json
+    for path in ['/', '/article/psg-global-media-launches-digital-broadcast-desk']:
+        html = client.get(path).get_data(as_text=True)
+        schemas = [json.loads(data) for data in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)]
+        assert schemas
+        if path == '/':
+            assert html.count('property="og:image"') >= 3
+            assert 'ItemList' in {s['@type'] for s in schemas}
+        else:
+            assert schemas[0]['@type'] == 'NewsArticle'
+    for path in ['/feed.xml', '/sitemap.xml', '/news-sitemap.xml']:
+        xml = ElementTree.fromstring(client.get(path).data)
+        assert 'psg-global-media-launches-digital-broadcast-desk' in ElementTree.tostring(xml).decode()
+
+
+def test_scheduled_stories_and_permissions(client, app):
+    from datetime import datetime, timezone, timedelta
+    sign_in(client)
+    form = {'title': 'Scheduled report', 'publish_at': '2090-01-01T10:00', 'action': 'schedule'}
+    assert client.post('/admin/articles/new', data=form).status_code == 302
+    assert b'Scheduled report' in client.get('/admin/articles?status=ready').data
+    assert app.test_client().get('/article/scheduled-report').status_code == 404
+    with app.app_context():
+        article = Article.query.filter_by(slug='scheduled-report').one()
+        article.publish_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.add(User(name='Desk reporter', role='reporter', email='writer@example.org', password_hash='-'))
+        db.session.commit()
+    assert app.test_client().get('/article/scheduled-report').status_code == 200
+    assert b'Scheduled report' in client.get('/feed.xml').data
+    sign_in(client, 2)
+    assert client.post('/admin/articles/new', data=form).status_code == 403
+    with app.app_context():
+        db.session.get(User, 2).role = 'author'
+        db.session.commit()
+    assert client.post('/admin/articles/1/unpublish').status_code == 403
+
+
+def test_ai_review_queue_and_duplicate_guard(client, app, monkeypatch):
+    from app.utils import ai_newsroom as ai
+    from app.models.setting import SiteSetting
+
+    sign_in(client)
+    with app.app_context():
+        SiteSetting.set_many({'ai_nvidia_api_key': 'local-override-test', 'ai_auto_publish': '1'})
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': 'Report ' * 25})
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
+        {'title': 'Regional update', 'blocks': [{'type': 'paragraph', 'content': 'Local agreements'}]}, 'test-model'
+    ))
+    payload = {'url': 'https://example.org/regional'}
+    response = client.post('/admin/ai-newsroom/write-url', json=payload)
+    assert response.json['article']['status'] == 'draft'
+    assert client.post('/admin/ai-newsroom/write-url', json=payload).status_code == 400
+    page = client.get('/admin/ai-newsroom')
+    assert b'Review draft' in page.data and b'local-override-test' not in page.data
+    with app.app_context():
+        assert 'Local agreements' in Article.query.filter_by(title='Regional update').one().searchable_text
+
+
+def test_safe_auth_redirects_and_private_responses(client):
+    from app.blueprints.auth.routes import _safe_next_url
+
+    assert _safe_next_url('/article/sample') == '/article/sample'
+    for target in ['//example.org/', '/\\example.org/', '/\n/example.org/', 'https://example.org/']:
+        assert _safe_next_url(target) is None
+    assert 'no-store' in client.get('/auth/login').headers['Cache-Control']
+    sign_in(client)
+    assert 'no-store' in client.get('/admin/users').headers['Cache-Control']
+    assert 'no-store' in client.get('/account/my-account').headers['Cache-Control']
+
+
+def test_desk_configuration_and_sections(client, app):
+    from app.models.ai_news import AISource
+    from app.models.setting import SiteSetting
+
+    sign_in(client)
+    for slot in ('featured', 'spotlight', 'breaking'):
+        assert client.post('/admin/frontpage/1/toggle', data={'slot': slot}).status_code == 302
+    with app.app_context():
+        story = db.session.get(Article, 1)
+        assert not story.is_featured and not story.is_editors_pick and story.is_breaking
+    assert client.post('/admin/settings', data={'og_card_style': 'folio', 'enable_dark_mode': 'on'}).status_code == 302
+    with app.app_context():
+        assert SiteSetting.get_all()['og_card_style'] == 'folio'
+    url = 'https://example.org/wire'
+    assert client.post('/admin/ai-newsroom/sources/add', data={'name': 'Test wire', 'url': url}).status_code == 302
+    with app.app_context():
+        source_id = AISource.query.filter_by(url=url).one().id
+    prefix = f'/admin/ai-newsroom/sources/{source_id}'
+    assert client.post(prefix + '/toggle').status_code == 302
+    with app.app_context():
+        assert not db.session.get(AISource, source_id).is_active
+    assert client.post(prefix + '/delete').status_code == 302
+    with app.app_context():
+        assert db.session.get(AISource, source_id) is None
+
+
+def test_local_banner_and_subscriber_management(app, client):
+    from app.models.auth_otp import NewsletterSubscriber
+
+    sign_in(client)
+    image = io.BytesIO()
+    Image.new('RGB', (640, 200), 'white').save(image, format='PNG')
+    image.seek(0)
+    result = client.post('/admin/media/upload', data={'purpose': 'advertisement', 'file': (image, 'campaign.png')})
+    assert result.json['success']
+    media = result.json['media']
+    assert media['url'].startswith('/uploads/ads/')
+    assert client.get(media['url']).status_code == 200
+    assert client.get('/admin/media/search?search=campaign').json['total'] == 1
+    assert client.post(f"/admin/media/{media['id']}/delete").status_code == 302
+    with app.app_context():
+        subscriber, _ = NewsletterSubscriber.upsert_subscriber('reader@example.org')
+        subscriber_id = subscriber.id
+    assert b'reader@example.org' in client.get('/admin/subscribers/export.csv').data
+    assert client.post(f'/admin/subscribers/{subscriber_id}/toggle').status_code == 302
+    with app.app_context():
+        assert not db.session.get(NewsletterSubscriber, subscriber_id).is_active
+    assert client.post(f'/admin/subscribers/{subscriber_id}/delete').status_code == 302
+    with app.app_context():
+        assert NewsletterSubscriber.query.count() == 0

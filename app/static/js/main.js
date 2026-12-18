@@ -1,8 +1,8 @@
 /**
- * PSG Global Media — Interactive UI, Audio Briefing, Command Search & Motion Controller
+ * PSG Global Media — Navigation, search and reader preferences
  * Handles: sticky header, BBC slide-out drawer, GPU reading progress,
  * editorial scroll reveal & stagger choreography, Command Search (Ctrl+K / /),
- * Monochrome Dark/Light Mode, Daily Audio Headlines Briefing, Article Audio Reader,
+ * Dark and light mode,
  * Back-to-Top button, and flash toasts.
  */
 
@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (themeToggle) {
         const currentDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        applyTheme(currentDark);
+        applyTheme(currentDark ? 'dark' : 'light');
         themeToggle.addEventListener('click', () => {
             const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
             try { localStorage.setItem('psg_theme', next); } catch (e) {}
@@ -71,14 +71,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function setDrawerOpen(open) {
         if (!mobileDrawer) return;
-        if (open && siteHeader) {
-            const rect = siteHeader.getBoundingClientRect();
-            const topPx = Math.max(54, Math.round(rect.bottom));
-            mobileDrawer.style.setProperty('--bbc-drawer-top', topPx + 'px');
-        }
         mobileDrawer.classList.toggle('is-open', open);
         mobileDrawer.inert = !open;
-        if (open) mobileDrawer.querySelector('input')?.focus();
+        if (open) {
+            mobileDrawer.querySelector('.bbc-drawer-body').scrollTop = 0;
+            mobileCloseBtn?.focus({preventScroll:true});
+        }
         else mobileMenuBtn?.focus();
         mobileDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
         if (mobileMenuBtn) {
@@ -220,247 +218,6 @@ document.addEventListener('DOMContentLoaded', function () {
                         cmdResults.innerHTML = '<div class="bbc-cmd-hint">Press Enter to search the archive.</div>';
                     });
             }, 180);
-        });
-    }
-
-    /* ---------- 5. Daily Audio Headlines Briefing (Homepage Web Speech API) ---------- */
-    const briefingBox = document.getElementById('psg-audio-briefing');
-    if (briefingBox) {
-        let items = [];
-        try { items = JSON.parse(briefingBox.getAttribute('data-briefing') || '[]'); } catch (e) {}
-        const playBtn = document.getElementById('briefing-play-btn');
-        const nextBtn = document.getElementById('briefing-next-btn');
-        const speedBtn = document.getElementById('briefing-speed-btn');
-        const playLabel = document.getElementById('briefing-play-label');
-        const headlineEl = document.getElementById('briefing-headline');
-        const counterEl = document.getElementById('briefing-counter');
-        const progressEl = document.getElementById('briefing-progress');
-
-        const speeds = [1, 1.25, 1.5];
-        let speechId = 0;
-        let speedIdx = 0;
-        let idx = 0;
-        let isPlaying = false;
-
-        const tracks = document.querySelectorAll('[data-track]');
-        tracks.forEach(track => track.addEventListener('click', () => {
-            const selected = Number(track.dataset.track);
-            if (isPlaying && selected === idx) stopBriefing();
-            else speakBriefingIndex(selected);
-        }));
-
-        function updateBriefingUI() {
-            tracks.forEach(track => {
-                const active = Number(track.dataset.track) === idx && isPlaying;
-                track.setAttribute('aria-pressed', String(active));
-                track.textContent = active ? 'Stop' : 'Play';
-            });
-            if (!items.length) return;
-            const cur = items[idx];
-            if (headlineEl) {
-                headlineEl.textContent = cur.title;
-                headlineEl.href = '/article/' + encodeURIComponent(cur.slug);
-            }
-            if (counterEl) counterEl.textContent = `${idx + 1} / ${items.length}`;
-            if (progressEl) progressEl.style.width = `${Math.round(((idx + 1) / items.length) * 100)}%`;
-            briefingBox.classList.toggle('is-playing', isPlaying);
-            playBtn.setAttribute('aria-label', isPlaying ? 'Stop briefing' : 'Listen to briefing');
-            if (playLabel) playLabel.textContent = isPlaying ? 'Stop' : 'Listen';
-        }
-
-        function stopBriefing() {
-            speechId++;
-            isPlaying = false;
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-            updateBriefingUI();
-        }
-
-        function speakBriefingIndex(i) {
-            if (!('speechSynthesis' in window)) {
-                if (window.psgToast) window.psgToast('Audio briefing is not supported in this browser.');
-                return;
-            }
-            if (!items.length) return;
-            const id = ++speechId;
-            window.speechSynthesis.cancel();
-            idx = ((i % items.length) + items.length) % items.length;
-            isPlaying = true;
-            updateBriefingUI();
-
-            const item = items[idx];
-            const cleanSummary = (item.summary || '').replace(/<[^>]+>/g, '');
-            const text = `${item.category}. ${item.title}. ${cleanSummary}`;
-            const utt = new SpeechSynthesisUtterance(text);
-            utt.rate = speeds[speedIdx];
-            utt.lang = 'en-GB';
-            utt.onend = () => {
-                if (id !== speechId) return;
-                if (!isPlaying) return;
-                if (idx + 1 < items.length) {
-                    speakBriefingIndex(idx + 1);
-                } else {
-                    isPlaying = false;
-                    updateBriefingUI();
-                }
-            };
-            utt.onerror = () => {
-                if (id !== speechId) return;
-                isPlaying = false;
-                updateBriefingUI();
-                window.psgToast?.('Audio unavailable. Check your device’s speech settings.');
-            };
-            window.speechSynthesis.speak(utt);
-        }
-
-        if (playBtn) {
-            playBtn.addEventListener('click', () => {
-                if (isPlaying) stopBriefing();
-                else speakBriefingIndex(idx);
-            });
-        }
-        if (nextBtn) {
-            nextBtn.addEventListener('click', () => {
-                if (isPlaying) speakBriefingIndex(idx + 1);
-                else {
-                    idx = (idx + 1) % items.length;
-                    updateBriefingUI();
-                }
-            });
-        }
-        if (speedBtn) {
-            speedBtn.addEventListener('click', () => {
-                speedIdx = (speedIdx + 1) % speeds.length;
-                speedBtn.textContent = speeds[speedIdx] + 'x';
-                if (isPlaying) speakBriefingIndex(idx);
-            });
-        }
-        updateBriefingUI();
-        window.addEventListener('beforeunload', () => {
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        });
-    }
-
-    /* ---------- 6. Article "Listen to This Story" Audio Reader ---------- */
-    const artAudio = document.getElementById('psg-article-audio');
-    if (artAudio) {
-        const playBtn = document.getElementById('article-audio-play');
-        const labelEl = document.getElementById('article-audio-label');
-        const statusEl = document.getElementById('article-audio-status');
-        const initialDuration = statusEl.textContent;
-        const progressEl = document.getElementById('article-audio-progress');
-        const speedBtn = document.getElementById('article-audio-speed');
-        const stopBtn = document.getElementById('article-audio-stop');
-        const speeds = [1, 1.25, 1.5];
-        let speechId = 0;
-        let speedIdx = 0;
-        let chunks = [];
-        let chunkIdx = 0;
-        let playing = false;
-        let paused = false;
-
-        function buildArticleChunks() {
-            const list = [];
-            const h1 = document.querySelector('.bbc-article-headline');
-            if (h1 && h1.textContent.trim()) list.push(h1.textContent.trim());
-            const standfirst = document.querySelector('.bbc-article-standfirst');
-            if (standfirst && standfirst.textContent.trim()) list.push(standfirst.textContent.trim());
-            document.querySelectorAll('.bbc-article-body :is(.bbc-p, .bbc-h2, .bbc-quote p, .bbc-pullquote p, .bbc-list li)').forEach((el) => {
-                const t = el.textContent.trim().replace(/\s+/g, ' ');
-                if (t.length > 2) list.push(t);
-            });
-            return list;
-        }
-
-        function updateArtAudioUI() {
-            artAudio.classList.toggle('is-playing', playing && !paused);
-            if (labelEl) labelEl.textContent = (playing && !paused) ? 'Pause audio' : (paused ? 'Resume audio' : 'Listen to this story');
-            playBtn.setAttribute('aria-label', labelEl.textContent);
-            if (!playing && !paused) statusEl.textContent = initialDuration;
-            if (stopBtn) stopBtn.hidden = !playing && !paused;
-            if (progressEl && chunks.length) {
-                const pct = playing || paused ? Math.min(100, Math.round(((chunkIdx + 1) / chunks.length) * 100)) : 0;
-                progressEl.style.width = pct + '%';
-            }
-            if (statusEl && (playing || paused) && chunks.length) {
-                statusEl.textContent = `Part ${Math.min(chunkIdx + 1, chunks.length)} of ${chunks.length}`;
-            }
-        }
-
-        function stopArtAudio() {
-            speechId++;
-            playing = false;
-            paused = false;
-            chunkIdx = 0;
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-            if (window.speechSynthesis?.paused) window.speechSynthesis.resume();
-            if (progressEl) progressEl.style.width = '0%';
-            updateArtAudioUI();
-        }
-
-        function speakChunk(i) {
-            if (!('speechSynthesis' in window)) {
-                if (window.psgToast) window.psgToast('Audio reader is not supported in this browser.');
-                return;
-            }
-            if (!chunks.length) chunks = buildArticleChunks();
-            if (!chunks.length) return;
-            const id = ++speechId;
-            window.speechSynthesis.cancel();
-            chunkIdx = i;
-            playing = true;
-            paused = false;
-            updateArtAudioUI();
-
-            const utt = new SpeechSynthesisUtterance(chunks[chunkIdx]);
-            utt.rate = speeds[speedIdx];
-            utt.lang = 'en-GB';
-            utt.onend = () => {
-                if (id !== speechId) return;
-                if (!playing || paused) return;
-                if (chunkIdx + 1 < chunks.length) {
-                    speakChunk(chunkIdx + 1);
-                } else {
-                    stopArtAudio();
-                }
-            };
-            utt.onerror = () => {
-                if (id !== speechId) return;
-                stopArtAudio();
-                statusEl.textContent = 'Audio unavailable';
-            };
-            window.speechSynthesis.speak(utt);
-        }
-
-        if (playBtn) {
-            playBtn.addEventListener('click', () => {
-                if (!('speechSynthesis' in window)) {
-                    if (window.psgToast) window.psgToast('Audio reader is not supported in this browser.');
-                    return;
-                }
-                if (playing && !paused) {
-                    paused = true;
-                    window.speechSynthesis.pause();
-                    updateArtAudioUI();
-                } else if (paused) {
-                    paused = false;
-                    window.speechSynthesis.resume();
-                    updateArtAudioUI();
-                } else {
-                    chunks = buildArticleChunks();
-                    speakChunk(0);
-                }
-            });
-        }
-        if (stopBtn) stopBtn.addEventListener('click', stopArtAudio);
-        if (speedBtn) {
-            speedBtn.addEventListener('click', () => {
-                speedIdx = (speedIdx + 1) % speeds.length;
-                speedBtn.textContent = speeds[speedIdx] + 'x';
-                if (playing && !paused) speakChunk(chunkIdx);
-            });
-        }
-        window.addEventListener('beforeunload', () => {
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         });
     }
 

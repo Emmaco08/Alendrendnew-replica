@@ -97,24 +97,23 @@ def log_activity(user_id, action, target_type=None, target_id=None, details=None
     db.session.add(log)
     db.session.commit()
 
-def get_article_stats(article_id):
-    """Get view/like/comment stats for an article."""
+def get_article_stats(article_ids):
+    """Aggregate the story list's engagement totals in three grouped queries."""
     from app.models.view import ArticleView
     from app.models.like import ArticleLike
     from app.models.comment import Comment
-    
-    views = ArticleView.query.filter_by(article_id=article_id).count()
-    unique_views = (db.session.query(db.func.count(db.distinct(ArticleView.ip_address)))
-                    .filter(ArticleView.article_id == article_id).scalar() or 0)
-    likes = ArticleLike.query.filter_by(article_id=article_id).count()
-    comments = Comment.query.filter_by(article_id=article_id, is_approved=True).count()
-    
-    return {
-        'views': views,
-        'unique_views': unique_views,
-        'likes': likes,
-        'comments': comments
-    }
+
+    stats = {key: {'views': 0, 'likes': 0, 'comments': 0} for key in article_ids}
+    if not stats:
+        return stats
+    for metric, model in (('views', ArticleView), ('likes', ArticleLike), ('comments', Comment)):
+        query = db.session.query(model.article_id, db.func.count()).filter(model.article_id.in_(article_ids))
+        if model is Comment:
+            query = query.filter(Comment.is_approved.is_(True))
+        for article_id, count in query.group_by(model.article_id):
+            stats[article_id][metric] = count
+    return stats
+
 
 def get_dashboard_stats():
     """Get overall dashboard statistics."""

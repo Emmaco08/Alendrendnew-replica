@@ -104,7 +104,7 @@
             <h2>Subscriber Roster</h2>
             <form method="GET" action="{{ url_for('admin.subscribers') }}" style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;">
                 <input type="search" name="q" value="{{ search_q }}" placeholder="Filter email or name..." class="nr-input" style="height:34px;width:185px;font-size:0.82rem;">
-                <select name="status" class="nr-select" style="height:34px;width:auto;font-size:0.82rem;" onchange="this.form.submit()">
+                <select aria-label="Filter by subscription status" name="status" class="nr-select" style="height:34px;width:auto;font-size:0.82rem;" onchange="this.form.submit()">
                     <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All ({{ total_count }})</option>
                     <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active ({{ active_count }})</option>
                     <option value="unsubscribed" {% if status_filter == 'unsubscribed' %}selected{% endif %}>Unsubscribed ({{ unsub_count }})</option>

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import os
-from flask import Flask
+from flask import Flask, request, session
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -103,7 +103,28 @@ def create_app(config_name=None):
     @login_manager.user_loader
     def load_user(user_id):
         from app.models.user import User
-        return db.session.get(User, int(user_id))
+        user = db.session.get(User, int(user_id))
+        return user if user and user.is_active else None
+
+    @app.before_request
+    def check_publication_queue():
+        # Serverless deployments have no resident worker. Promote due stories
+        # atomically before the first request that could display them.
+        if request.method in ('GET', 'HEAD') and (
+            request.blueprint in ('main', 'api') or request.endpoint in ('admin.articles', 'admin.dashboard')
+        ):
+            from app.services.article_service import release_due_articles
+            release_due_articles()
+
+    @app.after_request
+    def protect_private_pages(response):
+        if request.blueprint in ('admin', 'account', 'auth') or (
+            request.blueprint in ('main', 'api') and '_user_id' in session
+        ):
+            response.headers['Cache-Control'] = 'no-store, private'
+        if request.blueprint == 'auth':
+            response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
 
     # Register blueprints
     from app.blueprints.main.routes import main_bp

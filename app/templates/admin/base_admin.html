@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="robots" content="noindex,nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#0C0E12">
+    <meta name="theme-color" content="#111111">
     <title>{% block title %}Editorial Studio{% endblock %} · {{ site_name }}</title>
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=5">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=5">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=6">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='fe812bd75800') }}">
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='c9cb72347bf0') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='69ba8a066318') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='8db2e4584eaa') }}">
 </head>
 <body>
 
@@ -33,6 +33,7 @@
                     <span class="nr-brand-sub">Editorial Studio</span>
                 </span>
             </a>
+            <button id="close-desk" aria-label="Close navigation" type="button">×</button>
         </div>
 
         <div class="nr-sidebar-cta-wrap">
@@ -123,6 +124,10 @@
                 <span>Site Settings</span>
             </a>
             {% endif %}
+            <a href="{{ url_for('admin.profile') }}" class="nr-nav-link {% if request.endpoint == 'admin.profile' %}is-active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
+                <span>My profile</span>
+            </a>
         </nav>
 
         <div class="nr-sidebar-foot">
@@ -142,7 +147,7 @@
                     {% endif %}
                 </div>
                 <div class="nr-user-meta">
-                    <div class="nr-user-name">{{ current_user.name }}</div>
+                    <a href="{{ url_for('admin.profile') }}" class="nr-user-name" title="Edit profile">{{ current_user.name }}</a>
                     <div class="nr-user-role">{{ current_user.get_role_display() }}</div>
                 </div>
                 <a href="{{ url_for('auth.logout') }}" class="nr-logout-btn" title="Sign out" aria-label="Sign out">
@@ -156,8 +161,8 @@
     <div class="nr-main">
         <header class="nr-topbar">
             <div class="nr-topbar-left">
-                <button type="button" class="nr-menu-toggle" id="nr-menu-toggle" aria-label="Toggle navigation">
-                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                <button type="button" class="nr-menu-toggle" id="nr-menu-toggle" aria-label="Open newsroom menu" aria-controls="nr-sidebar" aria-expanded="false">
+                    <svg width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h13"/></svg>
                 </button>
                 <h1 class="nr-page-title">{% block page_title %}Editorial Studio{% endblock %}</h1>
             </div>
@@ -192,41 +197,6 @@
     </div>
 </div>
 
-<!-- Mobile Bottom Navigation (< 1024px) -->
-<nav class="nr-mobile-dock" aria-label="Mobile navigation">
-    <a href="{{ url_for('admin.dashboard') }}" class="nr-dock-item {% if request.endpoint == 'admin.dashboard' %}is-active{% endif %}">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span>Home</span>
-    </a>
-    <a href="{{ url_for('admin.articles') }}" class="nr-dock-item {% if request.endpoint == 'admin.articles' %}is-active{% endif %}">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2"/></svg>
-        <span>Stories</span>
-    </a>
-    <a href="{{ url_for('admin.new_article') }}" class="nr-dock-item nr-dock-item--cta {% if request.endpoint == 'admin.new_article' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-        <span>Write</span>
-    </a>
-    {% if current_user.is_admin %}
-    <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-dock-item {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-        <span>AI Desk</span>
-    </a>
-    <a href="{{ url_for('admin.site_settings') }}" class="nr-dock-item {% if request.endpoint == 'admin.site_settings' %}is-active{% endif %}">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9"/></svg>
-        <span>Settings</span>
-    </a>
-    {% else %}
-    <a href="{{ url_for('admin.frontpage_curator') if current_user.role == 'editor' else url_for('admin.media_library') }}" class="nr-dock-item">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6z"/></svg>
-        <span>{{ 'Curator' if current_user.role == 'editor' else 'Media' }}</span>
-    </a>
-    <button type="button" class="nr-dock-item" onclick="document.getElementById('nr-menu-toggle').click()">
-        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
-        <span>Menu</span>
-    </button>
-    {% endif %}
-</nav>
-
 <script>
 (function () {
     const sidebar = document.getElementById('nr-sidebar');
@@ -234,16 +204,28 @@
     const toggle = document.getElementById('nr-menu-toggle');
     const searchInput = document.getElementById('nr-global-search');
 
+    const close = document.getElementById('close-desk');
+    const compact = matchMedia('(max-width:1023px)');
+    const main = document.querySelector('.nr-main');
     function setOpen(open) {
         if (!sidebar || !backdrop) return;
         sidebar.classList.toggle('is-open', open);
         backdrop.classList.toggle('is-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        sidebar.inert = compact.matches && !open;
+        main.inert = open;
+        document.body.style.overflow = open ? 'hidden' : '';
+        if (open) close.focus();
+        else if (compact.matches) toggle.focus({preventScroll:true});
     }
+    sidebar.inert = compact.matches;
+    compact.addEventListener('change', () => setOpen(false));
+    close.onclick = () => setOpen(false);
     if (toggle) toggle.addEventListener('click', () => setOpen(!sidebar.classList.contains('is-open')));
     if (backdrop) backdrop.addEventListener('click', () => setOpen(false));
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') setOpen(false);
+        if (e.key === 'Escape' && sidebar.classList.contains('is-open')) setOpen(false);
         if (e.key === '/' && searchInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
             e.preventDefault();
             searchInput.focus();
@@ -276,11 +258,11 @@
 {% block extra_scripts %}{% endblock %}
 <script>
 document.querySelectorAll('input[data-filter]').forEach(field => {
-    const rows = document.querySelectorAll(field.dataset.filter + ' tr');
     const message = document.createElement('span');
     message.role = 'status';
     field.after(message);
     field.oninput = () => {
+        const rows = document.querySelectorAll(field.dataset.filter + ' tr');
         const term = field.value.trim().toLowerCase();
         let count = 0;
         for (const row of rows) {

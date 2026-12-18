@@ -67,21 +67,15 @@ document.addEventListener('keydown', event => {
     }
 });
 
-for (const button of document.querySelectorAll('#article-audio-play,#briefing-play-btn')) {
-    const wave = document.createElement('span');
-    wave.className = 'voice-wave';
-    wave.ariaHidden = 'true';
-    for (let i = 0; i < 5; i++) wave.append(document.createElement('i'));
-    button.append(wave);
-}
-
 // An optional distraction-free view keeps the story tools and full text.
 const story = document.getElementById('story-body');
 if (story) {
     const focus = document.createElement('button');
     focus.type = 'button';
     focus.className = 'reading-view';
-    focus.textContent = 'Reading view';
+    focus.title = 'Reading view';
+    focus.setAttribute('aria-label', focus.title);
+    focus.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>';
     focus.ariaPressed = 'false';
     focus.onclick = () => {
         focus.ariaPressed = String(document.body.classList.toggle('reading'));

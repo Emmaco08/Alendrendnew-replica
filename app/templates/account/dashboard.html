@@ -3,7 +3,7 @@
 {% block title %}My Account{% endblock %}
 
 {% block content %}
-<div class="bbc-sec-page">
+<div class="bbc-sec-page account-page">
     <header class="bbc-sec-header">
         <div class="psg-container bbc-author-head">
             <div class="bbc-account-avatar-wrap">
@@ -14,19 +14,13 @@
                     <span>{{ current_user.name[:1].upper() }}</span>
                     {% endif %}
                 </div>
-                <button type="button" onclick="document.getElementById('avatar-upload-input').click()" class="bbc-avatar-edit-btn" title="Change photo" aria-label="Change profile photo">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                </button>
-                <form method="POST" action="{{ url_for('admin.upload_avatar', user_id=current_user.id) }}" enctype="multipart/form-data" style="display:none;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="file" id="avatar-upload-input" name="avatar" accept="image/*" onchange="this.form.submit()">
-                </form>
             </div>
             <div class="bbc-author-meta">
                 <h1 class="bbc-author-name">{{ current_user.name }}</h1>
                 <p class="bbc-author-role">{{ current_user.email }} <span class="bbc-meta-pipe">|</span> {{ current_user.get_role_display() }}</p>
             </div>
             <div style="margin-left:auto;display:flex;gap:0.5rem;flex-wrap:wrap;">
+                <a href="{{ url_for('account.profile') }}" class="bbc-btn-outline">Edit profile</a>
                 {% if current_user.is_staff %}
                 <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid">Newsroom Studio</a>
                 {% endif %}

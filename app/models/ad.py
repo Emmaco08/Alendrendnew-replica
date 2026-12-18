@@ -45,6 +45,16 @@ class Advertisement(db.Model):
                 return False
         return True
 
+    @property
+    def delivery_state(self):
+        if not self.is_active:
+            return 'Paused'
+        if self.is_live_now():
+            return 'Live'
+        if self.ends_at and self.ends_at.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+            return 'Ended'
+        return 'Scheduled'
+
     def increment_views(self):
         self.views = (self.views or 0) + 1
 

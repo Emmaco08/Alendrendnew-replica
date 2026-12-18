@@ -1,7 +1,7 @@
 {% extends 'admin/base_admin.html' %}
 
 {% block title %}{% if article %}Edit Story{% else %}Write New Story{% endif %}{% endblock %}
-{% block page_title %}{% if article %}Editing Story{% else %}New Story Dispatch{% endif %}{% endblock %}
+{% block page_title %}{% if article %}Editing Story{% else %}New story{% endif %}{% endblock %}
 {% block content_class %}nr-content--flush{% endblock %}
 
 {% block topbar_actions %}
@@ -36,10 +36,10 @@
         </div>
 
         <div class="ed-studio-actions">
-            <button type="button" class="nr-btn nr-btn--sm ed-mobile-insp-btn" onclick="toggleMobileInspector(true)">⚙ Inspector</button>
-            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save')">Save Draft</button>
+            <button type="button" class="nr-btn nr-btn--sm ed-mobile-insp-btn" onclick="toggleMobileInspector(true)">Inspector</button>
+            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save')">{{ 'Cancel schedule and save draft' if article and article.status == 'scheduled' else 'Save changes' if article and article.status == 'published' else 'Save draft' }}</button>
             <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('review')">Submit Review</button>
-            {% if not article or current_user.can_publish(article) %}
+            {% if current_user.role != 'reporter' and (not article or current_user.can_publish(article)) %}
                 {% if article and article.status == 'published' %}
                 <button type="button" class="nr-btn nr-btn--sm nr-btn--danger" onclick="submitEditor('unpublish')">Unpublish</button>
                 <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish')">Update Live</button>
@@ -83,7 +83,7 @@
                        id="story-title"
                        class="ed-headline-input"
                        value="{{ article.title if article else '' }}"
-                       placeholder="Write a sharp, authoritative headline..."
+                       placeholder="Story headline"
                        required
                        autocomplete="off">
 
@@ -91,7 +91,7 @@
                           id="story-subtitle"
                           class="ed-subtitle-input"
                           rows="2"
-                          placeholder="Standfirst / deck — summarize the core news angle in 1–2 sentences...">{{ article.subtitle if article and article.subtitle else '' }}</textarea>
+                          placeholder="Summarize the story in one or two sentences.">{{ article.subtitle if article and article.subtitle else '' }}</textarea>
 
                 <!-- Structured Content Blocks -->
                 <div class="ed-blocks-list" id="blocks-container"></div>
@@ -117,10 +117,10 @@
                 <span>Story Inspector</span>
                 <button type="button" class="ed-insp-mobile-close" onclick="toggleMobileInspector(false)">Done &times;</button>
             </div>
-            <div class="ed-insp-tabs" role="tablist">
-                <button type="button" class="ed-insp-tab is-active" data-insp="insp-publish">Publish</button>
-                <button type="button" class="ed-insp-tab" data-insp="insp-seo">SEO &amp; Brief</button>
-                <button type="button" class="ed-insp-tab" data-insp="insp-revisions">Revisions ({{ revisions|length }})</button>
+            <div class="ed-insp-tabs" role="group" aria-label="Story settings">
+                <button type="button" class="ed-insp-tab is-active" aria-pressed="true" data-insp="insp-publish">Publish</button>
+                <button type="button" class="ed-insp-tab" aria-pressed="false" data-insp="insp-seo">SEO &amp; Brief</button>
+                <button type="button" class="ed-insp-tab" aria-pressed="false" data-insp="insp-revisions">Revisions ({{ revisions|length }})</button>
             </div>
 
             <!-- TAB 1: PUBLISH & PLACEMENT -->
@@ -222,10 +222,12 @@
 
                 <!-- Scheduling & Change Note -->
                 <div class="ed-insp-box">
+                    {% if current_user.role != 'reporter' %}
                     <label class="nr-label" for="publish_at">Schedule Publish (UTC)</label>
                     <input type="datetime-local" name="publish_at" id="publish_at" class="nr-input" style="width:100%;"
                            value="{{ article.publish_at.strftime('%Y-%m-%dT%H:%M') if article and article.publish_at else '' }}">
                     <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('schedule')">Schedule Story</button>
+                    {% endif %}
 
                     {% if article %}
                     <div style="margin-top:0.5rem;">
@@ -640,7 +642,10 @@ function updateMetrics() {
 document.querySelectorAll('.ed-insp-tab').forEach(tab => {
     tab.addEventListener('click', () => {
         const target = tab.dataset.insp;
-        document.querySelectorAll('.ed-insp-tab').forEach(t => t.classList.toggle('is-active', t === tab));
+        document.querySelectorAll('.ed-insp-tab').forEach(t => {
+            t.classList.toggle('is-active', t === tab);
+            t.setAttribute('aria-pressed', String(t === tab));
+        });
         document.querySelectorAll('.ed-insp-pane').forEach(p => { p.hidden = p.id !== target; });
     });
 });
@@ -822,6 +827,7 @@ function toggleMobileInspector(open) {
     const insp = document.getElementById('ed-inspector');
     if (!insp) return;
     insp.classList.toggle('is-mobile-open', !!open);
+    document.querySelector(open ? '.ed-insp-mobile-close' : '.ed-mobile-insp-btn')?.focus();
     document.body.style.overflow = open ? 'hidden' : '';
 }
 
@@ -927,7 +933,7 @@ function submitEditor(action) {
         document.getElementById('story-title').focus();
         return;
     }
-    if (action === 'schedule' && !document.getElementById('publish_at').value) {
+    if (action === 'schedule' && !(Date.parse(document.getElementById('publish_at').value + 'Z') > Date.now())) {
         if (window.nrToast) window.nrToast('Select a Schedule Publish date & time first.', 'warning');
         toggleMobileInspector(true);
         document.getElementById('publish_at').focus();

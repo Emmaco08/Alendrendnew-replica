@@ -94,6 +94,13 @@ def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=None):
     height = None
     content_type = file_storage.mimetype or mimetypes.guess_type(raw_name)[0] or 'application/octet-stream'
 
+    if folder == 'avatars':
+        if ext not in ('png', 'jpg', 'jpeg', 'webp') or len(data) > 5 * 1024 * 1024:
+            raise ValueError('Invalid avatar file')
+        with Image.open(io.BytesIO(data)) as img:
+            if img.format not in ('JPEG', 'PNG', 'WEBP') or img.width * img.height > 24000000:
+                raise ValueError('Invalid avatar image')
+            img.verify()
     is_image = ext in {'png', 'jpg', 'jpeg', 'gif', 'webp'}
     if is_image:
         folder_root = (folder or '').strip('/').split('/')[0].lower()

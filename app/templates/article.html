@@ -5,7 +5,7 @@
 {# Dynamic Multi-Style 1200x630 OpenGraph, Twitter, Google Discover & NewsArticle Structured Data #}
 <meta name="description" content="{{ article.get_excerpt(160) }}">
 <meta name="author" content="{{ article.author.name }}">
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="robots" content="{{ 'index' if article.status == 'published' else 'noindex' }}, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 
 {%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug) -%}
 <meta property="og:site_name" content="{{ site_name }}">
@@ -39,11 +39,16 @@
 {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
-    "headline": {{ article.title[:110] | tojson }},
+    "@id": {{ (canonical ~ '#report')|tojson }},
+    "url": {{ canonical|tojson }},
+    "isAccessibleForFree": true,
+    {% if article.ai_summary %}"abstract": {{ article.ai_summary|tojson }},{% endif %}
+    {% if article.ai_tags %}"keywords": {{ article.ai_tags|tojson }},{% endif %}
+    "headline": {{ article.title | tojson }},
     "description": {{ article.get_excerpt(200) | tojson }},
     "image": [{{ _og_card_url | tojson }}{% if article.featured_image %}, {{ article.featured_image | tojson }}{% endif %}],
     "datePublished": {{ (article.published_at.isoformat() if article.published_at else '') | tojson }},
-    "dateModified": {{ (article.updated_at.isoformat() if article.updated_at else '') | tojson }},
+    "dateModified": {{ ((article.updated_at or article.published_at).isoformat() if article.updated_at or article.published_at else '') | tojson }},
     "articleSection": {{ (article.category.name if article.category else 'News') | tojson }},
     "inLanguage": "en",
     "author": {
@@ -52,7 +57,8 @@
         "url": {{ (site_url ~ '/author/' ~ article.author.id) | tojson }}
     },
     "publisher": {
-        "@type": "Organization",
+        "@type": "NewsMediaOrganization",
+        "@id": {{ (site_url ~ '/#publisher') | tojson }},
         "name": {{ site_name | tojson }},
         "url": {{ site_url | tojson }},
         "logo": {
@@ -83,6 +89,15 @@
 {% block title %}{{ article.title }}{% endblock %}
 
 {% block content %}
+{% set liked = article.is_liked_by(current_user) %}
+{% set like_count = article.get_like_count() %}
+{% set bookmarked = article.is_bookmarked_by(current_user) %}
+{% macro like_button(footer=false) %}
+    <button type="button" class="bbc-meta-btn {% if liked %}is-active{% endif %}" {% if footer %}id="like-btn"{% endif %} data-like aria-pressed="{{ 'true' if liked else 'false' }}" title="Like this story" onclick="toggleLike()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="{% if liked %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+        <span class="sr-only">Like this story </span><span {% if footer %}id="like-count"{% endif %} data-like-count aria-live="polite">{{ like_count }}</span>
+    </button>
+{% endmacro %}
 
 <article class="bbc-article" data-article-id="{{ article.id }}" data-article-slug="{{ article.slug }}">
 
@@ -109,6 +124,10 @@
                 </time>
                 {% endif %}
                 <div class="bbc-article-byline-wrap">
+                    <span class="portrait" aria-hidden="true">
+                        {% if article.author.avatar %}<img src="{{ article.author.avatar }}" alt="">{% endif %}
+                        {{ article.author.name[:1]|upper }}
+                    </span>
                     <div class="bbc-article-byline">
                         <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-article-author">{{ article.author.name }}</a>
                         <span class="bbc-article-role">{{ site_name }}{% if article.category %} · <a href="{{ url_for('main.category', slug=article.category.slug) }}">{{ article.category.name }}</a>{% endif %}</span>
@@ -121,10 +140,11 @@
                     <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
                     <span>Share</span>
                 </button>
-                <button type="button" class="bbc-meta-btn {% if article.is_bookmarked_by(current_user) %}is-active{% endif %}" id="bookmark-btn" onclick="toggleBookmark()">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="{% if article.is_bookmarked_by(current_user) %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
-                    <span>{% if article.is_bookmarked_by(current_user) %}Saved{% else %}Save{% endif %}</span>
+                <button type="button" class="bbc-meta-btn {% if bookmarked %}is-active{% endif %}" id="bookmark-btn" onclick="toggleBookmark()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="{% if bookmarked %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                    <span>{% if bookmarked %}Saved{% else %}Save{% endif %}</span>
                 </button>
+                {{ like_button() }}
                 <div class="story-font-controls" role="group" aria-label="Text size">
                     <button type="button" class="story-font-btn" data-font-size="sm" title="Smaller text">A-</button>
                     <button type="button" class="story-font-btn is-active" data-font-size="md" title="Default text">A</button>
@@ -134,22 +154,7 @@
         </div>
 
         {% if enable_audio_briefing %}
-        <!-- Beyond-BBC: Built-in Monochrome "Listen to This Story" Audio Reader -->
-        <div class="bbc-story-audio" id="psg-article-audio" aria-label="Listen to this story">
-            <button type="button" class="bbc-audio-play-btn" id="article-audio-play" aria-label="Listen to this story">
-                <svg class="audio-ico-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
-                <svg class="audio-ico-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                <span id="article-audio-label">Listen to this story</span>
-            </button>
-            <div class="bbc-audio-bar-wrap">
-                <div class="bbc-audio-track" aria-hidden="true"><div class="bbc-audio-fill" id="article-audio-progress"></div></div>
-                <span class="bbc-audio-status" id="article-audio-status">{{ article.get_reading_time() }}</span>
-            </div>
-            <div class="bbc-audio-utils">
-                <button type="button" class="bbc-audio-speed" id="article-audio-speed" title="Playback speed">1x</button>
-                <button type="button" class="bbc-audio-stop" id="article-audio-stop" title="Stop audio" aria-label="Stop audio" hidden>&times;</button>
-            </div>
-        </div>
+        {% include 'partials/player.html' %}
         {% endif %}
     </header>
 
@@ -302,10 +307,7 @@
 
         <!-- Monochrome Like & Share Row -->
         <div class="bbc-article-engage-bar">
-            <button type="button" class="bbc-meta-btn {% if article.is_liked_by(current_user) %}is-active{% endif %}" id="like-btn" onclick="toggleLike()">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="{% if article.is_liked_by(current_user) %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
-                <span id="like-count">{{ article.get_like_count() }}</span>
-            </button>
+            {{ like_button(true) }}
 
             <div class="bbc-share-group">
                 <span class="bbc-share-label">Share</span>
@@ -464,21 +466,32 @@ const articleTitleText = {{ article.title | tojson }};
     }));
 })();
 
-function toggleLike() {
+async function toggleLike() {
     {% if not current_user.is_authenticated %}
-    startAccount('register');
+    startAccount('login');
     return;
     {% endif %}
-    fetch(`/api/articles/${articleId}/like`, { method: 'POST', headers: {'X-CSRFToken': articleCsrf} })
-        .then(r => { if (!r.ok) throw new Error(); return r.json(); })
-        .then(data => {
-            document.getElementById('like-count').textContent = data.count;
-            const btn = document.getElementById('like-btn');
-            const svg = btn.querySelector('svg');
-            btn.classList.toggle('is-active', !!data.liked);
-            svg.setAttribute('fill', data.liked ? 'currentColor' : 'none');
-        })
-        .catch(() => { if (window.psgToast) window.psgToast('Unable to update like right now.'); });
+    const buttons = document.querySelectorAll('[data-like]');
+    buttons.forEach(button => button.disabled = true);
+    try {
+        const response = await fetch(`/api/articles/${articleId}/like`, {
+            method: 'POST', headers: {'X-CSRFToken': articleCsrf}
+        });
+        if (response.redirected) return startAccount('login');
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        buttons.forEach(button => {
+            button.querySelector('[data-like-count]').textContent = data.count;
+            button.classList.toggle('is-active', data.liked);
+            button.setAttribute('aria-pressed', String(data.liked));
+            button.querySelector('svg').setAttribute('fill', data.liked ? 'currentColor' : 'none');
+        });
+        window.psgToast?.(data.liked ? 'Added to your liked stories' : 'Removed from liked stories');
+    } catch {
+        window.psgToast?.('Unable to update like. Reload the page and try again.');
+    } finally {
+        buttons.forEach(button => button.disabled = false);
+    }
 }
 
 function toggleBookmark() {

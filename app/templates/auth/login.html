@@ -369,7 +369,7 @@
             }
             setStepUI(3);
             setTimeout(() => {
-                window.location.href = data.redirect || '/';
+                window.location.href = data.redirect_url || '/';
             }, 520);
         } catch (err) {
             showBox(verifyErr, 'Network error while verifying. Please try again.');

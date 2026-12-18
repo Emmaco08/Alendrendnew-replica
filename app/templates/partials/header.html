@@ -40,7 +40,7 @@
             <!-- Center Brand: Pure Monochrome [P][S][G] 3-Square BBC Mark -->
             <div class="bbc-header-center">
                 <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="P S G Global Media Home">
-                    {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=false) }}
+                    {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) }}
                 </a>
             </div>
 
@@ -149,11 +149,16 @@
 <div class="bbc-drawer" id="psg-mobile-drawer" aria-hidden="true">
     <div class="bbc-drawer-backdrop" id="mobile-drawer-backdrop"></div>
     <aside class="bbc-drawer-panel" role="dialog" aria-modal="true" aria-label="Menu and search">
-        <button type="button" id="mobile-drawer-close" aria-label="Close navigation">×</button>
+        <div class="drawer-head">
+            <button type="button" id="mobile-drawer-close" aria-label="Close navigation">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 3l18 18M3 21L21 3"/></svg>
+            </button>
+            <a href="{{ url_for('main.index') }}" aria-label="PSG Global Media home">{{ psg_logo() }}</a>
+        </div>
         <div class="bbc-drawer-body">
             <!-- Flush 44px BBC Search Bar at Top of Drawer -->
             <form action="{{ url_for('main.search') }}" method="GET" class="bbc-drawer-search" role="search">
-                <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search news, topics and more" aria-label="Search stories">
+                <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search news and topics" aria-label="Search stories">
                 <button type="submit" aria-label="Search">
                     <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>

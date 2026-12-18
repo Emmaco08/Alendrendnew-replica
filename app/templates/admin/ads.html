@@ -1,10 +1,10 @@
 {% extends 'admin/base_admin.html' %}
 
 {% block title %}Advertisements{% endblock %}
-{% block page_title %}Commercial &amp; Ad Campaigns{% endblock %}
+{% block page_title %}Ad campaigns{% endblock %}
 
 {% block topbar_actions %}
-<form method="POST" action="{{ url_for('admin.activate_all_ads') }}" style="display:inline;">
+<form method="POST" action="{{ url_for('admin.activate_all_ads') }}" style="display:inline;" onsubmit="return confirm('Activate all campaigns within their scheduled dates?')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="nr-btn nr-btn--sm nr-btn--dark">Activate All</button>
 </form>
@@ -17,7 +17,7 @@
 {% block content %}
 
 <!-- Commercial KPI Summary -->
-{% set active_count = ads | selectattr('is_active') | list | length %}
+{% set active_count = live_ads|length %}
 {% set total_views = ads | sum(attribute='views') %}
 {% set total_clicks = ads | sum(attribute='clicks') %}
 {% set avg_ctr = ((total_clicks / total_views) * 100) | round(2) if total_views > 0 else 0 %}
@@ -60,7 +60,7 @@
             ('article_bottom', 'Article Bottom'),
             ('sidebar', 'Sidebar Slot')
         ] %}
-        {% set pos_live = ads | selectattr('position', 'equalto', pos_key) | selectattr('is_active') | list | length %}
+        {% set pos_live = live_ads | selectattr('position', 'equalto', pos_key) | list | length %}
         <div style="padding:0.8rem 0.95rem;border-radius:8px;border:1px solid {% if pos_live %}var(--nr-green-border){% else %}var(--nr-border){% endif %};background:{% if pos_live %}var(--nr-green-soft){% else %}var(--nr-surface-alt){% endif %};">
             <div style="font-size:0.72rem;font-weight:600;color:{% if pos_live %}var(--nr-green-ink){% else %}var(--nr-ink-muted){% endif %};">{{ pos_label }}</div>
             <div style="font-size:0.96rem;font-weight:700;margin-top:0.2rem;color:{% if pos_live %}var(--nr-ink){% else %}var(--nr-ink-muted){% endif %};">
@@ -111,7 +111,7 @@
                             </label>
                             <span id="ad-upload-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);"></span>
                         </div>
-                        <input type="url" name="image_url" id="ad-image-url" class="nr-input" style="width:100%;" placeholder="https://... (recommended 970x250 or 728x90)" oninput="previewAdImg(this.value)">
+                        <input type="text" inputmode="url" name="image_url" id="ad-image-url" class="nr-input" style="width:100%;" placeholder="https://... (recommended 970x250 or 728x90)" oninput="previewAdImg(this.value)">
                         <div id="ad-live-preview" style="display:none;margin-top:0.5rem;border:1px solid var(--nr-border);border-radius:6px;background:var(--nr-surface-alt);padding:0.4rem;">
                             <img id="ad-live-preview-img" src="" alt="" style="width:100%;max-height:110px;object-fit:contain;display:block;border-radius:4px;">
                         </div>
@@ -126,9 +126,10 @@
                             </label>
                             <span id="ad-mobile-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);"></span>
                         </div>
-                        <input type="url" name="mobile_image_url" id="ad-mobile-url" class="nr-input" style="width:100%;" placeholder="Optional mobile-optimized banner URL">
+                        <input type="text" inputmode="url" name="mobile_image_url" id="ad-mobile-url" class="nr-input" style="width:100%;" placeholder="Optional mobile-optimized banner URL">
                     </div>
 
+                    <button type="button" class="nr-btn" id="preview-mobile">Preview mobile banner</button>
                     <div>
                         <label class="nr-label">Destination Sponsor URL *</label>
                         <input type="url" name="link_url" id="ad-link-url" class="nr-input" style="width:100%;" placeholder="https://sponsor-website.com">
@@ -143,7 +144,7 @@
                 <div class="nr-form-row-2">
                     <div style="min-width:0;">
                         <label class="nr-label">Slot Position</label>
-                        <select name="position" class="nr-select" style="width:100%;">
+                        <select name="position" aria-label="Slot position" class="nr-select" style="width:100%;">
                             <option value="header">Top Leaderboard (Header)</option>
                             <option value="between_sections">Homepage Mid-Page</option>
                             <option value="popup">Pop-up · once per session</option>
@@ -154,22 +155,23 @@
                     </div>
                     <div style="min-width:0;">
                         <label class="nr-label">Priority</label>
-                        <input type="number" name="priority" class="nr-input" style="width:100%;" value="10">
+                        <input type="number" name="priority" aria-label="Priority" class="nr-input" style="width:100%;" value="10">
                     </div>
                 </div>
 
                 <div class="nr-form-row-2">
                     <div style="min-width:0;">
-                        <label class="nr-label">Start Date (Optional)</label>
-                        <input type="datetime-local" name="starts_at" class="nr-input" style="width:100%;min-width:0;">
+                        <label class="nr-label">Starts (UTC)</label>
+                        <input type="datetime-local" name="starts_at" aria-label="Start time in UTC" class="nr-input" style="width:100%;min-width:0;">
                     </div>
                     <div style="min-width:0;">
-                        <label class="nr-label">End Date (Optional)</label>
-                        <input type="datetime-local" name="ends_at" class="nr-input" style="width:100%;min-width:0;">
+                        <label class="nr-label">Ends (UTC)</label>
+                        <input type="datetime-local" name="ends_at" aria-label="End time in UTC" class="nr-input" style="width:100%;min-width:0;">
                     </div>
                 </div>
 
-                <button type="submit" class="nr-btn nr-btn--primary">Launch Ad Placement</button>
+                <label><input type="checkbox" name="hold"> Save paused for approval</label>
+                <button type="submit" class="nr-btn nr-btn--primary">Save campaign</button>
             </form>
         </div>
     </div>
@@ -222,11 +224,7 @@
                             <span style="color:var(--nr-ink-muted);">{{ "{:,}".format(ad.views or 0) }} views &middot; {{ ad.ctr }}% CTR</span>
                         </td>
                         <td data-label="Status">
-                            {% if ad.is_active %}
-                            <span class="nr-badge nr-badge--published">Live</span>
-                            {% else %}
-                            <span class="nr-badge nr-badge--draft">Paused</span>
-                            {% endif %}
+                            <span class="nr-badge nr-badge--{{ 'published' if ad.is_live_now() else 'draft' }}">{{ ad.delivery_state }}</span>
                         </td>
                         <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                             <button type="button" class="nr-btn nr-btn--sm"
@@ -239,7 +237,9 @@
                                         "html_code": ad.html_code or "",
                                         "link_url": ad.link_url or "",
                                         "position": ad.position,
-                                        "priority": ad.priority or 0,
+                                        "starts_at": ad.starts_at.strftime('%Y-%m-%dT%H:%M') if ad.starts_at else '',
+                                    "ends_at": ad.ends_at.strftime('%Y-%m-%dT%H:%M') if ad.ends_at else '',
+                                    "priority": ad.priority or 0,
                                         "edit_url": url_for("admin.edit_ad", ad_id=ad.id)
                                     } | tojson }})'>Edit</button>
                             <form method="POST" action="{{ url_for('admin.toggle_ad', ad_id=ad.id) }}" style="display:inline;">
@@ -299,11 +299,11 @@
                 </div>
                 <div>
                     <label class="nr-label">Desktop Banner Image URL</label>
-                    <input type="url" name="image_url" id="edit-ad-image" class="nr-input" style="width:100%;">
+                    <input type="text" inputmode="url" name="image_url" id="edit-ad-image" class="nr-input" style="width:100%;">
                 </div>
                 <div>
                     <label class="nr-label">Mobile Banner Image URL (Optional)</label>
-                    <input type="url" name="mobile_image_url" id="edit-ad-mobile-image" class="nr-input" style="width:100%;">
+                    <input type="text" inputmode="url" name="mobile_image_url" id="edit-ad-mobile-image" class="nr-input" style="width:100%;">
                 </div>
                 <div>
                     <label class="nr-label">Destination Link URL</label>
@@ -314,6 +314,10 @@
                     <textarea name="html_code" id="edit-ad-html" class="nr-textarea" rows="3" style="width:100%;font-family:monospace;font-size:0.78rem;"></textarea>
                 </div>
                 <div>
+                    <div class="nr-form-row-2">
+                        <label>Starts (UTC)<input class="nr-input" type="datetime-local" name="starts_at" id="edit-start"></label>
+                        <label>Ends (UTC)<input class="nr-input" type="datetime-local" name="ends_at" id="edit-end"></label>
+                    </div>
                     <label class="nr-label">Priority</label>
                     <input type="number" name="priority" id="edit-ad-priority" class="nr-input" style="width:120px;">
                 </div>
@@ -342,7 +346,7 @@ function toggleAdFormat(fmt) {
 function previewAdImg(url) {
     const wrap = document.getElementById('ad-live-preview');
     const img = document.getElementById('ad-live-preview-img');
-    if (url && /^https?:\/\//i.test(url)) {
+    if (url && (url.startsWith('/uploads/') || /^https?:\/\//i.test(url))) {
         img.src = url;
         wrap.style.display = 'block';
     } else {
@@ -350,6 +354,14 @@ function previewAdImg(url) {
     }
 }
 
+document.getElementById('preview-mobile').onclick = function () {
+    const mobile = this.getAttribute('aria-pressed') !== 'true';
+    this.setAttribute('aria-pressed', String(mobile));
+    this.textContent = mobile ? 'Preview desktop banner' : 'Preview mobile banner';
+    const desktop = document.getElementById('ad-image-url').value;
+    previewAdImg(mobile ? document.getElementById('ad-mobile-url').value || desktop : desktop);
+    document.getElementById('ad-live-preview').style.maxWidth = mobile ? '320px' : '100%';
+};
 async function bindR2Upload(fileId, inputId, msgId, showPreview) {
     const f = document.getElementById(fileId);
     const m = document.getElementById(msgId);
@@ -359,6 +371,8 @@ async function bindR2Upload(fileId, inputId, msgId, showPreview) {
         m.textContent = 'Uploading to R2...';
         const fd = new FormData();
         fd.append('file', f.files[0]);
+        fd.append('purpose','advertisement');
+        fd.append('csrf_token', {{ csrf_token() | tojson }});
         try {
             const res = await fetch('{{ url_for("admin.upload_media") }}', { method: 'POST', body: fd });
             const data = await res.json();
@@ -379,6 +393,8 @@ bindR2Upload('ad-mobile-file', 'ad-mobile-url', 'ad-mobile-msg', false);
 
 function openEditAdModal(ad) {
     document.getElementById('edit-ad-form').action = ad.edit_url;
+    document.getElementById('edit-start').value = ad.starts_at;
+    document.getElementById('edit-end').value = ad.ends_at;
     document.getElementById('edit-ad-title').value = ad.title;
     document.getElementById('edit-ad-type').value = ad.ad_type;
     document.getElementById('edit-ad-position').value = ad.position;

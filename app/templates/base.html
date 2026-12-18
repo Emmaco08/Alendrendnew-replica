@@ -23,23 +23,36 @@
     <meta property="og:title" content="{{ self.title() | striptags }} | {{ site_name }}">
     <meta property="og:description" content="{{ site_description }}">
     <meta property="og:url" content="{{ canonical }}">
-    <meta property="og:image" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
-    <meta property="og:image:secure_url" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
+    <meta property="og:image" content="{{ site_url }}{{ url_for('main.og_site_image',v='2') }}">
+    <meta property="og:image:secure_url" content="{{ site_url }}{{ url_for('main.og_site_image',v='2') }}">
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="{{ site_name }} — Independent Breaking News &amp; Global Coverage">
+    {% if request.endpoint == 'main.index' %}
+    {% for variant in ['folio','signal','atlas'] if variant != (site_settings.og_card_style if site_settings.og_card_style != 'auto' else 'atlas') %}
+    <meta property="og:image" content="{{ site_url }}{{ url_for('main.og_site_image', style=variant) }}">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ site_name }} — {{ site_tagline }}">
+    {% endfor %}
+    {% endif %}
     <meta property="og:locale" content="en_GB">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{{ self.title() | striptags }} | {{ site_name }}">
     <meta name="twitter:description" content="{{ site_description }}">
-    <meta name="twitter:image:src" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
-    <meta name="twitter:image" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
+    <meta name="twitter:image:src" content="{{ site_url }}{{ url_for('main.og_site_image',v='2') }}">
+    <meta name="twitter:image" content="{{ site_url }}{{ url_for('main.og_site_image',v='2') }}">
     <meta name="twitter:image:alt" content="{{ site_name }}">
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
         "@type": "NewsMediaOrganization",
+        "@id": {{ (site_url ~ '/#publisher') | tojson }},
+        "publishingPrinciples": {{ (site_url ~ '/editorial-policy') | tojson }},
+        "correctionsPolicy": {{ (site_url ~ '/corrections') | tojson }},
+        "sameAs": {{ social_links | map(attribute='url') | list | tojson }},
         "name": {{ site_name | tojson }},
         "url": {{ site_url | tojson }},
         "logo": {
@@ -58,6 +71,8 @@
     {
         "@context": "https://schema.org",
         "@type": "WebSite",
+        "@id": {{ (site_url ~ '/#website') | tojson }},
+        "publisher": {"@id": {{ (site_url ~ '/#publisher') | tojson }}},
         "name": {{ site_name | tojson }},
         "url": {{ site_url | tojson }},
         "potentialAction": {
@@ -69,9 +84,19 @@
     </script>
     {% endblock %}
 
+    {% if request.endpoint == 'main.index' and hero_articles %}
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"ItemList","name":"Top stories","itemListElement":[
+        {% for news in hero_articles %}
+        {"@type":"ListItem","position":{{ loop.index }},"name":{{ news.title|tojson }},"url":{{ (site_url ~ '/article/' ~ news.slug)|tojson }}}{{ "," if not loop.last }}
+        {% endfor %}
+    ]}
+    </script>
+    {% endif %}
     <title>{% block title %}{{ site_name }}{% endblock %}{% if page is defined and page > 1 %} – Page {{ page }}{% endif %} | {{ site_name }}</title>
 
     <!-- Canonical URL -->
+    <link rel="alternate" type="application/rss+xml" title="{{ site_name }}" href="{{ site_url }}/feed.xml">
     <link rel="canonical" href="{{ canonical }}">
 
 
@@ -89,7 +114,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}?v=20">
 
-    {% if google_analytics_id %}
+    {% if google_analytics_id and not private_page %}
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ google_analytics_id }}"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -100,12 +125,12 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='c9cb72347bf0') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='69ba8a066318') }}">
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
     <a class="skip-link" href="#content">Skip to content</a>
-    {% set auth_screen = request.endpoint in ('auth.login','auth.register') %}
+    {% set auth_screen = request.endpoint in ('auth.login','auth.register','auth.redeem_invite') %}
     {% if not auth_screen %}
     <!-- Exact BBC Two-Tier Centered Monochrome Masthead -->
     {% include 'partials/header.html' %}
@@ -203,8 +228,11 @@
     {% endif %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=10"></script>
-    <script defer src="{{ url_for('static', filename='js/edition.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='154e4750685f') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/edition.js', v='15a61e6bd57e') }}"></script>
+    {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
+    <script defer src="{{ url_for('static', filename='js/player.js', v='164568d5e08f') }}"></script>
+    {% endif %}
     {% block extra_scripts %}{% endblock %}
 
     <!-- Sleek Single-Active-Slide BBC Ad Rotator -->

@@ -315,13 +315,16 @@
             <div class="nr-field">
                 <label class="nr-label" for="og_card_style">OpenGraph Social Share Card Style (1200&times;630)</label>
                 <select id="og_card_style" name="og_card_style" class="nr-select">
-                    <option value="auto" {% if (settings.og_card_style or 'auto') == 'auto' %}selected{% endif %}>Auto-Rotate All 6 Editorial Styles (Recommended)</option>
+                    <option value="auto" {% if (settings.og_card_style or 'auto') == 'auto' %}selected{% endif %}>Automatic editorial selection (Recommended)</option>
                     <option value="tilted-light" {% if settings.og_card_style == 'tilted-light' %}selected{% endif %}>Ivory · framed photograph</option>
                     <option value="cyber-dark" {% if settings.og_card_style in ('cyber-dark', 'broadcast-dark') %}selected{% endif %}>Navy · full height photograph</option>
                     <option value="bbc-broadcast" {% if settings.og_card_style in ('bbc-broadcast', 'bbc-editorial') %}selected{% endif %}>Full bleed · gold rule</option>
                     <option value="editorial-split" {% if settings.og_card_style in ('editorial-split', 'magazine-split') %}selected{% endif %}>Black and white · split</option>
                     <option value="crimson-breaking" {% if settings.og_card_style == 'crimson-breaking' %}selected{% endif %}>Crimson · breaking news</option>
                     <option value="glass-spotlight" {% if settings.og_card_style == 'glass-spotlight' %}selected{% endif %}>Evergreen · portrait</option>
+                    <option value="atlas" {% if settings.og_card_style == 'atlas' %}selected{% endif %}>Atlas · globe</option>
+                    <option value="folio" {% if settings.og_card_style == 'folio' %}selected{% endif %}>Folio · print edition</option>
+                    <option value="signal" {% if settings.og_card_style == 'signal' %}selected{% endif %}>Signal · yellow</option>
                 </select>
                 <span class="nr-help">Live previews:
                     <a href="{{ url_for('main.og_site_image', style='tilted-light') }}" target="_blank" rel="noopener">Light</a> &middot;
@@ -330,6 +333,9 @@
                     <a href="{{ url_for('main.og_site_image', style='editorial-split') }}" target="_blank" rel="noopener">Split</a> &middot;
                     <a href="{{ url_for('main.og_site_image', style='crimson-breaking') }}" target="_blank" rel="noopener">Breaking</a> &middot;
                     <a href="{{ url_for('main.og_site_image', style='glass-spotlight') }}" target="_blank" rel="noopener">Evergreen</a>
+                    {% for style in ['atlas','folio','signal'] %}
+                    · <a href="{{ url_for('main.og_site_image',style=style) }}" target="_blank" rel="noopener">{{ style|title }}</a>
+                    {% endfor %}
                 </span>
             </div>
             <div class="nr-field nr-field--full">

@@ -36,14 +36,14 @@
     {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
     <input type="search" name="search" class="nr-input" style="min-width:240px;flex:1;max-width:360px;"
            placeholder="Search story headline..." value="{{ current_search }}">
-    <select name="category" class="nr-select" onchange="this.form.submit()">
+    <select aria-label="Filter by desk" name="category" class="nr-select" onchange="this.form.submit()">
         <option value="">All News Desks</option>
         {% for cat in categories %}
         <option value="{{ cat.id }}" {% if current_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
         {% endfor %}
     </select>
     {% if authors %}
-    <select name="author" class="nr-select" onchange="this.form.submit()">
+    <select aria-label="Filter by author" name="author" class="nr-select" onchange="this.form.submit()">
         <option value="">All Journalists</option>
         {% for auth in authors %}
         <option value="{{ auth.id }}" {% if current_author == auth.id %}selected{% endif %}>{{ auth.name }}</option>
@@ -64,14 +64,14 @@
         <!-- Bulk Action Toolbar -->
         <div class="nr-card-head" style="background:var(--nr-surface-alt);flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-                <select name="action" id="bulk-action-select" class="nr-select">
+                <select aria-label="Bulk action" name="action" id="bulk-action-select" class="nr-select">
                     <option value="">Bulk Action...</option>
                     <option value="publish">Publish Selected</option>
                     <option value="unpublish">Unpublish (Move to Draft)</option>
                     <option value="category">Move to Desk</option>
                     <option value="delete">Delete Permanently</option>
                 </select>
-                <select name="new_category" id="bulk-cat-select" class="nr-select" style="display:none;">
+                <select aria-label="New desk" name="new_category" id="bulk-cat-select" class="nr-select" style="display:none;">
                     {% for cat in categories %}
                     <option value="{{ cat.id }}">{{ cat.name }}</option>
                     {% endfor %}
@@ -120,7 +120,10 @@
                             </div>
                         </td>
                         <td data-label="Desk"><span class="nr-badge nr-badge--draft">{{ art.category.name if art.category else 'General' }}</span></td>
-                        <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span></td>
+                        <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span>
+                            {% if art.status == 'scheduled' and art.publish_at %}<small>{{ art.publish_at.strftime('%d %b %H:%M UTC') }}</small>{% endif %}
+                            {% if art.status == 'ready' %}<small>On hold · reschedule in editor</small>{% endif %}
+                        </td>
                         <td data-label="Engagement" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
                             {{ st.get('views', 0) }} views &middot; {{ st.get('likes', 0) }} likes &middot; {{ st.get('comments', 0) }} cmts
                         </td>

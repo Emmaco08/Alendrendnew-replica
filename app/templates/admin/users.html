@@ -1,38 +1,29 @@
 {% extends 'admin/base_admin.html' %}
 
 {% block title %}Team &amp; Users{% endblock %}
-{% block page_title %}Team &amp; User Directory{% endblock %}
-
-{% block topbar_actions %}
-<button type="button" class="nr-btn nr-btn--sm" onclick="document.getElementById('invite-generator-card').scrollIntoView({behavior:'smooth'})">1-Time Invite Link</button>
-<button type="button" class="nr-btn nr-btn--primary" onclick="document.getElementById('create-user-modal').classList.add('is-open')">+ Add Admin / Staff</button>
-{% endblock %}
+{% block page_title %}Team &amp; users{% endblock %}
 
 {% block content %}
-
-<!-- Freshly Generated One-Time Invite Link Banner (Shown Once!) -->
-{% if fresh_invite_url %}
-<div class="nr-invite-banner" role="region" aria-label="New one-time invite link">
-    <div class="nr-invite-banner-head">
-        <div>
-            <span class="nr-badge nr-badge--superadmin" style="margin-right:0.45rem;">ONE-TIME LINK READY</span>
-            <strong>{{ fresh_invite_role }}</strong>
-            {% if fresh_invite_label %}<span style="color:#9CA3AF;font-size:0.82rem;"> &middot; {{ fresh_invite_label }}</span>{% endif %}
-        </div>
-        <span style="font-size:0.74rem;color:#FCD34D;font-weight:600;">Copy now &mdash; shown once for security</span>
+<section class="nr-card" id="invite-generator-card">
+    <div class="nr-card-head"><h2 class="nr-card-title">Invite a colleague</h2></div>
+    <div class="nr-card-body">
+        <form method="POST" action="{{ url_for('admin.create_invite_link') }}" class="team-invite">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Email address<input type="email" name="email" maxlength="155" autocomplete="off" required class="nr-input"></label>
+            <label>Newsroom role<select name="role" class="nr-select" required>
+                {% for role in ['reporter','author','editor','admin','superadmin'] if role != 'superadmin' or current_user.is_superadmin %}
+                <option value="{{ role }}">{{ role|title }}</option>
+                {% endfor %}
+            </select></label>
+            <button type="submit" class="nr-btn nr-btn--primary">Send invitation</button>
+        </form>
+        <p class="nr-muted-note">Access starts when the recipient verifies this address and accepts. The invitation expires in 72 hours.</p>
     </div>
-    <div class="nr-invite-url-row">
-        <input type="text" id="fresh-invite-url" class="nr-invite-url-input" value="{{ fresh_invite_url }}" readonly onclick="this.select()">
-        <button type="button" class="nr-btn nr-btn--primary" id="copy-invite-btn" onclick="copyFreshInvite()">Copy Link</button>
-    </div>
-</div>
-{% endif %}
-
-<!-- Search & Role Filter -->
+</section>
 <form method="GET" action="{{ url_for('admin.users') }}" class="nr-filter-bar">
     <input type="search" name="search" class="nr-input" style="min-width:240px;flex:1;max-width:360px;"
            placeholder="Search by name or email..." value="{{ search or '' }}">
-    <select name="role" class="nr-select" onchange="this.form.submit()">
+    <select name="role" class="nr-select" aria-label="Filter by role" onchange="this.form.submit()">
         <option value="">All Roles</option>
         {% for r, lbl in [('superadmin','Superadmin'), ('admin','Admin'), ('editor','Editor'), ('author','Author'), ('reporter','Reporter'), ('reader','Reader')] %}
         <option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ lbl }}</option>
@@ -104,10 +95,10 @@
                         </div>
                     </td>
                     <td data-label="Role">
-                        {% if u.id != current_user.id and (current_user.is_superadmin or u.role != 'superadmin') %}
+                        {% if u.role != 'reader' and u.id != current_user.id and (current_user.is_superadmin or u.role != 'superadmin') %}
                         <form method="POST" action="{{ url_for('admin.update_user_role', user_id=u.id) }}" style="display:inline-flex;align-items:center;gap:0.35rem;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <select name="role" class="nr-select" style="height:30px;padding:0 0.55rem;font-size:0.78rem;" onchange="this.form.submit()">
+                            <select name="role" class="nr-select" aria-label="Role for {{ u.name }}" style="height:30px;padding:0 0.55rem;font-size:0.78rem;" onchange="this.form.submit()">
                                 {% set role_choices = ('superadmin', 'admin', 'editor', 'author', 'reporter', 'reader') if current_user.is_superadmin else ('admin', 'editor', 'author', 'reporter', 'reader') %}
                                 {% for r in role_choices %}
                                 <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ 'Superadmin' if r == 'superadmin' else r|title }}</option>
@@ -165,53 +156,15 @@
     {% endif %}
 </div>
 
-<!-- One-Time Staff & Admin Invitation Link Generator -->
-<section class="nr-card" id="invite-generator-card">
-    <div class="nr-card-head">
-        <div>
-            <h2 class="nr-card-title">One-Time Admin &amp; Editor Invite Links</h2>
-            <p class="nr-muted-note" style="margin:0.15rem 0 0;">Generate a private single-use URL. The recipient signs in with Google or Email OTP and is promoted once — then the link locks permanently.</p>
-        </div>
-    </div>
-    <div class="nr-card-body">
-        <form method="POST" action="{{ url_for('admin.create_invite_link') }}" class="nr-invite-form-grid">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div>
-                <label class="nr-label">Grant Role</label>
-                <select name="role" class="nr-select" style="width:100%;">
-                    {% if current_user.is_superadmin %}
-                    <option value="superadmin">Super Administrator (Full executive control)</option>
-                    {% endif %}
-                    <option value="admin" {% if not current_user.is_superadmin %}selected{% endif %}>Administrator (Full newsroom access)</option>
-                    <option value="editor">Editor (Publish &amp; curate stories)</option>
-                    <option value="author">Author (Write &amp; publish own stories)</option>
-                    <option value="reporter">Reporter (Write drafts for review)</option>
-                </select>
-            </div>
-            <div>
-                <label class="nr-label">Label / Recipient Note</label>
-                <input type="text" name="label" class="nr-input" style="width:100%;" placeholder="e.g. Managing Editor — Lagos Desk">
-            </div>
-            <div>
-                <label class="nr-label">Expires After</label>
-                <select name="expires_hours" class="nr-select" style="width:100%;">
-                    <option value="24">24 Hours</option>
-                    <option value="72" selected>3 Days (72 Hours)</option>
-                    <option value="168">7 Days</option>
-                    <option value="720">30 Days</option>
-                </select>
-            </div>
-            <div>
-                <button type="submit" class="nr-btn nr-btn--dark" style="width:100%;">Generate 1-Time Link</button>
-            </div>
-        </form>
-
+<section class="nr-card">
+    <div class="nr-card-head"><h2 class="nr-card-title">Recent invitations</h2></div>
+    <div>
         {% if invites %}
         <div class="nr-table-wrap" style="margin-top:1.15rem;border-top:1px solid var(--nr-border);padding-top:0.85rem;">
             <table class="nr-table nr-table--responsive">
                 <thead>
                     <tr>
-                        <th>Label</th>
+                        <th>Recipient</th>
                         <th>Role</th>
                         <th>Status</th>
                         <th>Redeemed By</th>
@@ -222,12 +175,12 @@
                 <tbody>
                     {% for inv in invites %}
                     <tr>
-                        <td data-label="Label" style="font-weight:600;color:var(--nr-ink);">{{ inv.label or 'Newsroom Invite' }}</td>
+                        <td data-label="Recipient" style="font-weight:600;color:var(--nr-ink);">{{ inv.recipient or 'Legacy invitation' }}</td>
                         <td data-label="Role"><span class="nr-badge nr-badge--{{ inv.role }}">{{ inv.role_display }}</span></td>
                         <td data-label="Status">
                             {% if inv.is_used %}
                             <span class="nr-badge nr-badge--draft">Used</span>
-                            {% elif inv.is_expired %}
+                            {% elif inv.is_expired or not inv.recipient %}
                             <span class="nr-badge nr-badge--warning">Expired</span>
                             {% else %}
                             <span class="nr-badge nr-badge--published">Active (1-Use)</span>
@@ -259,58 +212,6 @@
         {% endif %}
     </div>
 </section>
-
-<!-- Create Admin / Editor / Staff Modal (With Optional Photo & Passwordless Support) -->
-<div class="nr-modal-backdrop" id="create-user-modal">
-    <div class="nr-modal">
-        <div class="nr-modal-head">
-            <h3>Add Admin, Editor or Newsroom Staff</h3>
-            <button type="button" class="nr-modal-close" onclick="document.getElementById('create-user-modal').classList.remove('is-open')">&times;</button>
-        </div>
-        <form method="POST" action="{{ url_for('admin.create_user') }}" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="nr-modal-body" style="display:flex;flex-direction:column;gap:0.85rem;">
-                <div>
-                    <label class="nr-label">Full Name *</label>
-                    <input type="text" name="name" class="nr-input" style="width:100%;" placeholder="e.g. Amina Bello" required>
-                </div>
-                <div>
-                    <label class="nr-label">Email Address *</label>
-                    <input type="email" name="email" class="nr-input" style="width:100%;" placeholder="amina@psgglobalmedia.com.ng" required>
-                </div>
-                <div>
-                    <label class="nr-label">Newsroom Role *</label>
-                    <select name="role" class="nr-select" style="width:100%;">
-                        {% if current_user.is_superadmin %}
-                        <option value="superadmin">Super Administrator (Full executive control)</option>
-                        {% endif %}
-                        <option value="admin">Administrator (Full Newsroom access)</option>
-                        <option value="editor" selected>Editor (Publishes all stories, curates front page)</option>
-                        <option value="author">Author (Writes &amp; publishes own stories)</option>
-                        <option value="reporter">Reporter (Writes drafts, submits for review)</option>
-                        <option value="reader">Reader (Standard subscriber)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="nr-label">BBC Correspondent Profile Photo <span style="font-weight:400;color:var(--nr-ink-muted);">(optional &mdash; shown on articles &amp; header)</span></label>
-                    <input type="file" name="avatar" accept="image/*" class="nr-input" style="width:100%;padding:0.4rem;">
-                </div>
-                <div>
-                    <label class="nr-label">Editorial Bio / Beat <span style="font-weight:400;color:var(--nr-ink-muted);">(optional)</span></label>
-                    <textarea name="bio" rows="2" class="nr-textarea" style="width:100%;" placeholder="e.g. Senior Politics &amp; Economy Correspondent in Abuja."></textarea>
-                </div>
-                <div>
-                    <label class="nr-label">Optional Staff Password <span style="font-weight:400;color:var(--nr-ink-muted);">(leave blank &mdash; Google &amp; Email OTP work automatically)</span></label>
-                    <input type="password" name="password" class="nr-input" style="width:100%;" minlength="8" placeholder="Leave blank for passwordless sign-in">
-                </div>
-            </div>
-            <div class="nr-modal-foot">
-                <button type="button" class="nr-btn" onclick="document.getElementById('create-user-modal').classList.remove('is-open')">Cancel</button>
-                <button type="submit" class="nr-btn nr-btn--primary">Create Staff Account</button>
-            </div>
-        </form>
-    </div>
-</div>
 
 <!-- Edit Staff Profile & BBC Avatar Modal -->
 <div class="nr-modal-backdrop" id="edit-profile-modal">
@@ -393,20 +294,5 @@ function openEditProfileModal(btn) {
     document.getElementById('edit-profile-modal').classList.add('is-open');
 }
 
-function copyFreshInvite() {
-    const inp = document.getElementById('fresh-invite-url');
-    const btn = document.getElementById('copy-invite-btn');
-    if (!inp) return;
-    inp.select();
-    inp.setSelectionRange(0, 99999);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(inp.value).then(() => {
-            if (btn) { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy Link'; }, 2000); }
-        });
-    } else {
-        document.execCommand('copy');
-        if (btn) { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy Link'; }, 2000); }
-    }
-}
 </script>
 {% endblock %}

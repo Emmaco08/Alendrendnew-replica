@@ -11,10 +11,7 @@
         <span>Curate Front Page</span>
     </button>
 </form>
-<button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="document.getElementById('mission-launch-btn').click()">
-    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-    <span>Start batch</span>
-</button>
+<a class="nr-btn nr-btn--sm nr-btn--primary" href="{{ url_for('admin.articles',status='draft') }}">All drafts</a>
 {% endblock %}
 
 {% block content %}
@@ -28,7 +25,7 @@
             <label class="review-check"><input id="review-first" type="checkbox" checked {% if settings.ai_auto_publish != '1' %}disabled{% endif %}> Save manual runs as drafts for review</label>
         </div>
         <div class="nr-settings-domain-pill">
-            <span>NVIDIA NIM Engine</span>
+            <span>Writing model</span>
             <strong>
                 {% if has_nvidia_key %}
                 <span class="nr-live-dot" aria-hidden="true"></span>
@@ -77,13 +74,13 @@
             <label class="nr-dark-label" for="mission-source">Source</label>
             <select id="mission-source" class="nr-dark-select">
                 <option value="">Active sources ({{ sources|selectattr('is_active')|list|length }})</option>
-                {% for s in sources %}
+                {% for s in sources if s.is_active %}
                 <option value="{{ s.id }}">[{{ 'NG' if s.region == 'nigeria' else 'GLOBAL' }}] {{ s.name }}</option>
                 {% endfor %}
             </select>
         </div>
         <div style="display:flex;gap:0.45rem;">
-            <button type="button" id="mission-launch-btn" onclick="startLiveBatch()" class="nr-btn" style="flex:1;height:38px;background:#FFFFFF;color:#0C0E12;border-color:#FFFFFF;">
+            <button type="button" id="mission-launch-btn" onclick="startLiveBatch()" class="nr-btn" style="flex:1;height:38px;background:#FFFFFF;color:#0e0e0e;border-color:#FFFFFF;">
                 <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                 <span>Start batch</span>
             </button>
@@ -94,13 +91,13 @@
     </div>
 
     <!-- Live Streaming Output Feed -->
-    <div id="mission-console" style="display:none;margin-top:1.1rem;padding:1rem;background:#151820;border:1px solid rgba(255,255,255,0.1);border-radius:8px;">
+    <div id="mission-console" style="display:none;margin-top:1.1rem;padding:1rem;background:#181818;border:1px solid rgba(255,255,255,0.1);border-radius:8px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.65rem;">
             <strong role="status" id="mission-status-text" style="font-size:0.84rem;color:#FFFFFF;font-weight:600;">Initializing AI desk...</strong>
-            <span id="mission-counter" style="font-size:0.78rem;font-weight:600;color:#9CA3AF;font-variant-numeric:tabular-nums;">0 / 0</span>
+            <span id="mission-counter" style="font-size:0.78rem;font-weight:600;color:#a2a2a2;font-variant-numeric:tabular-nums;">0 / 0</span>
         </div>
         <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:99px;overflow:hidden;margin-bottom:0.9rem;">
-            <div id="mission-progress-bar" style="height:100%;width:0%;background:#10B981;border-radius:99px;transition:width 240ms ease;"></div>
+            <div id="mission-progress-bar" style="height:100%;width:0%;background:#808080;border-radius:99px;transition:width 240ms ease;"></div>
         </div>
         <div id="mission-results-list" style="display:flex;flex-direction:column;gap:0.55rem;max-height:380px;overflow-y:auto;"></div>
     </div>
@@ -134,11 +131,11 @@
     </div>
     <div class="nr-kpi">
         <div class="nr-kpi-top">
-            <span class="nr-kpi-label">AI Stories Published</span>
+            <span class="nr-kpi-label">Stories created</span>
             <span class="nr-kpi-dot" aria-hidden="true"></span>
         </div>
         <div class="nr-kpi-value">{{ total_generated }}</div>
-        <div class="nr-kpi-sub">Semantic dedup protection on</div>
+        <div class="nr-kpi-sub">Includes drafts and published stories</div>
     </div>
 </div>
 
@@ -148,6 +145,7 @@
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35"/></svg>
         <span>Headlines</span>
     </button>
+    <button type="button" class="nr-subtab" aria-pressed="false" data-tab="review" onclick="switchAiTab('review', this)">Review ({{ review_queue|length }})</button>
     <button type="button" class="nr-subtab" aria-pressed="false" data-tab="sources" onclick="switchAiTab('sources', this)">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"/></svg>
         <span>News Sources ({{ sources|length }})</span>
@@ -161,6 +159,37 @@
         <span>Activity Logs ({{ recent_logs|length }})</span>
     </button>
 </div>
+
+<section class="nr-tab-pane nr-card" id="ai-pane-review" hidden>
+    <div class="nr-card-head">
+        <h2>Ready for review</h2>
+        <input class="nr-input desk-filter" type="search" placeholder="Find a draft or source" aria-label="Find a draft or source" data-filter="#review-rows">
+    </div>
+    <div class="nr-table-wrap">
+        <table class="nr-table nr-table--responsive">
+            <thead><tr><th>Story</th><th>Source</th><th>Checks</th><th>Actions</th></tr></thead>
+            <tbody id="review-rows">
+            {% for draft, log in review_queue %}
+                <tr>
+                    <td data-label="Story"><strong>{{ draft.title }}</strong><p>{{ draft.get_excerpt(130) }}</p></td>
+                    <td data-label="Source">
+                        {% if log.source_url.startswith(('https://','http://')) %}
+                        <a target="_blank" rel="noopener noreferrer" href="{{ log.source_url }}">{{ log.source_name }} ↗</a>
+                        {% else %}{{ log.source_name }}{% endif %}
+                    </td>
+                    <td data-label="Checks">
+                        {% if not draft.featured_image %}Missing photo<br>{% elif not draft.featured_image_alt %}Missing alt text<br>{% endif %}
+                        {% if not draft.category_id %}Choose a desk<br>{% endif %}
+                        {% if not draft.ai_summary %}Add summary<br>{% endif %}
+                        Verify facts and attribution
+                    </td>
+                    <td data-label="Actions"><a class="nr-btn" href="{{ url_for('admin.edit_article', article_id=draft.id) }}">Review draft</a></td>
+                </tr>
+            {% else %}<tr><td colspan="4">No drafts awaiting review.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
 
 <!-- TAB 1: LIVE BREAKING WIRE SCOUT + WRITE FROM ANY URL -->
 <div class="nr-tab-pane" id="ai-pane-scout">
@@ -192,7 +221,7 @@
                     <span id="scout-count-label" style="font-size:0.8rem;font-weight:600;color:var(--nr-ink);">0 selected</span>
                     <div style="display:flex;gap:0.45rem;align-items:center;">
                         <select id="scout-placement" aria-label="Headline placement" class="nr-select" style="height:30px;font-size:0.75rem;padding:0 0.55rem;">
-                            <option value="auto">AI Auto-Place</option>
+                            <option value="auto">Automatic</option>
                             <option value="breaking">Force Breaking</option>
                             <option value="hero_lead">Force Hero Lead</option>
                             <option value="spotlight">Force Spotlight</option>
@@ -215,7 +244,7 @@
                     <h2>From a link</h2>
                 </div>
                 <div class="nr-card-body">
-                    <form method="POST" action="{{ url_for('admin.ai_newsroom_write_url') }}" style="display:flex;flex-direction:column;gap:0.9rem;" onsubmit="this.querySelector('button[type=submit]').textContent='AI Reading & Writing...'; this.querySelector('button[type=submit]').disabled=true;">
+                    <form method="POST" action="{{ url_for('admin.ai_newsroom_write_url') }}" style="display:flex;flex-direction:column;gap:0.9rem;" onsubmit="if (!document.getElementById('review-first').checked && !confirm('Publish this story directly to the site?')) return false; this.querySelector('button[type=submit]').textContent='Preparing story…'; this.querySelector('button[type=submit]').disabled=true;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div>
                             <label class="nr-label" for="direct_url">News Article URL *</label>
@@ -300,14 +329,14 @@
                 </div>
                 <div>
                     <label class="nr-label">Region</label>
-                    <select name="region" class="nr-select" style="width:100%;">
+                    <select aria-label="Source region" name="region" class="nr-select" style="width:100%;">
                         <option value="nigeria">Nigeria</option>
                         <option value="international">International</option>
                     </select>
                 </div>
                 <div>
                     <label class="nr-label">Default Desk</label>
-                    <select name="category_slug" class="nr-select" style="width:100%;">
+                    <select aria-label="Default desk" name="category_slug" class="nr-select" style="width:100%;">
                         <option value="">AI Auto-Classify</option>
                         {% for cat in categories %}
                         <option value="{{ cat.slug }}">{{ cat.name }}</option>
@@ -384,7 +413,7 @@
                 <div class="nr-switch-grid">
                     <label class="nr-switch-card">
                         <div>
-                            <div class="nr-switch-title">AI Smart Front-Page Placement</div>
+                            <div class="nr-switch-title">Automatic placement</div>
                             <div class="nr-switch-desc">Scores every story (1–100) and automatically routes urgent news into Breaking Ticker, Hero Lead, Dark Spotlight, or News Desks.</div>
                         </div>
                         <input type="checkbox" name="ai_smart_placement" {% if settings.ai_smart_placement == '1' %}checked{% endif %}>
@@ -470,15 +499,19 @@
                         </select>
                     </div>
                     <div class="nr-field">
+                        {% if settings.ai_nvidia_api_key %}
+                        <label><input type="checkbox" name="clear_ai_key"> Remove saved key</label>
+                        <p>Leave the field blank to keep the saved key.</p>
+                        {% endif %}
                         <label class="nr-label" for="ai_nvidia_api_key">NVIDIA API Key Override (Optional)</label>
-                        <input type="password" id="ai_nvidia_api_key" name="ai_nvidia_api_key" class="nr-input" value="{{ settings.ai_nvidia_api_key }}" placeholder="{% if env_has_key %}Using encrypted Vercel NVIDIA_API_KEY{% else %}nvapi-...{% endif %}" autocomplete="off">
+                        <input type="password" id="ai_nvidia_api_key" name="ai_nvidia_api_key" class="nr-input" value="" autocomplete="new-password" placeholder="{% if env_has_key %}Using encrypted Vercel NVIDIA_API_KEY{% else %}nvapi-...{% endif %}" autocomplete="off">
                     </div>
                     <div class="nr-field nr-field--full">
                         <label class="nr-label" for="ai_tone">Editorial Voice &amp; Brand Identity</label>
                         <input type="text" id="ai_tone" name="ai_tone" class="nr-input" value="{{ settings.ai_tone }}">
                     </div>
                     <div class="nr-field nr-field--full">
-                        <label class="nr-label" for="ai_training_playbook">AI Journalist Training Playbook</label>
+                        <label class="nr-label" for="ai_training_playbook">Editorial guidelines</label>
                         <textarea id="ai_training_playbook" name="ai_training_playbook" class="nr-textarea" rows="8">{{ settings.ai_training_playbook }}</textarea>
                         <span class="nr-help">Edit these rules anytime to shape how PSG Global Media's AI evaluates breaking news, angles Nigerian &amp; global coverage, and assigns front-page slots.</span>
                     </div>
@@ -496,7 +529,7 @@
 <div class="nr-tab-pane" id="ai-pane-logs" hidden>
     <section class="nr-card">
         <div class="nr-card-head">
-            <h2>AI Editorial Activity &amp; Placement Decisions</h2>
+            <h2>Recent activity</h2>
             <span class="nr-muted-note">Most recent autonomous publishing actions</span>
         </div>
         <div class="nr-table-wrap">
@@ -587,37 +620,48 @@ function placementBadgeHtml(placement, score) {
 function appendMissionCard(art) {
     const list = document.getElementById('mission-results-list');
     const row = document.createElement('div');
-    row.style.cssText = 'display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:0.8rem;align-items:center;padding:0.7rem;background:#1C202B;border:1px solid rgba(255,255,255,0.08);border-radius:8px;';
+    row.style.cssText = 'display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:0.8rem;align-items:center;padding:0.7rem;background:#202020;border:1px solid rgba(255,255,255,0.08);border-radius:8px;';
     const thumb = art.image
-        ? `<img src="${esc(art.image)}" alt="" style="width:72px;height:46px;object-fit:cover;display:block;background:#0C0E12;border-radius:5px;">`
-        : `<div style="width:72px;height:46px;background:#0C0E12;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#6B7280;font-size:0.65rem;font-weight:700;">PSG</div>`;
+        ? `<img src="${esc(art.image)}" alt="" style="width:72px;height:46px;object-fit:cover;display:block;background:#0e0e0e;border-radius:5px;">`
+        : `<div style="width:72px;height:46px;background:#0e0e0e;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#727272;font-size:0.65rem;font-weight:700;">PSG</div>`;
     row.innerHTML = `
         ${thumb}
         <div style="min-width:0;">
             <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.25rem;">
                 <strong>${esc(art.status)}</strong> ${placementBadgeHtml(art.placement, art.importance_score)}
-                <span style="font-size:0.72rem;color:#9CA3AF;font-weight:500;">${esc(art.category)} &middot; ${esc(art.source)} &middot; ${esc(art.media)}</span>
+                <span style="font-size:0.72rem;color:#a2a2a2;font-weight:500;">${esc(art.category)} &middot; ${esc(art.source)} &middot; ${esc(art.media)}</span>
             </div>
             <div style="font-size:0.9rem;font-weight:600;color:#FFFFFF;line-height:1.3;">${esc(art.title)}</div>
-            <div style="font-size:0.74rem;color:#9CA3AF;margin-top:0.15rem;">${esc(art.placement_reason)}</div>
+            <div style="font-size:0.74rem;color:#a2a2a2;margin-top:0.15rem;">${esc(art.placement_reason)}</div>
         </div>
         <div style="display:flex;gap:0.35rem;">
-            <a href="${esc(art.url)}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm" style="background:#FFFFFF;color:#0C0E12;border-color:#FFFFFF;">View</a>
+            <a href="${esc(art.url)}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm" style="background:#FFFFFF;color:#0e0e0e;border-color:#FFFFFF;">View</a>
             <a href="${esc(art.edit_url)}" class="nr-btn nr-btn--sm" style="background:rgba(255,255,255,0.08);color:#FFFFFF;border-color:rgba(255,255,255,0.16);">Edit</a>
         </div>
     `;
     list.prepend(row);
+    if (art.status === 'draft') {
+        const queue = document.getElementById('review-rows');
+        queue.querySelector('td[colspan]')?.parentElement.remove();
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td data-label="Story"><strong>${esc(art.title)}</strong></td>
+          <td data-label="Source">${esc(art.source)}</td><td data-label="Checks">Verify facts and attribution</td>
+          <td data-label="Actions"><a class="nr-btn" href="${esc(art.edit_url)}">Review draft</a></td>`;
+        queue.prepend(tr);
+        document.querySelector('[data-tab=review]').textContent = 'Review (' + queue.rows.length + ')';
+    }
 }
 
 function appendMissionNote(msg, isErr) {
     const list = document.getElementById('mission-results-list');
     const row = document.createElement('div');
-    row.style.cssText = `padding:0.6rem 0.8rem;font-size:0.79rem;font-weight:500;border-radius:6px;border:1px solid ${isErr ? 'rgba(239,68,68,0.35)' : 'rgba(255,255,255,0.1)'};background:${isErr ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.04)'};color:${isErr ? '#FCA5A5' : '#D1D5DB'};`;
-    row.textContent = msg;
+    row.className = 'batch-message';
+    row.textContent = isErr ? 'Error · ' + msg : msg;
     list.prepend(row);
 }
 
 async function runLiveMission(total, regionMode, placementOverride, sourceId) {
+    if (document.getElementById('mission-launch-btn').disabled) return;
     const draftOnly = document.getElementById('review-first').checked;
     if (!draftOnly && !confirm('Publish this batch directly to the site?')) return;
     batchAbort = false;
@@ -641,7 +685,7 @@ async function runLiveMission(total, regionMode, placementOverride, sourceId) {
             statusEl.textContent = `Stopped by editor after creating ${created} story(s).`;
             break;
         }
-        statusEl.textContent = `AI Agent researching, writing & placing story ${i} of ${total}...`;
+        statusEl.textContent = `Preparing story ${i} of ${total}...`;
         counterEl.textContent = `${created} / ${total}`;
         barEl.style.width = `${Math.round(((i - 1) / total) * 100)}%`;
 
@@ -680,7 +724,9 @@ async function runLiveMission(total, regionMode, placementOverride, sourceId) {
         barEl.style.width = `${Math.round((i / total) * 100)}%`;
     }
 
-    if (!batchAbort) {
+    if (batchAbort) {
+        statusEl.textContent = `Stopped · ${created} of ${total} created`;
+    } else {
         statusEl.textContent = `Batch complete · ${created} of ${total} created`;
         barEl.style.width = '100%';
     }
@@ -733,8 +779,8 @@ async function scanLiveWires() {
             tb.style.display = 'flex';
             box.innerHTML = scoutItemsCache.map((it, idx) => `
                 <label style="display:grid;grid-template-columns:18px 66px minmax(0,1fr);gap:0.7rem;align-items:center;padding:0.6rem 0.7rem;border:1px solid var(--nr-border);border-radius:7px;cursor:pointer;background:#FFFFFF;">
-                    <input type="checkbox" class="scout-cb" value="${idx}" onchange="updateScoutCount()" style="width:16px;height:16px;accent-color:#0F1115;">
-                    ${it.image ? `<img src="${esc(it.image)}" alt="" style="width:66px;height:42px;object-fit:cover;border-radius:5px;background:#14171D;">` : `<span style="width:66px;height:42px;border-radius:5px;background:#14171D;color:#9CA3AF;display:flex;align-items:center;justify-content:center;font-size:0.62rem;font-weight:700;">WIRE</span>`}
+                    <input type="checkbox" class="scout-cb" value="${idx}" onchange="updateScoutCount()" style="width:16px;height:16px;accent-color:#111111;">
+                    ${it.image ? `<img src="${esc(it.image)}" alt="" style="width:66px;height:42px;object-fit:cover;border-radius:5px;background:#171717;">` : `<span style="width:66px;height:42px;border-radius:5px;background:#171717;color:#a2a2a2;display:flex;align-items:center;justify-content:center;font-size:0.62rem;font-weight:700;">WIRE</span>`}
                     <div style="min-width:0;">
                         <div style="font-size:0.86rem;font-weight:600;line-height:1.3;color:var(--nr-ink);">${esc(it.title)}</div>
                         <div style="font-size:0.72rem;color:var(--nr-ink-muted);margin-top:0.2rem;display:flex;align-items:center;gap:0.4rem;">
@@ -778,11 +824,13 @@ function updateScoutCount() {
 }
 
 async function writeScoutedStories() {
-    const checked = Array.from(document.querySelectorAll('.scout-cb:checked')).map(cb => scoutItemsCache[parseInt(cb.value, 10)]).filter(Boolean);
+    const selected = Array.from(document.querySelectorAll('.scout-cb:checked'));
+    const checked = selected.map(cb => scoutItemsCache[Number(cb.value)]);
     if (!checked.length) {
-        if (window.nrToast) window.nrToast('Check at least one headline first.', 'warning');
+        if (window.nrToast) window.nrToast('Select at least one headline.', 'warning');
         return;
     }
+    if (document.getElementById('mission-launch-btn').disabled) return;
     const draftOnly = document.getElementById('review-first').checked;
     if (!draftOnly && !confirm('Publish selected headlines directly to the site?')) return;
     const placement = document.getElementById('scout-placement').value || 'auto';
@@ -796,8 +844,15 @@ async function writeScoutedStories() {
     consoleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     btn.disabled = true;
 
+    batchAbort = false;
+    const stop = document.getElementById('mission-stop-btn');
+    const launch = document.getElementById('mission-launch-btn');
+    const scan = document.getElementById('scout-scan-btn');
+    stop.style.display = 'inline-flex';
+    launch.disabled = scan.disabled = true;
+    selected.forEach(box => box.disabled = true);
     let done = 0;
-    for (let i = 0; i < checked.length; i++) {
+    for (let i = 0; i < checked.length && !batchAbort; i++) {
         const it = checked[i];
         statusEl.textContent = `Writing selected story ${i + 1} of ${checked.length}: "${it.title.slice(0, 55)}..."`;
         counterEl.textContent = `${done} / ${checked.length}`;
@@ -818,6 +873,8 @@ async function writeScoutedStories() {
             const data = await res.json();
             if (data.ok && data.article) {
                 done++;
+                selected[i].checked = false;
+                selected[i].closest('label').remove();
                 appendMissionCard(data.article);
             } else {
                 appendMissionNote(`Could not write "${it.title.slice(0, 45)}": ${data.error || 'Error'}`, true);
@@ -829,7 +886,11 @@ async function writeScoutedStories() {
         barEl.style.width = `${Math.round(((i + 1) / checked.length) * 100)}%`;
     }
 
-    statusEl.textContent = `Selection complete · ${done} of ${checked.length} created`;
+    launch.disabled = scan.disabled = false;
+    selected.forEach(box => box.disabled = false);
+    stop.style.display = 'none';
+    updateScoutCount();
+    statusEl.textContent = `${batchAbort ? 'Stopped' : 'Finished'} · ${done} of ${checked.length} created. ${checked.length - done} remaining.`;
     btn.disabled = false;
 }
 

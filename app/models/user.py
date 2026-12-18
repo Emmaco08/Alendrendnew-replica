@@ -69,15 +69,15 @@ class User(UserMixin, db.Model):
         if self.role == 'editor':
             return True
         if self.role in ('author', 'reporter') and article.author_id == self.id:
-            return True
+            return self.role == 'author' or article.status in ('draft', 'review')
         return False
     
     def can_publish(self, article):
         """Check if user can publish an article."""
-        if self.role in ('superadmin', 'admin', 'editor', 'author'):
+        if self.role in ('superadmin', 'admin', 'editor'):
             return True
-        if self.role == 'reporter' and article.author_id == self.id:
-            return False  # Reporter submits for review, can't publish
+        if self.role == 'author':
+            return article.author_id == self.id
         return False
     
     def can_delete(self, article):

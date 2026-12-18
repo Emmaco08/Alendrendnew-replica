@@ -507,3 +507,20 @@ def unsubscribe_brevo_contact(email: str, settings: dict | None = None) -> None:
             resp.read()
     except Exception:
         pass
+
+
+def send_staff_invitation(email, role, link, settings):
+    cfg = resolve_brevo_config(settings)
+    subject = f"Join {cfg['site_name']} as {role}"
+    body = f"""
+        <h1 style="font-size:28px;line-height:1.16">Join the newsroom</h1>
+        <p>You’ve been invited to work as <strong>{_e(role)}</strong> at {_e(cfg['site_name'])}.</p>
+        <p>Sign in with {_e(email)} to review and accept your invitation.</p>
+        <p style="margin:32px 0"><a href="{_e(link)}" style="background:#111;color:white;
+        padding:14px 20px;font-weight:bold;text-decoration:none">Review invitation</a></p>
+        <p>This private link expires in 72 hours and works once. If you weren’t expecting it, ignore this email.</p>"""
+    return send_brevo_email(
+        to_email=email, subject=subject, settings=settings, tags=['staff-invitation'],
+        html_content=_bbc_email_shell(preheader=subject, body_html=body, cfg=cfg, edition_label='INVITATION'),
+        text_content=f'{subject}. Sign in with {email} within 72 hours to accept. {link}',
+    )

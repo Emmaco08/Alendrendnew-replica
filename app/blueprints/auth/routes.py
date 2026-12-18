@@ -52,7 +52,8 @@ EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
 
 
 def _safe_next_url(candidate: str | None) -> str | None:
-    if candidate and candidate.startswith('/') and not candidate.startswith('//'):
+    if (candidate and candidate.startswith('/') and not candidate.startswith('//')
+            and '\\' not in candidate and not any(ord(c) < 32 for c in candidate)):
         return candidate
     return None
 
@@ -135,18 +136,6 @@ def _maybe_subscribe_and_welcome(email: str, first_name: str, source: str, setti
         pass
 
 
-def _get_auth_showcase_story():
-    """Return latest published featured article for the right-hand BBC editorial auth showcase."""
-    try:
-        return (
-            Article.query.filter_by(status='published')
-            .order_by(Article.is_featured.desc(), Article.published_at.desc())
-            .first()
-        )
-    except Exception:
-        return None
-
-
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
     """BBC-style Sign In (Passwordless Email OTP + Google Sign-In + Staff password fallback)."""
@@ -161,6 +150,10 @@ def login():
 
         user = User.query.filter_by(email=email).first()
         if user and password and user.check_password(password):
+            # Never grant invited staff access using a pre-existing reader password.
+            if user.is_staff and AdminInviteToken.query.filter_by(used_by_id=user.id, is_used=True).first():
+                flash('Use your email code or Google to sign in to the newsroom.', 'info')
+                return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
             if not user.is_active:
                 flash('Your account has been deactivated.', 'error')
                 return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
@@ -181,25 +174,6 @@ def register():
     if current_user.is_authenticated:
         return redirect(url_for('main.index'))
 
-
-    # Keep backwards compatibility if a legacy form POSTs with password
-    if request.method == 'POST' and request.form.get('password'):
-        name = request.form.get('name', '').strip()
-        email = request.form.get('email', '').strip().lower()
-        password = request.form.get('password', '')
-        if not name or len(name) < 2 or not EMAIL_RE.match(email) or len(password) < 8:
-            flash('Please provide a valid name, email, and 8+ character password — or use instant Email Code sign-up.', 'error')
-            return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''))
-        if User.query.filter_by(email=email).first():
-            flash('An account with this email already exists. Sign in with your email code.', 'info')
-            return redirect(url_for('auth.login'))
-        user = User(name=name, email=email, role='reader', is_active=True)
-        user.set_password(password)
-        db.session.add(user)
-        db.session.commit()
-        login_user(user, remember=True)
-        flash(f'Welcome to {current_app.config.get("SITE_NAME", "PSG Global Media")}!', 'success')
-        return redirect(url_for('main.index'))
 
     return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''))
 
@@ -341,7 +315,7 @@ def logout():
     """User logout."""
     logout_user()
     flash('You have been signed out.', 'info')
-    return redirect(url_for('main.index'))
+    return redirect(_safe_next_url(request.args.get('next')) or url_for('main.index'))
 
 
 @auth_bp.route('/google')
@@ -420,7 +394,7 @@ def google_callback():
         return redirect(url_for('auth.login'))
 
     email = (user_info.get('email') or '').strip().lower()
-    if not email or not EMAIL_RE.match(email):
+    if not email or not EMAIL_RE.match(email) or user_info.get('email_verified') is not True:
         flash('Google did not share a valid email address.', 'error')
         return redirect(url_for('auth.login'))
 
@@ -466,10 +440,9 @@ def redeem_invite(token):
     GET never consumes the token (protects against link-preview crawlers); POST atomically consumes it once.
     """
     invite = AdminInviteToken.find_by_token(token)
-    showcase_story = _get_auth_showcase_story()
     invite_path = url_for('auth.redeem_invite', token=token)
 
-    if not invite:
+    if not invite or not invite.recipient:
         state = 'invalid'
     elif invite.is_used:
         state = 'used'
@@ -487,7 +460,6 @@ def redeem_invite(token):
                 token=token,
                 invite_path=invite_path,
                 state=state,
-                showcase_story=showcase_story,
             )
 
         if not current_user.is_authenticated:
@@ -517,5 +489,4 @@ def redeem_invite(token):
         token=token,
         invite_path=invite_path,
         state=state,
-        showcase_story=showcase_story,
     )

@@ -129,7 +129,12 @@ class EmailOTP(db.Model):
             db.session.commit()
             return False, f"Incorrect verification code. {remaining} attempt(s) remaining.", None
 
-        otp.is_used = True
+        claimed = cls.query.filter(
+            cls.id == otp.id, cls.is_used.is_(False), cls.expires_at > now, cls.attempts < 5,
+        ).update({cls.is_used: True}, synchronize_session=False)
+        if claimed != 1:
+            db.session.rollback()
+            return False, "This code is no longer active. Request another code.", None
         db.session.commit()
         return True, "Verified", otp
 
@@ -261,7 +266,7 @@ class AdminInviteToken(db.Model):
         """Generate a cryptographic one-time invite token and store only its SHA-256 hash."""
         clean_role = (role or 'superadmin').strip().lower()
         if clean_role not in cls.VALID_ROLES:
-            clean_role = 'admin'
+            raise ValueError('Unknown invitation role')
         raw_token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         invite = cls(
@@ -283,21 +288,36 @@ class AdminInviteToken(db.Model):
             return None
         return cls.query.filter_by(token_hash=_hash_invite_token(raw_token)).first()
 
+    @property
+    def recipient(self):
+        # Reuse the existing label column so no live schema migration is needed.
+        return self.label[5:] if self.label and self.label.startswith('mail:') else None
+
     def redeem(self, user) -> tuple[bool, str]:
         """Atomically consume this one-time invite and promote `user`."""
         now = datetime.now(timezone.utc)
         if self.is_expired:
             return False, 'This invitation link has expired.'
 
+        issuer = self.created_by
+        if (not issuer or not issuer.is_active or not issuer.is_admin
+                or self.role not in self.VALID_ROLES
+                or (self.role == 'superadmin' and not issuer.is_superadmin)):
+            return False, 'The sender no longer has permission to grant this role.'
+        if (not user.is_active or not user.email_verified or user.is_staff
+                or self.recipient != user.email.lower()):
+            return False, 'Sign in with the verified reader account that received this invitation.'
+
         # Atomic conditional UPDATE prevents race-condition double redemption
         updated = (
             db.session.query(AdminInviteToken)
-            .filter(AdminInviteToken.id == self.id, AdminInviteToken.is_used == False)
+            .filter(AdminInviteToken.id == self.id, AdminInviteToken.is_used.is_(False),
+                    AdminInviteToken.expires_at > now)
             .update({
                 AdminInviteToken.is_used: True,
                 AdminInviteToken.used_by_id: user.id,
                 AdminInviteToken.used_at: now,
-            })
+            }, synchronize_session=False)
         )
         if updated != 1:
             db.session.rollback()

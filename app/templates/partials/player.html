@@ -1,0 +1,30 @@
+{% set single = article is defined %}
+<div class="voice" id="{{ 'psg-article-audio' if single else 'psg-audio-briefing' }}"
+    role="group" aria-label="{{ 'Story audio' if single else 'Audio briefing' }}"
+    {% if not single %}data-briefing='{{ audio_briefing|tojson }}'{% endif %}>
+    <button class="voice-play" id="{{ 'article-audio-play' if single else 'briefing-play-btn' }}" type="button" aria-label="Play">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path class="start" d="M6 3L21 12 6 21Z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/>
+        </svg>
+    </button>
+    <div class="voice-info">
+        <div class="voice-line">
+            <strong>{{ 'Listen to this story' if single else 'Audio briefing' }}</strong>
+            <span class="voice-count">{{ article.get_reading_time() if single else '1 / ' ~ audio_briefing|length }}</span>
+        </div>
+        {% if not single %}
+        <a class="voice-title" href="{{ url_for('main.article',slug=audio_briefing[0].slug) }}">{{ audio_briefing[0].title }}</a>
+        {% endif %}
+        <div class="voice-waveform">
+            <div aria-hidden="true"></div>
+            <input type="range" min="0" max="1" value="0" aria-label="{{ 'Story passage' if single else 'Headline' }}">
+        </div>
+    </div>
+    <div class="voice-tools">
+        <button type="button" data-step="-1" aria-label="Previous {{ 'passage' if single else 'headline' }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h3v16H4zm16 0L8 12l12 8z"/></svg></button>
+        <button type="button" data-step="1" aria-label="Next {{ 'passage' if single else 'headline' }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4h3v16h-3zM4 4l12 8-12 8z"/></svg></button>
+        <button type="button" class="voice-speed" title="Playback speed">1×</button>
+        <button type="button" class="voice-stop" aria-label="Stop and rewind" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12"/></svg></button>
+    </div>
+    <span role="status" class="voice-status"></span>
+</div>

@@ -419,11 +419,12 @@ def sitemap():
         pages.append({'loc': f'{site_url}/{path}', 'changefreq': 'monthly', 'priority': '0.5'})
     if settings.get('enable_audio_briefing', '1') == '1':
         pages.append({'loc': f'{site_url}/audio', 'changefreq': 'hourly', 'priority': '0.7'})
-    articles = Article.query.with_entities(Article.slug, Article.updated_at).filter_by(status='published').all()
+    articles = Article.query.with_entities(Article.slug, Article.updated_at, Article.published_at).filter_by(status='published').all()
     for article in articles:
         lastmod = ''
-        if article.updated_at:
-            lastmod = article.updated_at.strftime('%Y-%m-%d')
+        modified = article.updated_at or article.published_at
+        if modified:
+            lastmod = modified.date().isoformat()
         pages.append({
             'loc': f'{site_url}/article/{article.slug}',
             'changefreq': 'weekly',
@@ -580,9 +581,13 @@ def llms_txt():
     ]
     for cat in categories:
         lines.append(f'- [{cat.name}]({site_url}/category/{cat.slug})')
+    lines.extend(['', '## Recent reporting', ''])
+    for story in _latest_reports(12):
+        lines.append(f'- [{story.title}]({site_url}/article/{story.slug})')
     lines += [
         '',
         '## Key pages',
+        f'- [RSS]({site_url}/feed.xml)',
         '',
         f'- [Home]({site_url}/)',
         f'- [About Us]({site_url}/about-us)',
@@ -732,7 +737,7 @@ def unsubscribe(token):
 
 @main_bp.route('/og/article/<slug>.png')
 def og_article_image(slug):
-    """Dynamic 6-style 1200x630 PNG OpenGraph social card for any article."""
+    """Dynamic 1200x630 PNG OpenGraph social card for any article."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -783,7 +788,7 @@ def og_category_image(slug):
         title=f'{cat.name} News & Analysis — {settings.get("site_name", "PSG Global Media")}',
         excerpt=cat.description or f'Latest verified {cat.name.lower()} breaking news and in-depth dispatches.',
         category_name=cat.name,
-        image_url=lead.featured_image if lead else None,
+        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
         domain=domain,
         style=style,
         article_id=cat.id,
@@ -812,13 +817,13 @@ def og_site_image():
     )
     style = (request.args.get('style') or settings.get('og_card_style') or 'cyber-dark').strip().lower()
     if style == 'auto':
-        style = 'cyber-dark'
+        style = 'atlas'
 
     png_bytes = render_article_og_card(
         title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
         excerpt=settings.get('site_description') or '',
         category_name='GLOBAL MEDIA',
-        image_url=lead.featured_image if lead else None,
+        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
         domain=domain,
         style=style,
         article_id=1,
@@ -829,3 +834,20 @@ def og_site_image():
     return resp
 
 
+
+
+def _latest_reports(limit):
+    return (Article.query.filter(Article.status == 'published', Article.published_at <= datetime.now(timezone.utc))
+            .order_by(Article.published_at.desc(), Article.id.desc()).limit(limit).all())
+
+
+@main_bp.route('/feed.xml')
+def news_feed():
+    from email.utils import format_datetime
+    from flask import Response
+
+    def rss_date(value):
+        return format_datetime(value if value.tzinfo else value.replace(tzinfo=timezone.utc))
+
+    xml = render_template('rss.xml', stories=_latest_reports(30), rss_date=rss_date)
+    return Response(xml, mimetype='application/rss+xml', headers={'Cache-Control': 'public, max-age=180'})

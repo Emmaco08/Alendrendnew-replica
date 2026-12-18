@@ -736,6 +736,7 @@ def _persist_generated_story(
         author_id=author_user.id,
         category_id=cat_obj.id if cat_obj else None,
     )
+    article.update_searchable_text()
     db.session.add(article)
     db.session.flush()
 
@@ -820,6 +821,10 @@ def generate_from_single_url(
     if not author_user:
         return {"ok": False, "error": "No active admin author found."}
 
+    from app.models.ai_news import AIRunLog
+    existing = AIRunLog.query.filter_by(source_url=article_url).filter(AIRunLog.article_id.isnot(None)).first()
+    if existing:
+        return {"ok": False, "error": "This source is already in the newsroom. Check the review queue or published stories."}
     parsed = urllib.parse.urlparse(article_url)
     host = parsed.netloc.replace("www.", "")
     src_label = source_name.strip() or host or "Partner Wire"
@@ -906,7 +911,7 @@ def scout_live_headlines(region: str = "balanced", limit: int = 24) -> dict:
             if round_idx >= len(batch):
                 continue
             item = batch[round_idx]
-            if item["url"] in local_seen:
+            if not item["url"].startswith(("https://", "http://")) or item["url"] in local_seen:
                 continue
             if _is_duplicate_title(item["title"], recent_token_sets):
                 continue
