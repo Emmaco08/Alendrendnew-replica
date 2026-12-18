@@ -5,16 +5,16 @@ Uses Brevo REST API v3 (https://api.brevo.com/v3/smtp/email) directly with zero 
 for ultra-fast serverless cold-start performance on Vercel.
 
 Easy Domain Migration:
-  - Test right now with ANY Brevo-verified email (e.g. Gmail) by setting `brevo_sender_email`
-    in /admin/settings (or BREVO_SENDER_EMAIL env var).
-  - Once `psgworldmedia.com.ng` is purchased and authenticated in Brevo, simply update
-    `brevo_sender_email` to `newsroom@psgworldmedia.com.ng` in /admin/settings — zero redeploy needed!
+  - Authenticated live on `psgglobalmedia.com.ng` (`newsroom@psgglobalmedia.com.ng`).
+  - Sender email, display name, reply-to, and Brevo Contact List ID can be updated anytime in
+    /admin/settings with zero redeploy needed.
 """
 
 import html
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -33,13 +33,13 @@ TOPIC_LABELS = {
 
 
 def resolve_brevo_config(settings: dict | None = None) -> dict:
-    """Resolve active Brevo API key, sender email, sender name, reply-to, and site identity."""
+    """Resolve active Brevo API key, sender email, sender name, reply-to, list ID, and site identity."""
     s = settings or {}
     api_key = (s.get('brevo_api_key') or '').strip() or (os.getenv('BREVO_API_KEY') or '').strip()
     sender_email = (
         (s.get('brevo_sender_email') or '').strip()
         or (os.getenv('BREVO_SENDER_EMAIL') or '').strip()
-        or (s.get('email') or 'psgglobalworldltd@gmail.com').strip()
+        or 'newsroom@psgglobalmedia.com.ng'
     )
     sender_name = (
         (s.get('brevo_sender_name') or '').strip()
@@ -48,20 +48,24 @@ def resolve_brevo_config(settings: dict | None = None) -> dict:
     )
     reply_to = (
         (s.get('brevo_reply_to') or '').strip()
-        or (s.get('email') or sender_email).strip()
+        or (s.get('email') or 'psgglobalworldltd@gmail.com').strip()
     )
+    raw_list_id = (s.get('brevo_list_id') or '').strip() or (os.getenv('BREVO_LIST_ID') or '').strip()
+    try:
+        list_id = int(raw_list_id) if raw_list_id else None
+    except ValueError:
+        list_id = None
+
     site_name = (s.get('site_name') or 'PSG Global Media').strip()
-    site_domain = (s.get('custom_domain') or 'psgworldmedia.com.ng').strip()
-    live_base_url = (os.getenv('SITE_URL') or s.get('site_url') or 'https://psg-global-media.vercel.app').rstrip('/')
-    if 'psgworldmedia.com.ng' in live_base_url and os.getenv('VERCEL_URL'):
-        # Until custom domain DNS is live, allow email links to point to working public URL if configured
-        pass
+    site_domain = (s.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+    live_base_url = (s.get('site_url') or os.getenv('SITE_URL') or 'https://www.psgglobalmedia.com.ng').rstrip('/')
 
     return {
         'api_key': api_key,
         'sender_email': sender_email,
         'sender_name': sender_name,
         'reply_to': reply_to,
+        'list_id': list_id,
         'site_name': site_name,
         'site_domain': site_domain,
         'site_url': live_base_url,
@@ -492,8 +496,14 @@ def send_brevo_email(
         return {'ok': False, 'error': f'Email network error: {str(e)[:180]}'}
 
 
-def sync_brevo_contact(email: str, first_name: str | None = None, settings: dict | None = None) -> None:
-    """Best-effort upsert of a subscriber into Brevo Contacts CRM (never blocks user flow)."""
+def sync_brevo_contact(
+    email: str,
+    first_name: str | None = None,
+    settings: dict | None = None,
+    topics: list[str] | str | None = None,
+    source: str | None = None,
+) -> None:
+    """Best-effort upsert of a subscriber into Brevo Contacts CRM & dedicated Subscribers list."""
     cfg = resolve_brevo_config(settings)
     if not cfg['api_key']:
         return
@@ -501,8 +511,21 @@ def sync_brevo_contact(email: str, first_name: str | None = None, settings: dict
         'email': email.strip().lower(),
         'updateEnabled': True,
     }
+    attrs = {}
     if first_name and first_name.strip():
-        payload['attributes'] = {'FIRSTNAME': first_name.strip()[:120]}
+        attrs['FIRSTNAME'] = first_name.strip()[:120]
+    if topics:
+        if isinstance(topics, list):
+            attrs['TOPICS'] = ', '.join(str(t).strip() for t in topics if str(t).strip())[:250]
+        else:
+            attrs['TOPICS'] = str(topics).strip()[:250]
+    if source and str(source).strip():
+        attrs['SOURCE'] = str(source).strip()[:60]
+    if attrs:
+        payload['attributes'] = attrs
+    if cfg.get('list_id'):
+        payload['listIds'] = [int(cfg['list_id'])]
+
     req = urllib.request.Request(
         BREVO_CONTACTS_URL,
         data=json.dumps(payload).encode('utf-8'),
@@ -514,7 +537,31 @@ def sync_brevo_contact(email: str, first_name: str | None = None, settings: dict
         method='POST',
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            resp.read()
+    except Exception:
+        pass
+
+
+def unsubscribe_brevo_contact(email: str, settings: dict | None = None) -> None:
+    """Best-effort unlink of an unsubscribed reader from the Brevo Subscribers list."""
+    cfg = resolve_brevo_config(settings)
+    if not cfg['api_key'] or not cfg.get('list_id'):
+        return
+    ident = urllib.parse.quote(email.strip().lower(), safe='')
+    payload = {'unlinkListIds': [int(cfg['list_id'])]}
+    req = urllib.request.Request(
+        f'{BREVO_CONTACTS_URL}/{ident}',
+        data=json.dumps(payload).encode('utf-8'),
+        headers={
+            'accept': 'application/json',
+            'content-type': 'application/json',
+            'api-key': cfg['api_key'],
+        },
+        method='PUT',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
             resp.read()
     except Exception:
         pass

@@ -349,7 +349,7 @@ def robots():
     from flask import make_response
     from app.models.setting import SiteSetting
     settings = SiteSetting.get_all()
-    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
     robots_txt = f"""User-agent: *
 Allow: /
 Disallow: /admin/
@@ -379,7 +379,7 @@ def sitemap():
     from app.models.article import Article
     from app.models.setting import SiteSetting
     settings = SiteSetting.get_all()
-    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
 
     pages = []
     pages.append({
@@ -526,7 +526,7 @@ def news_sitemap():
         .all()
     )
     settings = SiteSetting.get_all()
-    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
     xml = render_template('news_sitemap.xml', articles=articles, site_url=site_url)
     response = make_response(xml)
     response.headers['Content-Type'] = 'application/xml'
@@ -539,7 +539,7 @@ def llms_txt():
     from flask import make_response
     from app.models.setting import SiteSetting
     settings = SiteSetting.get_all()
-    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
     site_name = settings.get('site_name') or current_app.config.get('SITE_NAME', 'PSG Global Media')
     description = (
         settings.get('site_description')
@@ -612,7 +612,13 @@ def subscribe():
             cfg = resolve_brevo_config(settings)
             if cfg['api_key']:
                 try:
-                    sync_brevo_contact(sub.email, sub.first_name, settings=settings)
+                    sync_brevo_contact(
+                        sub.email,
+                        sub.first_name,
+                        settings=settings,
+                        topics=sub.topics_list(),
+                        source=sub.source,
+                    )
                     top_articles = (
                         Article.query.filter_by(status='published')
                         .order_by(Article.is_featured.desc(), Article.published_at.desc())
@@ -668,22 +674,27 @@ def unsubscribe(token):
     """One-click newsletter unsubscribe / preference management page."""
     from app.extensions import db
     from app.models.auth_otp import NewsletterSubscriber
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import sync_brevo_contact, unsubscribe_brevo_contact
 
     sub = NewsletterSubscriber.query.filter_by(unsubscribe_token=token).first()
     status_state = 'not_found'
 
     if sub:
         if request.method == 'POST':
+            settings = SiteSetting.get_all()
             action = (request.form.get('action') or 'unsubscribe').strip()
             if action == 'resubscribe':
                 sub.is_active = True
                 sub.unsubscribed_at = None
                 db.session.commit()
+                sync_brevo_contact(sub.email, sub.first_name, settings=settings, topics=sub.topics_list(), source=sub.source)
                 status_state = 'resubscribed'
             else:
                 sub.is_active = False
                 sub.unsubscribed_at = datetime.now(timezone.utc)
                 db.session.commit()
+                unsubscribe_brevo_contact(sub.email, settings=settings)
                 status_state = 'unsubscribed'
         else:
             status_state = 'confirm' if sub.is_active else 'already_unsubscribed'

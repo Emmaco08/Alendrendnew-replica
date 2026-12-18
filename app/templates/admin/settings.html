@@ -16,7 +16,7 @@
     </div>
     <div class="nr-settings-domain-pill">
         <span>Active Domain</span>
-        <strong><span class="nr-live-dot" aria-hidden="true"></span> {{ settings.custom_domain or 'psgworldmedia.com.ng' }}</strong>
+        <strong><span class="nr-live-dot" aria-hidden="true"></span> {{ settings.custom_domain or 'psgglobalmedia.com.ng' }}</strong>
     </div>
 </div>
 
@@ -27,7 +27,7 @@
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
             <h2>Brand Identity &amp; Custom Domain</h2>
-            <span class="nr-badge nr-badge--published">psgworldmedia.com.ng Ready</span>
+            <span class="nr-badge nr-badge--published">psgglobalmedia.com.ng Live</span>
         </div>
         <div class="nr-card-body nr-form-grid">
             <div class="nr-field">
@@ -43,13 +43,13 @@
                 <input type="text" id="site_tagline" name="site_tagline" class="nr-input" value="{{ settings.site_tagline }}">
             </div>
             <div class="nr-field">
-                <label class="nr-label" for="custom_domain">Planned / Live Custom Domain</label>
-                <input type="text" id="custom_domain" name="custom_domain" class="nr-input" value="{{ settings.custom_domain }}" placeholder="psgworldmedia.com.ng">
-                <span class="nr-help">Displayed in footer, contact bureau &amp; legal notices. Amend anytime after purchasing your domain.</span>
+                <label class="nr-label" for="custom_domain">Live Custom Domain</label>
+                <input type="text" id="custom_domain" name="custom_domain" class="nr-input" value="{{ settings.custom_domain }}" placeholder="psgglobalmedia.com.ng">
+                <span class="nr-help">Displayed in footer, contact bureau &amp; legal notices.</span>
             </div>
             <div class="nr-field">
                 <label class="nr-label" for="site_url">Canonical Website URL</label>
-                <input type="url" id="site_url" name="site_url" class="nr-input" value="{{ settings.site_url }}" placeholder="https://psgworldmedia.com.ng">
+                <input type="url" id="site_url" name="site_url" class="nr-input" value="{{ settings.site_url }}" placeholder="https://www.psgglobalmedia.com.ng">
                 <span class="nr-help">Used in canonical links, OpenGraph, XML sitemaps, and Google News feed.</span>
             </div>
             <div class="nr-field nr-field--full">
@@ -201,8 +201,8 @@
         <div class="nr-card-body nr-form-grid">
             <div class="nr-field">
                 <label class="nr-label" for="brevo_sender_email">Verified Sender Email Address</label>
-                <input type="email" id="brevo_sender_email" name="brevo_sender_email" class="nr-input" value="{{ settings.brevo_sender_email }}" placeholder="your-verified-gmail@gmail.com">
-                <span class="nr-help"><strong>Easy Domain Switch:</strong> Use your Brevo-verified personal/Gmail email to test right now. Once you buy <code>{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</code> and verify it in Brevo, simply change this to <code>newsroom@{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</code> &mdash; zero code deploy required!</span>
+                <input type="email" id="brevo_sender_email" name="brevo_sender_email" class="nr-input" value="{{ settings.brevo_sender_email }}" placeholder="newsroom@psgglobalmedia.com.ng">
+                <span class="nr-help">Authenticated via DKIM &amp; SPF on <code>{{ settings.custom_domain or 'psgglobalmedia.com.ng' }}</code> (e.g. <code>newsroom@psgglobalmedia.com.ng</code> or <code>noreply@psgglobalmedia.com.ng</code>).</span>
             </div>
             <div class="nr-field">
                 <label class="nr-label" for="brevo_sender_name">Sender Display Name</label>
@@ -214,6 +214,11 @@
                 <input type="email" id="brevo_reply_to" name="brevo_reply_to" class="nr-input" value="{{ settings.brevo_reply_to }}" placeholder="psgglobalworldltd@gmail.com">
             </div>
             <div class="nr-field">
+                <label class="nr-label" for="brevo_list_id">Brevo Subscribers List ID</label>
+                <input type="text" id="brevo_list_id" name="brevo_list_id" class="nr-input" value="{{ settings.brevo_list_id or '6' }}" placeholder="6">
+                <span class="nr-help">New website subscribers automatically sync into this Brevo contact list (List #6 = PSG Global Media Subscribers).</span>
+            </div>
+            <div class="nr-field nr-field--full">
                 <label class="nr-label" for="brevo_api_key">Brevo API Key v3 {% if brevo_db_set %}(Stored in DB){% elif brevo_env_set %}(Active via Vercel Env){% endif %}</label>
                 <input type="password" id="brevo_api_key" name="brevo_api_key" class="nr-input" value="" autocomplete="new-password" placeholder="{% if brevo_db_set or brevo_env_set %}•••••••••••••••• (leave blank to keep current key){% else %}xkeysib-...{% endif %}">
                 <span class="nr-help">From Brevo Dashboard &rarr; <strong>SMTP &amp; API &rarr; API Keys</strong>. Leave blank to keep existing key.</span>
@@ -252,10 +257,11 @@
                 {% endif %}
             </div>
             <div class="nr-field nr-field--full">
-                <label class="nr-label">Authorized Redirect URIs (Add BOTH in Google Cloud Console for Zero-Downtime Domain Migration)</label>
+                <label class="nr-label">Authorized Redirect URIs (Add ALL in Google Cloud Console)</label>
                 <div style="display:grid;gap:0.45rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:0.75rem 0.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8rem;color:#0F172A;">
-                    <div>1. <code>{{ request.url_root.rstrip('/') }}/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Current live host)</span></div>
-                    <div>2. <code>https://{{ settings.custom_domain or 'psgworldmedia.com.ng' }}/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Custom domain once connected)</span></div>
+                    <div>1. <code>https://www.psgglobalmedia.com.ng/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Primary custom domain)</span></div>
+                    <div>2. <code>https://psgglobalmedia.com.ng/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Apex domain)</span></div>
+                    <div>3. <code>https://psg-global-media.vercel.app/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Vercel preview/fallback)</span></div>
                 </div>
             </div>
         </div>

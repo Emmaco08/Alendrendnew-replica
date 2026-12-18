@@ -8,8 +8,8 @@ DEFAULT_SETTINGS = {
     'site_tagline': 'Giving Voice to the People, Reporting the Truth.',
     'site_motto': 'Inform · Inspire · Connect',
     'site_description': 'PSG Global Media — Authoritative breaking news, politics, business, entertainment, sports, and global coverage from Nigeria and around the world.',
-    'custom_domain': 'psgworldmedia.com.ng',
-    'site_url': 'https://psgworldmedia.com.ng',
+    'custom_domain': 'psgglobalmedia.com.ng',
+    'site_url': 'https://www.psgglobalmedia.com.ng',
 
     # Newsroom & Commercial Contact Desk
     'phone_primary': '+234 814 826 1585',
@@ -35,15 +35,16 @@ DEFAULT_SETTINGS = {
     'enable_dark_mode': '1',
     'enable_comments': '1',
     'ads_enabled': '1',
-    'ads_txt_content': '# PSG Global Media (psgworldmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
+    'ads_txt_content': '# PSG Global Media (psgglobalmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
     'google_analytics_id': '',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
 
-    # Brevo Transactional Email & OTP Delivery (1-Click Switch When Custom Domain Arrives)
+    # Brevo Transactional Email & OTP Delivery (Authenticated on psgglobalmedia.com.ng)
     'brevo_api_key': '',
-    'brevo_sender_email': 'psgglobalworldltd@gmail.com',
+    'brevo_sender_email': 'newsroom@psgglobalmedia.com.ng',
     'brevo_sender_name': 'PSG Global Media',
     'brevo_reply_to': 'psgglobalworldltd@gmail.com',
+    'brevo_list_id': '6',
 
     # Google Sign-In (OAuth 2.0 — uses Vercel env vars or Admin override)
     'google_client_id': '',

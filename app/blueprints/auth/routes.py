@@ -123,7 +123,13 @@ def _maybe_subscribe_and_welcome(email: str, first_name: str, source: str, setti
                     settings=settings,
                     tags=['welcome', source],
                 )
-                sync_brevo_contact(sub.email, sub.first_name, settings=settings)
+                sync_brevo_contact(
+                    sub.email,
+                    sub.first_name,
+                    settings=settings,
+                    topics=sub.topics_list(),
+                    source=source,
+                )
     except Exception:
         pass
 

@@ -355,7 +355,13 @@ def subscribe_newsletter():
     cfg = resolve_brevo_config(settings)
     if cfg['api_key']:
         try:
-            sync_brevo_contact(sub.email, sub.first_name, settings=settings)
+            sync_brevo_contact(
+                sub.email,
+                sub.first_name,
+                settings=settings,
+                topics=sub.topics_list(),
+                source=sub.source,
+            )
             top_articles = (
                 Article.query.filter_by(status='published')
                 .order_by(Article.is_featured.desc(), Article.published_at.desc())

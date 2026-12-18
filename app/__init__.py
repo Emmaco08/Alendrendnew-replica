@@ -186,14 +186,14 @@ def create_app(config_name=None):
         ]
         active_socials = [s for s in social_links if s['url']]
 
-        site_url = (settings.get('site_url') or app.config.get('SITE_URL', 'https://psgworldmedia.com.ng')).rstrip('/')
+        site_url = (settings.get('site_url') or app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
 
         return {
             'site_settings': settings,
             'site_name': settings.get('site_name') or app.config['SITE_NAME'],
             'site_tagline': settings.get('site_tagline') or app.config.get('SITE_TAGLINE', 'Giving Voice to the People, Reporting the Truth.'),
             'site_motto': settings.get('site_motto') or app.config.get('SITE_MOTTO', 'Inform · Inspire · Connect'),
-            'site_domain': settings.get('custom_domain') or 'psgworldmedia.com.ng',
+            'site_domain': settings.get('custom_domain') or 'psgglobalmedia.com.ng',
             'site_url': site_url,
             'site_email': settings.get('email') or app.config.get('SITE_EMAIL', 'psgglobalworldltd@gmail.com'),
             'site_phone_primary': settings.get('phone_primary') or app.config.get('SITE_PHONE_PRIMARY', '+234 814 826 1585'),

@@ -1077,7 +1077,7 @@ def ad_click(ad_id):
 @login_required
 @admin_required
 def site_settings():
-    """Manage site brand, domain (psgworldmedia.com.ng), contacts, social links, Brevo email, Google OAuth, and subscribe popup."""
+    """Manage site brand, domain (psgglobalmedia.com.ng), contacts, social links, Brevo email, Google OAuth, and subscribe popup."""
     import os
     from app.models.setting import SiteSetting
 
@@ -1091,7 +1091,7 @@ def site_settings():
             'breaking_alert_text', 'breaking_alert_url',
             'ads_txt_content', 'google_analytics_id', 'footer_note',
             # Brevo & Subscribe Popup non-secret settings
-            'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to',
+            'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to', 'brevo_list_id',
             'google_client_id',
             'subscribe_popup_delay_sec', 'subscribe_popup_headline', 'subscribe_popup_subtext',
         ]

@@ -485,7 +485,7 @@ def _call_nvidia_rewrite(
     breaking_list = " | ".join(site_ctx["current_breaking"][:3]) or "None active"
 
     system_prompt = (
-        "You are the Autonomous Chief News Editor and Senior Correspondent for PSG Global Media (psgworldmedia.com.ng), "
+        "You are the Autonomous Chief News Editor and Senior Correspondent for PSG Global Media (psgglobalmedia.com.ng), "
         "Nigeria's premier BBC-style international digital newsroom.\n\n"
         f"VOICE & STYLE: {tone}\n\n"
         f"NEWSROOM TRAINING PLAYBOOK:\n{playbook}\n\n"
