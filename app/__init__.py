@@ -70,22 +70,33 @@ def create_app(config_name=None):
         from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news
         try:
             db.create_all()
-            # Safely add upgraded Advertisement columns on existing databases
+            # Safely add upgraded columns on existing databases
             from sqlalchemy import text, inspect
             insp = inspect(db.engine)
-            if 'advertisements' in insp.get_table_names():
-                existing_cols = {c['name'] for c in insp.get_columns('advertisements')}
-                alter_map = {
+            tables = set(insp.get_table_names())
+            schema_upgrades = {
+                'advertisements': {
                     'ad_type': "VARCHAR(20) NOT NULL DEFAULT 'image'",
                     'mobile_image_url': "VARCHAR(500)",
                     'html_code': "TEXT",
                     'starts_at': "TIMESTAMP",
                     'ends_at': "TIMESTAMP",
-                }
-                for col_name, col_def in alter_map.items():
-                    if col_name not in existing_cols:
-                        db.session.execute(text(f"ALTER TABLE advertisements ADD COLUMN {col_name} {col_def}"))
-                db.session.commit()
+                },
+                'ai_sources': {
+                    'region': "VARCHAR(30) NOT NULL DEFAULT 'international'",
+                },
+                'ai_run_logs': {
+                    'placement': "VARCHAR(30)",
+                    'importance_score': "INTEGER",
+                },
+            }
+            for tbl, col_map in schema_upgrades.items():
+                if tbl in tables:
+                    existing_cols = {c['name'] for c in insp.get_columns(tbl)}
+                    for col_name, col_def in col_map.items():
+                        if col_name not in existing_cols:
+                            db.session.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}"))
+            db.session.commit()
         except Exception:
             db.session.rollback()
 

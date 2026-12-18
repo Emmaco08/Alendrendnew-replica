@@ -39,17 +39,32 @@ DEFAULT_SETTINGS = {
     'google_analytics_id': '',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
 
-    # Automated AI News Desk (NVIDIA NIM + Permitted Sources)
+    # Automated AI News Desk (NVIDIA NIM + Global & Nigerian Sources)
     'ai_enabled': '0',
     'ai_interval_minutes': '60',
-    'ai_articles_per_run': '2',
+    'ai_articles_per_run': '3',
     'ai_auto_publish': '1',
     'ai_mirror_images_r2': '1',
     'ai_include_video': '1',
+    'ai_smart_placement': '1',
+    'ai_breaking_threshold': '88',
+    'ai_hero_threshold': '76',
+    'ai_region_mix': 'balanced',
     'ai_nvidia_model': 'nvidia/nemotron-3.5-lightning-30b-a3b',
     'ai_nvidia_api_key': '',
     'ai_last_auto_run_at': '',
-    'ai_tone': 'Authoritative BBC broadcast journalism — neutral, factual, concise, and globally accessible.',
+    'ai_tone': 'Authoritative BBC World Service & PSG Global Media broadcast journalism — neutral, sharp, deeply contextual, and globally credible.',
+    'ai_training_playbook': (
+        '1. Write like a BBC World Service senior correspondent serving Nigeria, Africa, and global readers.\n'
+        '2. Use crisp sentence-case headlines (never ALL CAPS, never clickbait). Lead with the concrete news development in paragraph 1 (Who, What, Where, When, Why).\n'
+        '3. Structure every report with 6-8 tight paragraphs, 1-2 clear subheadings, accurate attributed quotes, and 3-4 punchy At-a-Glance takeaways.\n'
+        '4. Smart Site Placement Rubric:\n'
+        '   - breaking (score 88-100): Urgent breaking events — major Nigerian presidential/federal policy shocks, security emergencies, central bank shocks, major wars/diplomatic crises, historic sports victories.\n'
+        '   - hero_lead (score 76-87): Top front-page national or global lead stories that define the day\'s news cycle.\n'
+        '   - spotlight (score 65-75): High-impact analysis, deep business/tech shifts, major interviews, culture/sports features for the dark Spotlight band.\n'
+        '   - standard (score 1-64): Solid beat/desk coverage routed to its exact News Desk (News, Politics, Business, Sports, Technology, Entertainment, World, Health, Science).\n'
+        '5. Never fabricate quotes, figures, or facts not present in the source report.'
+    ),
 }
 
 

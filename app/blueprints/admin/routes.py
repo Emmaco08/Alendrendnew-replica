@@ -1283,44 +1283,57 @@ def export_articles_csv():
 
 
 # ===================================================================
-# AUTOMATED AI NEWS DESK (NVIDIA NIM + PERMITTED SOURCES LIKE BBC)
+# AUTONOMOUS AI NEWS DESK AGENT (NVIDIA NIM + 33 NG & GLOBAL SOURCES)
 # ===================================================================
 
 @admin_bp.route('/ai-newsroom', methods=['GET', 'POST'])
 @login_required
 @admin_required
 def ai_newsroom():
-    """Manage automated AI journalist schedule, NVIDIA model, and permitted sources."""
+    """Manage autonomous AI journalist schedule, smart placement, training playbook, and sources."""
     import os
     from app.models.setting import SiteSetting
     from app.models.ai_news import AISource, AIRunLog
     from app.utils.ai_newsroom import NVIDIA_RECOMMENDED_MODELS, get_nvidia_api_key
 
-    AISource.ensure_defaults()
+    AISource.ensure_defaults(sync_missing=False)
 
     if request.method == 'POST':
         interval = max(15, min(10080, request.form.get('ai_interval_minutes', 60, type=int) or 60))
-        per_run = max(1, min(5, request.form.get('ai_articles_per_run', 2, type=int) or 2))
+        per_run = max(1, min(15, request.form.get('ai_articles_per_run', 3, type=int) or 3))
+        brk_thresh = max(60, min(98, request.form.get('ai_breaking_threshold', 88, type=int) or 88))
+        hero_thresh = max(50, min(95, request.form.get('ai_hero_threshold', 76, type=int) or 76))
+        region_mix = request.form.get('ai_region_mix', 'balanced').strip().lower()
+        if region_mix not in ('balanced', 'nigeria', 'international'):
+            region_mix = 'balanced'
+
         updates = {
             'ai_enabled': '1' if request.form.get('ai_enabled') == 'on' else '0',
             'ai_auto_publish': '1' if request.form.get('ai_auto_publish') == 'on' else '0',
             'ai_mirror_images_r2': '1' if request.form.get('ai_mirror_images_r2') == 'on' else '0',
             'ai_include_video': '1' if request.form.get('ai_include_video') == 'on' else '0',
+            'ai_smart_placement': '1' if request.form.get('ai_smart_placement') == 'on' else '0',
             'ai_interval_minutes': str(interval),
             'ai_articles_per_run': str(per_run),
+            'ai_breaking_threshold': str(brk_thresh),
+            'ai_hero_threshold': str(hero_thresh),
+            'ai_region_mix': region_mix,
             'ai_nvidia_model': request.form.get('ai_nvidia_model', NVIDIA_RECOMMENDED_MODELS[0]).strip(),
             'ai_tone': request.form.get('ai_tone', '').strip(),
+            'ai_training_playbook': request.form.get('ai_training_playbook', '').strip(),
         }
         if 'ai_nvidia_api_key' in request.form:
             updates['ai_nvidia_api_key'] = request.form.get('ai_nvidia_api_key', '').strip()
         SiteSetting.set_many(updates)
-        log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, Enabled={updates["ai_enabled"]}')
-        flash('Automated AI News Desk settings saved!', 'success')
+        log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, SmartPlacement={updates["ai_smart_placement"]}')
+        flash('AI Newsroom Agent settings & Editorial Training Playbook saved!', 'success')
         return redirect(url_for('admin.ai_newsroom'))
 
     settings = SiteSetting.get_all()
-    sources = AISource.query.order_by(AISource.is_default.desc(), AISource.id.asc()).all()
-    recent_logs = AIRunLog.query.order_by(AIRunLog.created_at.desc()).limit(30).all()
+    sources = AISource.query.order_by(AISource.region.desc(), AISource.is_active.desc(), AISource.name.asc()).all()
+    ng_count = sum(1 for s in sources if (s.region or '') == 'nigeria')
+    intl_count = len(sources) - ng_count
+    recent_logs = AIRunLog.query.order_by(AIRunLog.created_at.desc()).limit(40).all()
     total_generated = AIRunLog.query.filter(AIRunLog.status.in_(['published', 'draft'])).count()
     categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
 
@@ -1328,6 +1341,8 @@ def ai_newsroom():
         'admin/ai_newsroom.html',
         settings=settings,
         sources=sources,
+        ng_count=ng_count,
+        intl_count=intl_count,
         recent_logs=recent_logs,
         total_generated=total_generated,
         categories=categories,
@@ -1341,21 +1356,136 @@ def ai_newsroom():
 @login_required
 @admin_required
 def ai_newsroom_run():
-    """On-demand 1-click button to fetch & write latest stories from permitted sources right now."""
+    """Form fallback to fetch & write stories from active sources."""
     from app.utils.ai_newsroom import run_ai_news_cycle
 
     source_id = request.form.get('source_id', type=int)
-    max_articles = request.form.get('max_articles', 2, type=int) or 2
-    res = run_ai_news_cycle(source_id=source_id, max_articles=max_articles, author_user=current_user, force=True)
+    max_articles = max(1, min(10, request.form.get('max_articles', 3, type=int) or 3))
+    region_mode = request.form.get('region_mode', 'balanced').strip().lower()
+    placement_override = request.form.get('placement_override', 'auto').strip().lower()
+    res = run_ai_news_cycle(
+        source_id=source_id,
+        max_articles=max_articles,
+        region_mode=region_mode,
+        placement_override=placement_override,
+        author_user=current_user,
+        force=True,
+    )
     if res.get('created_count', 0) > 0:
-        titles = ', '.join(a['title'][:45] for a in res['articles'])
-        flash(f'AI News Desk generated {res["created_count"]} new story(s): {titles}', 'success')
+        titles = ', '.join(a['title'][:42] for a in res['articles'][:3])
+        flash(f'AI Agent published {res["created_count"]} story(s): {titles}', 'success')
     elif res.get('error'):
         flash(res['error'], 'error')
     elif res.get('errors'):
         flash(f'AI fetch encountered issues: {res["errors"][0]}', 'warning')
     else:
-        flash('All latest stories from your permitted sources are already published (no duplicates created).', 'info')
+        flash('All latest headlines from selected sources are already covered (zero duplicates).', 'info')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/run-step', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_run_step():
+    """
+    AJAX single-story worker for the Live Mission Console.
+    Allows pulling 5, 10, 15, 20, or 25 stories smoothly in real time with ZERO Vercel timeouts!
+    """
+    from app.utils.ai_newsroom import run_ai_news_cycle
+
+    data = request.get_json(silent=True) or {}
+    source_id = data.get('source_id') or None
+    if source_id:
+        try:
+            source_id = int(source_id)
+        except Exception:
+            source_id = None
+    region_mode = str(data.get('region_mode') or 'balanced').strip().lower()
+    placement_override = str(data.get('placement_override') or 'auto').strip().lower()
+
+    res = run_ai_news_cycle(
+        source_id=source_id,
+        max_articles=1,
+        region_mode=region_mode,
+        placement_override=placement_override,
+        author_user=current_user,
+        force=True,
+    )
+    return jsonify(res), 200 if res.get('ok') else 500
+
+
+@admin_bp.route('/ai-newsroom/scout', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_scout():
+    """Live Breaking Wire Scout: scans Nigerian & International feeds in parallel (~3s)."""
+    from app.utils.ai_newsroom import scout_live_headlines
+
+    data = request.get_json(silent=True) or {}
+    region = str(data.get('region') or 'balanced').strip().lower()
+    limit = max(6, min(30, int(data.get('limit') or 24)))
+    res = scout_live_headlines(region=region, limit=limit)
+    return jsonify(res)
+
+
+@admin_bp.route('/ai-newsroom/write-url', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_write_url():
+    """Write & smartly place a full BBC-style story from ANY single news article URL."""
+    from app.utils.ai_newsroom import generate_from_single_url
+
+    is_json = request.is_json
+    data = request.get_json(silent=True) if is_json else request.form
+    url = str((data or {}).get('url') or '').strip()
+    source_name = str((data or {}).get('source_name') or '').strip()
+    category_slug = str((data or {}).get('category_slug') or '').strip()
+    placement_override = str((data or {}).get('placement_override') or 'auto').strip().lower()
+
+    if not url or not url.startswith(('http://', 'https://')):
+        if is_json:
+            return jsonify({'ok': False, 'error': 'Please provide a valid http(s) news article URL.'}), 400
+        flash('Please provide a valid http(s) news article URL.', 'error')
+        return redirect(url_for('admin.ai_newsroom'))
+
+    try:
+        res = generate_from_single_url(
+            article_url=url,
+            source_name=source_name,
+            category_slug=category_slug,
+            placement_override=placement_override,
+            author_user=current_user,
+        )
+    except Exception as e:
+        res = {'ok': False, 'error': str(e)[:200]}
+
+    if is_json:
+        return jsonify(res), 200 if res.get('ok') else 400
+
+    if res.get('ok') and res.get('article'):
+        art = res['article']
+        flash(f'AI wrote & placed "{art["title"][:60]}" in {art["placement"].upper()} ({art["category"]})!', 'success')
+    else:
+        flash(res.get('error') or 'Could not generate story from URL.', 'error')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/recurate', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_recurate():
+    """Let the NVIDIA Editorial Chief intelligently refresh Hero Lead & Spotlight picks."""
+    from app.utils.ai_newsroom import ai_recurate_frontpage
+
+    try:
+        res = ai_recurate_frontpage()
+    except Exception as e:
+        res = {'ok': False, 'error': str(e)[:180]}
+
+    if res.get('ok'):
+        flash(f'AI Editorial Chief curated front page ({res["hero_count"]} Hero, {res["spotlight_count"]} Spotlight): {res["summary"]}', 'success')
+    else:
+        flash(res.get('error') or 'Front-page curation failed.', 'error')
     return redirect(url_for('admin.ai_newsroom'))
 
 
@@ -1382,15 +1512,30 @@ def ai_newsroom_test_nvidia():
     return redirect(url_for('admin.ai_newsroom'))
 
 
+@admin_bp.route('/ai-newsroom/sources/sync-defaults', methods=['POST'])
+@login_required
+@admin_required
+def ai_sources_sync_defaults():
+    """Sync all 33 verified top Nigerian & International news feeds."""
+    from app.models.ai_news import AISource
+
+    added = AISource.ensure_defaults(sync_missing=True)
+    flash(f'Synced news wire directory! Added {added} new verified Nigerian & International source(s).', 'success')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
 @admin_bp.route('/ai-newsroom/sources/add', methods=['POST'])
 @login_required
 @admin_required
 def ai_source_add():
-    """Add a new permitted news website or RSS/Atom feed."""
+    """Add any news website or RSS/Atom feed."""
     from app.models.ai_news import AISource
 
     name = request.form.get('name', '').strip()
     url = request.form.get('url', '').strip()
+    region = request.form.get('region', 'international').strip().lower()
+    if region not in ('nigeria', 'international'):
+        region = 'international'
     category_slug = request.form.get('category_slug', '').strip() or None
 
     if not name or not url:
@@ -1399,12 +1544,12 @@ def ai_source_add():
     if not url.startswith(('http://', 'https://')):
         url = 'https://' + url
     if AISource.query.filter_by(url=url).first():
-        flash('This source URL is already in your permitted list.', 'warning')
+        flash('This source URL is already in your directory.', 'warning')
         return redirect(url_for('admin.ai_newsroom'))
 
-    db.session.add(AISource(name=name, url=url, category_slug=category_slug, is_active=True, is_default=False))
+    db.session.add(AISource(name=name, url=url, region=region, category_slug=category_slug, is_active=True, is_default=False))
     db.session.commit()
-    flash(f'Added permitted source "{name}"!', 'success')
+    flash(f'Added "{name}" ({region.title()}) to AI News Desk!', 'success')
     return redirect(url_for('admin.ai_newsroom'))
 
 
