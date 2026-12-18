@@ -1,0 +1,226 @@
+{% from 'partials/brand_logo.html' import psg_logo %}
+{%- set _pop_headline = site_settings.get('subscribe_popup_headline') or 'Get the day’s biggest stories first' -%}
+{%- set _pop_subtext = site_settings.get('subscribe_popup_subtext') or 'Sign up for free breaking news alerts and curated morning briefings from our newsroom. Unsubscribe anytime.' -%}
+{%- set _pop_delay = (site_settings.get('subscribe_popup_delay_sec') or '18') | int -%}
+
+<!-- BBC-Style Smart Randomized Reader Subscribe Popup -->
+<div class="bbc-sub-modal" id="psg-sub-popup" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="psg-sub-popup-title">
+    <div class="bbc-sub-backdrop" data-sub-close></div>
+    <div class="bbc-sub-dialog">
+        <div class="bbc-sub-topbar">
+            <span class="bbc-sub-brand-mini">
+                <span class="bbc-sub-tile">P</span><span class="bbc-sub-tile">S</span><span class="bbc-sub-tile">G</span>
+                <span class="bbc-sub-kicker">NEWS BRIEFING</span>
+            </span>
+            <button type="button" class="bbc-sub-close" data-sub-close aria-label="Close subscribe popup">&times;</button>
+        </div>
+
+        <!-- Form State -->
+        <div class="bbc-sub-body" id="psg-sub-form-view">
+            <h2 class="bbc-sub-heading" id="psg-sub-popup-title">{{ _pop_headline }}</h2>
+            <p class="bbc-sub-copy">{{ _pop_subtext }}</p>
+
+            <div id="psg-sub-error" class="bbc-auth-alert bbc-auth-alert--error" hidden role="alert"></div>
+
+            <form id="psg-sub-popup-form" class="bbc-sub-form" novalidate>
+                <div class="bbc-sub-inputs">
+                    <input type="text" id="psg-pop-name" name="first_name" autocomplete="given-name" placeholder="First name (optional)" aria-label="First name">
+                    <input type="email" id="psg-pop-email" name="email" required autocomplete="email" placeholder="Enter your email address" aria-label="Email address">
+                </div>
+
+                <div class="bbc-sub-topics" aria-label="Select topics">
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="breaking" checked><span>Breaking</span>
+                    </label>
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="nigeria" checked><span>Nigeria</span>
+                    </label>
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="business" checked><span>Business</span>
+                    </label>
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="world"><span>World</span>
+                    </label>
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="sports"><span>Sports</span>
+                    </label>
+                    <label class="bbc-topic-pill bbc-topic-pill--sm">
+                        <input type="checkbox" name="topics" value="technology"><span>Tech</span>
+                    </label>
+                </div>
+
+                <button type="submit" class="bbc-auth-primary-btn" id="psg-pop-submit">
+                    <span>Subscribe Free</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+            </form>
+
+            <div class="bbc-sub-foot">
+                <span class="bbc-sub-legal">Free forever &middot; 1-click unsubscribe &middot; <a href="{{ url_for('main.privacy_policy') }}">Privacy</a></span>
+                <button type="button" class="bbc-sub-dismiss-link" data-sub-close>No thanks</button>
+            </div>
+        </div>
+
+        <!-- Verified Confirmation State -->
+        <div class="bbc-sub-body" id="psg-sub-done-view" hidden>
+            <div class="bbc-sub-eyebrow bbc-sub-eyebrow--ok">Subscribed</div>
+            <h2 class="bbc-sub-heading">You're in!</h2>
+            <p class="bbc-sub-copy" id="psg-sub-done-msg">Thank you for subscribing to {{ site_name }} briefings.</p>
+            <div class="bbc-sub-confirm-actions">
+                <button type="button" class="bbc-auth-primary-btn" data-sub-close>Continue Reading</button>
+                {% if not current_user.is_authenticated %}
+                <a href="{{ url_for('auth.register') }}" class="bbc-auth-secondary-btn">Sign in with Email OTP or Google</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const MODAL = document.getElementById('psg-sub-popup');
+    if (!MODAL) return;
+
+    const STORAGE_KEY = 'psg_sub_popup_v1';
+    const CSRF_TOKEN = {{ csrf_token() | tojson }};
+    const SUB_URL = {{ url_for('api.subscribe_newsletter') | tojson }};
+    const AUTO_ENABLED = {{ (subscribe_popup_enabled and not current_user.is_authenticated) | tojson }};
+    const BASE_DELAY_SEC = Math.max(8, Number({{ _pop_delay | tojson }}) || 18);
+
+    const form = document.getElementById('psg-sub-popup-form');
+    const nameEl = document.getElementById('psg-pop-name');
+    const emailEl = document.getElementById('psg-pop-email');
+    const submitBtn = document.getElementById('psg-pop-submit');
+    const errEl = document.getElementById('psg-sub-error');
+    const formView = document.getElementById('psg-sub-form-view');
+    const doneView = document.getElementById('psg-sub-done-view');
+    const doneMsg = document.getElementById('psg-sub-done-msg');
+
+    let openedOnce = false;
+
+    function getState() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) { return {}; }
+    }
+    function setState(patch) {
+        try {
+            const cur = getState();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, cur, patch)));
+        } catch (e) {}
+    }
+
+    function openPopup(force) {
+        if (!force && openedOnce) return;
+        // Do not collide with open command search or mobile drawer
+        if (!force && document.querySelector('.bbc-cmd-overlay.is-open, .bbc-drawer.is-open')) return;
+        openedOnce = true;
+        MODAL.classList.add('is-open');
+        MODAL.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        setTimeout(() => { if (emailEl && !formView.hidden) emailEl.focus(); }, 120);
+    }
+
+    function closePopup(markDismissed) {
+        MODAL.classList.remove('is-open');
+        MODAL.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        if (markDismissed) {
+            setState({ dismissedAt: Date.now() });
+        }
+    }
+
+    // Expose manual opener for header/footer/drawer CTA buttons
+    window.openPsgSubscribePopup = function () {
+        formView.hidden = false;
+        doneView.hidden = true;
+        errEl.hidden = true;
+        openPopup(true);
+    };
+
+    MODAL.querySelectorAll('[data-sub-close]').forEach(btn => {
+        btn.addEventListener('click', () => closePopup(doneView.hidden));
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && MODAL.classList.contains('is-open')) {
+            closePopup(doneView.hidden);
+        }
+    });
+
+    if (form) {
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = (emailEl.value || '').trim().toLowerCase();
+            if (!email || !email.includes('@')) {
+                errEl.textContent = 'Please enter a valid email address.';
+                errEl.hidden = false;
+                emailEl.focus();
+                return;
+            }
+            errEl.hidden = true;
+            submitBtn.disabled = true;
+            submitBtn.querySelector('span').textContent = 'Subscribing...';
+
+            const topics = Array.from(form.querySelectorAll('input[name="topics"]:checked')).map(c => c.value);
+            try {
+                const res = await fetch(SUB_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+                    body: JSON.stringify({
+                        email: email,
+                        first_name: (nameEl.value || '').trim(),
+                        topics: topics,
+                        source: 'popup',
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    errEl.textContent = data.error || 'Could not complete subscription. Please try again.';
+                    errEl.hidden = false;
+                } else {
+                    setState({ subscribed: true, subscribedAt: Date.now() });
+                    doneMsg.textContent = data.message || 'You are now subscribed to our news briefings.';
+                    formView.hidden = true;
+                    doneView.hidden = false;
+                }
+            } catch (err) {
+                errEl.textContent = 'Connection issue. Please try again.';
+                errEl.hidden = false;
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.querySelector('span').textContent = 'Subscribe Free';
+            }
+        });
+    }
+
+    // BBC Randomized Auto-Trigger (Respects 7-day dismiss cooldown & subscribed state)
+    if (AUTO_ENABLED) {
+        const st = getState();
+        const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+        const recentlyDismissed = st.dismissedAt && (Date.now() - st.dismissedAt) < SEVEN_DAYS_MS;
+
+        if (!st.subscribed && !recentlyDismissed) {
+            // Randomize delay between [BASE_DELAY_SEC, BASE_DELAY_SEC + 18s]
+            const jitterSec = Math.floor(Math.random() * 19);
+            const delayMs = (BASE_DELAY_SEC + jitterSec) * 1000;
+
+            // Randomize scroll depth between 36% and 58% of page
+            const targetScrollPct = 0.36 + Math.random() * 0.22;
+
+            const timer = setTimeout(() => openPopup(false), delayMs);
+
+            const onScroll = () => {
+                if (openedOnce) {
+                    window.removeEventListener('scroll', onScroll);
+                    return;
+                }
+                const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+                if (docH > 400 && (window.scrollY / docH) >= targetScrollPct) {
+                    clearTimeout(timer);
+                    window.removeEventListener('scroll', onScroll);
+                    openPopup(false);
+                }
+            };
+            window.addEventListener('scroll', onScroll, { passive: true });
+        }
+    }
+})();
+</script>

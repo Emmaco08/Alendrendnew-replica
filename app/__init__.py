@@ -67,7 +67,7 @@ def create_app(config_name=None):
 
     # Import models so they're registered with SQLAlchemy
     with app.app_context():
-        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news
+        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news, auth_otp
         try:
             db.create_all()
             # Safely add upgraded columns on existing databases
@@ -213,7 +213,12 @@ def create_app(config_name=None):
             'current_datetime': now,
             'breaking': breaking,
             'r2_configured': is_r2_configured(app),
-            'google_oauth_enabled': bool(app.config.get('GOOGLE_CLIENT_ID') and app.config.get('GOOGLE_CLIENT_SECRET')),
+            'google_oauth_enabled': bool(
+                (settings.get('google_client_id') or app.config.get('GOOGLE_CLIENT_ID') or os.getenv('GOOGLE_CLIENT_ID'))
+                and (settings.get('google_client_secret') or app.config.get('GOOGLE_CLIENT_SECRET') or os.getenv('GOOGLE_CLIENT_SECRET'))
+            ),
+            'brevo_configured': bool((settings.get('brevo_api_key') or '').strip() or (os.getenv('BREVO_API_KEY') or '').strip()),
+            'subscribe_popup_enabled': settings.get('subscribe_popup_enabled', '1') == '1',
         }
 
     # Template filters

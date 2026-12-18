@@ -571,3 +571,127 @@ def llms_txt():
     response = make_response('\n'.join(lines))
     response.headers['Content-Type'] = 'text/plain; charset=utf-8'
     return response
+
+
+@main_bp.route('/subscribe', methods=['GET', 'POST'])
+def subscribe():
+    """Dedicated BBC-style Newsletter & Daily Briefing subscription page."""
+    import re
+    from flask import flash, url_for
+    from app.models.auth_otp import NewsletterSubscriber
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import (
+        TOPIC_LABELS,
+        render_welcome_subscriber_email,
+        resolve_brevo_config,
+        send_brevo_email,
+        sync_brevo_contact,
+    )
+
+    subscribed_success = False
+    submitted_email = ''
+    selected_topics = ['breaking', 'nigeria', 'business']
+
+    if request.method == 'POST':
+        submitted_email = (request.form.get('email') or '').strip().lower()
+        first_name = (request.form.get('first_name') or '').strip()
+        picked = request.form.getlist('topics')
+        if picked:
+            selected_topics = [t for t in picked if t in TOPIC_LABELS] or selected_topics
+
+        if not submitted_email or not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', submitted_email):
+            flash('Please enter a valid email address to subscribe.', 'error')
+        else:
+            sub, is_new = NewsletterSubscriber.upsert_subscriber(
+                submitted_email,
+                first_name=first_name,
+                topics=selected_topics,
+                source='page',
+            )
+            settings = SiteSetting.get_all()
+            cfg = resolve_brevo_config(settings)
+            if cfg['api_key']:
+                try:
+                    sync_brevo_contact(sub.email, sub.first_name, settings=settings)
+                    top_articles = (
+                        Article.query.filter_by(status='published')
+                        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+                        .limit(4)
+                        .all()
+                    )
+                    unsub_url = url_for('main.unsubscribe', token=sub.unsubscribe_token, _external=True)
+                    subj, html_body, text_body = render_welcome_subscriber_email(
+                        sub.first_name,
+                        sub.topics_list(),
+                        unsub_url,
+                        top_articles,
+                        cfg,
+                        base_url=request.url_root.rstrip('/'),
+                    )
+                    send_brevo_email(
+                        to_email=sub.email,
+                        to_name=sub.first_name,
+                        subject=subj,
+                        html_content=html_body,
+                        text_content=text_body,
+                        settings=settings,
+                        tags=['welcome', 'subscribe-page'],
+                    )
+                except Exception:
+                    pass
+            subscribed_success = True
+            flash(
+                'You are subscribed to PSG Global Media Briefings.' if is_new
+                else 'Your PSG Global Media briefing preferences have been updated.',
+                'success',
+            )
+
+    top_preview = (
+        Article.query.filter_by(status='published')
+        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .limit(3)
+        .all()
+    )
+    return render_template(
+        'pages/subscribe.html',
+        topic_labels=TOPIC_LABELS,
+        selected_topics=selected_topics,
+        subscribed_success=subscribed_success,
+        submitted_email=submitted_email,
+        top_preview=top_preview,
+        no_ads=True,
+    )
+
+
+@main_bp.route('/unsubscribe/<token>', methods=['GET', 'POST'])
+def unsubscribe(token):
+    """One-click newsletter unsubscribe / preference management page."""
+    from app.extensions import db
+    from app.models.auth_otp import NewsletterSubscriber
+
+    sub = NewsletterSubscriber.query.filter_by(unsubscribe_token=token).first()
+    status_state = 'not_found'
+
+    if sub:
+        if request.method == 'POST':
+            action = (request.form.get('action') or 'unsubscribe').strip()
+            if action == 'resubscribe':
+                sub.is_active = True
+                sub.unsubscribed_at = None
+                db.session.commit()
+                status_state = 'resubscribed'
+            else:
+                sub.is_active = False
+                sub.unsubscribed_at = datetime.now(timezone.utc)
+                db.session.commit()
+                status_state = 'unsubscribed'
+        else:
+            status_state = 'confirm' if sub.is_active else 'already_unsubscribed'
+
+    return render_template(
+        'pages/unsubscribe.html',
+        subscriber=sub,
+        status_state=status_state,
+        no_ads=True,
+    )
+

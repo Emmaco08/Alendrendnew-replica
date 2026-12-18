@@ -18,6 +18,7 @@
             {% for cat in categories %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a>
             {% endfor %}
+            <a href="{{ url_for('main.subscribe') }}">Newsletters</a>
             <a href="{{ url_for('main.search') }}">Search</a>
         </nav>
 
@@ -46,7 +47,10 @@
                 </span>
                 {% endif %}
             </div>
-            <a href="{{ url_for('main.advertise') }}" class="bbc-btn-solid bbc-footer-adv-btn">Advertise with us</a>
+            <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+                <a href="{{ url_for('main.subscribe') }}" class="bbc-btn-outline bbc-footer-adv-btn">Subscribe Free</a>
+                <a href="{{ url_for('main.advertise') }}" class="bbc-btn-solid bbc-footer-adv-btn">Advertise with us</a>
+            </div>
         </div>
 
         <hr class="bbc-footer-rule">

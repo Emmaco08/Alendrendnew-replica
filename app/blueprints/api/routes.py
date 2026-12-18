@@ -309,3 +309,90 @@ def cron_ai_news():
     force = request.args.get('force') == '1' and current_user.is_authenticated and current_user.role == 'admin'
     result = run_ai_news_cycle(force=force)
     return jsonify(result), 200 if result.get('ok') else 500
+
+
+# --- BBC Newsletter & Briefing Subscribe API ---
+
+@api_bp.route('/subscribe', methods=['POST'])
+def subscribe_newsletter():
+    """AJAX newsletter signup endpoint powering the BBC randomized subscribe popup & inline forms."""
+    import re
+    from flask import url_for
+    from app.models.auth_otp import NewsletterSubscriber
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import (
+        TOPIC_LABELS,
+        render_welcome_subscriber_email,
+        resolve_brevo_config,
+        send_brevo_email,
+        sync_brevo_contact,
+    )
+
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    first_name = str(data.get('first_name', '')).strip()[:120]
+    source = str(data.get('source', 'popup')).strip()[:40] or 'popup'
+    raw_topics = data.get('topics')
+
+    if not email or not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+        return jsonify({'ok': False, 'error': 'Please enter a valid email address.'}), 400
+
+    topics = None
+    if isinstance(raw_topics, list):
+        valid = [str(t).strip().lower() for t in raw_topics if str(t).strip().lower() in TOPIC_LABELS]
+        if valid:
+            topics = valid
+
+    sub, is_new = NewsletterSubscriber.upsert_subscriber(
+        email,
+        first_name=first_name,
+        topics=topics,
+        source=source,
+    )
+
+    email_sent = False
+    settings = SiteSetting.get_all()
+    cfg = resolve_brevo_config(settings)
+    if cfg['api_key']:
+        try:
+            sync_brevo_contact(sub.email, sub.first_name, settings=settings)
+            top_articles = (
+                Article.query.filter_by(status='published')
+                .order_by(Article.is_featured.desc(), Article.published_at.desc())
+                .limit(4)
+                .all()
+            )
+            unsub_url = url_for('main.unsubscribe', token=sub.unsubscribe_token, _external=True)
+            subj, html_body, text_body = render_welcome_subscriber_email(
+                sub.first_name,
+                sub.topics_list(),
+                unsub_url,
+                top_articles,
+                cfg,
+                base_url=request.url_root.rstrip('/'),
+            )
+            res = send_brevo_email(
+                to_email=sub.email,
+                to_name=sub.first_name,
+                subject=subj,
+                html_content=html_body,
+                text_content=text_body,
+                settings=settings,
+                tags=['welcome', source],
+            )
+            email_sent = bool(res.get('ok'))
+        except Exception:
+            email_sent = False
+
+    greeting = f"Welcome, {sub.first_name}! " if sub.first_name else ""
+    msg = (
+        f"{greeting}You're subscribed to {cfg['site_name']} Briefings."
+        if is_new
+        else f"{greeting}Your briefing subscription is active and updated."
+    )
+    return jsonify({
+        'ok': True,
+        'message': msg,
+        'already_subscribed': not is_new,
+        'email_sent': email_sent,
+    })

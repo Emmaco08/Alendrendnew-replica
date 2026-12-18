@@ -188,6 +188,113 @@
         </div>
     </section>
 
+    <!-- Brevo Transactional Email (OTP Sign-In & News Briefings) -->
+    <section class="nr-card nr-settings-section" id="brevo-email-settings">
+        <div class="nr-card-head">
+            <h2>Brevo Transactional Email (OTP &amp; Newsletters)</h2>
+            {% if brevo_db_set or brevo_env_set %}
+            <span class="nr-badge nr-badge--published">Brevo Connected{% if brevo_env_set and not brevo_db_set %} (Vercel Env){% endif %}</span>
+            {% else %}
+            <span class="nr-badge nr-badge--draft">API Key Needed</span>
+            {% endif %}
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="brevo_sender_email">Verified Sender Email Address</label>
+                <input type="email" id="brevo_sender_email" name="brevo_sender_email" class="nr-input" value="{{ settings.brevo_sender_email }}" placeholder="your-verified-gmail@gmail.com">
+                <span class="nr-help"><strong>Easy Domain Switch:</strong> Use your Brevo-verified personal/Gmail email to test right now. Once you buy <code>{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</code> and verify it in Brevo, simply change this to <code>newsroom@{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</code> &mdash; zero code deploy required!</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="brevo_sender_name">Sender Display Name</label>
+                <input type="text" id="brevo_sender_name" name="brevo_sender_name" class="nr-input" value="{{ settings.brevo_sender_name }}" placeholder="PSG Global Media">
+                <span class="nr-help">Shown as the "From" name in Gmail, Outlook, and Apple Mail inboxes.</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="brevo_reply_to">Reply-To Address</label>
+                <input type="email" id="brevo_reply_to" name="brevo_reply_to" class="nr-input" value="{{ settings.brevo_reply_to }}" placeholder="psgglobalworldltd@gmail.com">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="brevo_api_key">Brevo API Key v3 {% if brevo_db_set %}(Stored in DB){% elif brevo_env_set %}(Active via Vercel Env){% endif %}</label>
+                <input type="password" id="brevo_api_key" name="brevo_api_key" class="nr-input" value="" autocomplete="new-password" placeholder="{% if brevo_db_set or brevo_env_set %}•••••••••••••••• (leave blank to keep current key){% else %}xkeysib-...{% endif %}">
+                <span class="nr-help">From Brevo Dashboard &rarr; <strong>SMTP &amp; API &rarr; API Keys</strong>. Leave blank to keep existing key.</span>
+                {% if brevo_db_set %}
+                <label style="display:inline-flex;align-items:center;gap:0.4rem;margin-top:0.35rem;font-size:0.78rem;color:#6B7280;cursor:pointer;">
+                    <input type="checkbox" name="clear_brevo_api_key"> Clear DB key (fall back to Vercel env)
+                </label>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <!-- Google Sign-In (OAuth 2.0) -->
+    <section class="nr-card nr-settings-section" id="google-oauth-settings">
+        <div class="nr-card-head">
+            <h2>Google Sign-In (OAuth 2.0)</h2>
+            {% if google_id_effective and (google_secret_db_set or google_secret_env_set) %}
+            <span class="nr-badge nr-badge--published">Google Sign-In Active</span>
+            {% else %}
+            <span class="nr-badge nr-badge--draft">Optional &mdash; Not Configured</span>
+            {% endif %}
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="google_client_id">Google OAuth Client ID</label>
+                <input type="text" id="google_client_id" name="google_client_id" class="nr-input" value="{{ settings.google_client_id }}" placeholder="xxxx.apps.googleusercontent.com">
+                <span class="nr-help">From Google Cloud Console &rarr; APIs &amp; Services &rarr; Credentials &rarr; Web application.</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="google_client_secret">Google OAuth Client Secret {% if google_secret_db_set %}(Stored in DB){% elif google_secret_env_set %}(Active via Vercel Env){% endif %}</label>
+                <input type="password" id="google_client_secret" name="google_client_secret" class="nr-input" value="" autocomplete="new-password" placeholder="{% if google_secret_db_set or google_secret_env_set %}•••••••••••••••• (leave blank to keep current){% else %}GOCSPX-...{% endif %}">
+                {% if google_secret_db_set %}
+                <label style="display:inline-flex;align-items:center;gap:0.4rem;margin-top:0.35rem;font-size:0.78rem;color:#6B7280;cursor:pointer;">
+                    <input type="checkbox" name="clear_google_client_secret"> Clear DB secret
+                </label>
+                {% endif %}
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label">Authorized Redirect URIs (Add BOTH in Google Cloud Console for Zero-Downtime Domain Migration)</label>
+                <div style="display:grid;gap:0.45rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:0.75rem 0.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8rem;color:#0F172A;">
+                    <div>1. <code>{{ request.url_root.rstrip('/') }}/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Current live host)</span></div>
+                    <div>2. <code>https://{{ settings.custom_domain or 'psgworldmedia.com.ng' }}/auth/google/callback</code> <span style="color:#64748B;font-family:Inter,sans-serif;">(Custom domain once connected)</span></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- BBC Smart Randomized Subscribe Popup -->
+    <section class="nr-card nr-settings-section" id="subscribe-popup-settings">
+        <div class="nr-card-head">
+            <h2>BBC Smart Subscribe Popup</h2>
+            <a href="{{ url_for('admin.subscribers') }}" class="nr-btn nr-btn--sm">Manage Subscribers &rarr;</a>
+        </div>
+        <div class="nr-card-body">
+            <div class="nr-switch-grid" style="margin-bottom:1.1rem;">
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Enable Randomized Subscribe Popup</div>
+                        <div class="nr-switch-desc">Automatically invites non-signed-in readers after a randomized reading delay or scroll depth (remembers dismiss for 7 days).</div>
+                    </div>
+                    <input type="checkbox" name="subscribe_popup_enabled" {% if settings.subscribe_popup_enabled == '1' %}checked{% endif %}>
+                </label>
+            </div>
+            <div class="nr-form-grid">
+                <div class="nr-field">
+                    <label class="nr-label" for="subscribe_popup_headline">Popup Headline</label>
+                    <input type="text" id="subscribe_popup_headline" name="subscribe_popup_headline" class="nr-input" value="{{ settings.subscribe_popup_headline }}" placeholder="Get the day's biggest stories first">
+                </div>
+                <div class="nr-field">
+                    <label class="nr-label" for="subscribe_popup_delay_sec">Minimum Delay Before Randomized Trigger (seconds)</label>
+                    <input type="number" min="8" max="180" id="subscribe_popup_delay_sec" name="subscribe_popup_delay_sec" class="nr-input" value="{{ settings.subscribe_popup_delay_sec or '18' }}">
+                    <span class="nr-help">Popup fires randomly between this value and +18s later, or mid-article scroll.</span>
+                </div>
+                <div class="nr-field nr-field--full">
+                    <label class="nr-label" for="subscribe_popup_subtext">Popup Description</label>
+                    <input type="text" id="subscribe_popup_subtext" name="subscribe_popup_subtext" class="nr-input" value="{{ settings.subscribe_popup_subtext }}" placeholder="Sign up for free breaking news alerts and curated morning briefings.">
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- Monetization & Analytics -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
@@ -212,4 +319,20 @@
         <button type="submit" class="nr-btn nr-btn--primary">Save All Site Settings</button>
     </div>
 </form>
+
+<!-- 1-Click Brevo Live Delivery Tester (Separate Form so Save Changes isn't mixed) -->
+<section class="nr-card nr-settings-section" style="margin-top:1.25rem;">
+    <div class="nr-card-head">
+        <h2>Test Brevo Email Delivery</h2>
+        <span class="nr-muted-note">Sends a live BBC-styled receipt using your currently saved Brevo settings</span>
+    </div>
+    <form method="POST" action="{{ url_for('admin.test_brevo_email') }}" class="nr-card-body" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="nr-field" style="flex:1 1 260px;margin:0;">
+            <label class="nr-label" for="test_brevo_email_input">Recipient Test Email</label>
+            <input type="email" id="test_brevo_email_input" name="test_email" class="nr-input" value="{{ current_user.email }}" required placeholder="your-inbox@gmail.com">
+        </div>
+        <button type="submit" class="nr-btn nr-btn--primary" style="height:42px;">Send Verification Test Email</button>
+    </form>
+</section>
 {% endblock %}

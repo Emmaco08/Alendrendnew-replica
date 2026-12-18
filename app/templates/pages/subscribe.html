@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+{% from 'partials/brand_logo.html' import psg_logo %}
+{% block title %}Subscribe to News Briefings{% endblock %}
+
+{% block content %}
+<div class="bbc-auth-screen">
+    <div class="bbc-auth-container">
+
+        <!-- Left Subscription Form Column -->
+        <div class="bbc-auth-panel">
+            <div class="bbc-auth-logo">
+                {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) }}
+            </div>
+
+            {% if subscribed_success %}
+            <div class="bbc-sub-confirmed">
+                <div class="bbc-sub-eyebrow bbc-sub-eyebrow--ok">Subscription Active</div>
+                <h1 class="bbc-auth-title">You're on the briefing list</h1>
+                <p class="bbc-auth-lead">
+                    We have confirmed <strong>{{ submitted_email }}</strong> for free {{ site_name }} briefings. Check your inbox for your welcome digest.
+                </p>
+                <div class="bbc-sub-confirm-actions">
+                    <a href="{{ url_for('main.index') }}" class="bbc-auth-primary-btn">
+                        <span>Back to Front Page</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </a>
+                    {% if not current_user.is_authenticated %}
+                    <a href="{{ url_for('auth.register') }}" class="bbc-auth-secondary-btn">Create a free passwordless account</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <div class="bbc-sub-eyebrow">Free Newsletters &amp; Alerts</div>
+            <h1 class="bbc-auth-title">Get the day's essential news in your inbox</h1>
+            <p class="bbc-auth-lead">
+                Verified Nigerian, African, and international reporting from our newsroom &mdash; concise, independent, and free. Unsubscribe with one click anytime.
+            </p>
+
+            <form method="POST" action="{{ url_for('main.subscribe') }}" class="bbc-auth-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="bbc-field">
+                    <label for="page-sub-name">First name <span class="bbc-field-opt">(optional)</span></label>
+                    <input type="text" id="page-sub-name" name="first_name" autocomplete="given-name" placeholder="e.g. Tunde">
+                </div>
+
+                <div class="bbc-field">
+                    <label for="page-sub-email">Email address</label>
+                    <input type="email" id="page-sub-email" name="email" required autocomplete="email" placeholder="name@example.com" value="{{ current_user.email if current_user.is_authenticated else '' }}">
+                </div>
+
+                <div class="bbc-field">
+                    <label>Choose your briefing desks</label>
+                    <div class="bbc-topic-grid">
+                        {% for slug, label in topic_labels.items() %}
+                        <label class="bbc-topic-pill">
+                            <input type="checkbox" name="topics" value="{{ slug }}" {% if slug in selected_topics %}checked{% endif %}>
+                            <span>{{ label }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <button type="submit" class="bbc-auth-primary-btn">
+                    <span>Subscribe Free</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+            </form>
+
+            <p class="bbc-auth-switch">
+                <span>Want to bookmark articles &amp; comment?</span>
+                <a href="{{ url_for('auth.login') }}">Sign in without a password</a>
+            </p>
+            {% endif %}
+        </div>
+
+        <!-- Right Briefing Preview Column -->
+        <aside class="bbc-auth-aside" aria-label="Sample briefing edition">
+            <div class="bbc-auth-aside-inner">
+                <div class="bbc-auth-aside-eyebrow">What You Receive</div>
+                <h2 class="bbc-auth-aside-title">Inside the {{ site_name }} Morning &amp; Breaking Briefing</h2>
+                <ul class="bbc-auth-benefits">
+                    <li>
+                        <strong>Breaking News Alerts</strong>
+                        <span>Immediate dispatches on major national, economic, and global developments.</span>
+                    </li>
+                    <li>
+                        <strong>Curated Front-Page Digest</strong>
+                        <span>Our editors' top headlines in a crisp 3-minute scan, with zero clickbait.</span>
+                    </li>
+                    <li>
+                        <strong>Full Inbox Control</strong>
+                        <span>No spam, never sold, and one-click unsubscribe in the footer of every email.</span>
+                    </li>
+                </ul>
+
+                {% if top_preview %}
+                <div class="bbc-sub-preview-list">
+                    <div class="bbc-sub-preview-label">Leading Today's Edition</div>
+                    {% for art in top_preview %}
+                    <a href="{{ url_for('main.article', slug=art.slug) }}" class="bbc-sub-preview-item">
+                        <span class="bbc-sub-preview-cat">{{ art.category.name if art.category else 'News' }}</span>
+                        <span class="bbc-sub-preview-title">{{ art.title }}</span>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <p class="bbc-auth-aside-legal">
+                    Protected under our <a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a> and <a href="{{ url_for('main.editorial_policy') }}">Editorial Standards</a>.
+                </p>
+            </div>
+        </aside>
+
+    </div>
+</div>
+{% endblock %}

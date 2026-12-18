@@ -39,6 +39,22 @@ DEFAULT_SETTINGS = {
     'google_analytics_id': '',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
 
+    # Brevo Transactional Email & OTP Delivery (1-Click Switch When Custom Domain Arrives)
+    'brevo_api_key': '',
+    'brevo_sender_email': 'psgglobalworldltd@gmail.com',
+    'brevo_sender_name': 'PSG Global Media',
+    'brevo_reply_to': 'psgglobalworldltd@gmail.com',
+
+    # Google Sign-In (OAuth 2.0 — uses Vercel env vars or Admin override)
+    'google_client_id': '',
+    'google_client_secret': '',
+
+    # BBC-Style Smart Newsletter Subscribe Popup
+    'subscribe_popup_enabled': '1',
+    'subscribe_popup_delay_sec': '18',
+    'subscribe_popup_headline': 'Get Nigeria & world breaking news, straight to your inbox',
+    'subscribe_popup_subtext': 'Sign up free for PSG Global Media daily morning briefings and urgent breaking alerts. Unsubscribe anytime.',
+
     # Automated AI News Desk (NVIDIA NIM + Global & Nigerian Sources)
     'ai_enabled': '0',
     'ai_interval_minutes': '60',

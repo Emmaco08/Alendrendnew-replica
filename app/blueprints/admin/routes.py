@@ -1077,7 +1077,8 @@ def ad_click(ad_id):
 @login_required
 @admin_required
 def site_settings():
-    """Manage site brand, domain (psgworldmedia.com.ng), contacts, social links, and broadcast switches."""
+    """Manage site brand, domain (psgworldmedia.com.ng), contacts, social links, Brevo email, Google OAuth, and subscribe popup."""
+    import os
     from app.models.setting import SiteSetting
 
     if request.method == 'POST':
@@ -1089,14 +1090,38 @@ def site_settings():
             'social_tiktok', 'social_linkedin', 'social_whatsapp_channel', 'social_telegram',
             'breaking_alert_text', 'breaking_alert_url',
             'ads_txt_content', 'google_analytics_id', 'footer_note',
+            # Brevo & Subscribe Popup non-secret settings
+            'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to',
+            'google_client_id',
+            'subscribe_popup_delay_sec', 'subscribe_popup_headline', 'subscribe_popup_subtext',
+        ]
+        # Secret fields: only overwrite if admin explicitly typed a new value or checked clear
+        secret_keys = [
+            ('brevo_api_key', 'clear_brevo_api_key'),
+            ('google_client_secret', 'clear_google_client_secret'),
         ]
         toggle_keys = [
             'enable_audio_briefing', 'enable_dark_mode', 'enable_comments', 'ads_enabled',
+            'subscribe_popup_enabled',
         ]
         updates = {}
         for k in text_keys:
             if k in request.form:
                 updates[k] = request.form.get(k, '').strip()
+        for sk, clear_flag in secret_keys:
+            if request.form.get(clear_flag) == 'on':
+                updates[sk] = ''
+            elif sk in request.form and request.form.get(sk, '').strip():
+                updates[sk] = request.form.get(sk, '').strip()
+
+        # Clamp subscribe popup delay between 8 and 180 seconds
+        if 'subscribe_popup_delay_sec' in updates:
+            try:
+                d = int(updates['subscribe_popup_delay_sec'] or 18)
+                updates['subscribe_popup_delay_sec'] = str(max(8, min(180, d)))
+            except ValueError:
+                updates['subscribe_popup_delay_sec'] = '18'
+
         # Normalize site_url to include https:// if user entered bare domain
         if updates.get('site_url') and not updates['site_url'].startswith(('http://', 'https://')):
             updates['site_url'] = 'https://' + updates['site_url']
@@ -1104,12 +1129,57 @@ def site_settings():
             updates[tk] = '1' if request.form.get(tk) == 'on' else '0'
 
         SiteSetting.set_many(updates)
-        log_activity(current_user.id, 'updated_settings', 'settings', 0, 'Updated site settings & channels')
+        log_activity(current_user.id, 'updated_settings', 'settings', 0, 'Updated site settings, email & auth channels')
         flash('Site settings updated live across the entire website!', 'success')
         return redirect(url_for('admin.site_settings'))
 
     settings = SiteSetting.get_all()
-    return render_template('admin/settings.html', settings=settings)
+    brevo_env_set = bool((os.getenv('BREVO_API_KEY') or '').strip())
+    brevo_db_set = bool((settings.get('brevo_api_key') or '').strip())
+    google_secret_env_set = bool((os.getenv('GOOGLE_CLIENT_SECRET') or '').strip())
+    google_secret_db_set = bool((settings.get('google_client_secret') or '').strip())
+    google_id_effective = (settings.get('google_client_id') or '').strip() or (os.getenv('GOOGLE_CLIENT_ID') or '').strip()
+    return render_template(
+        'admin/settings.html',
+        settings=settings,
+        brevo_env_set=brevo_env_set,
+        brevo_db_set=brevo_db_set,
+        google_secret_env_set=google_secret_env_set,
+        google_secret_db_set=google_secret_db_set,
+        google_id_effective=google_id_effective,
+    )
+
+
+@admin_bp.route('/settings/test-brevo', methods=['POST'])
+@login_required
+@admin_required
+def test_brevo_email():
+    """Send a 1-click live Brevo verification receipt to confirm sender & API key."""
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import render_test_email, resolve_brevo_config, send_brevo_email
+
+    to_email = (request.form.get('test_email') or current_user.email or '').strip().lower()
+    if not to_email or '@' not in to_email:
+        flash('Please enter a valid recipient email address for the test.', 'error')
+        return redirect(url_for('admin.site_settings'))
+
+    settings = SiteSetting.get_all()
+    cfg = resolve_brevo_config(settings)
+    subj, html_body, text_body = render_test_email(to_email, cfg)
+    res = send_brevo_email(
+        to_email=to_email,
+        to_name=current_user.name,
+        subject=subj,
+        html_content=html_body,
+        text_content=text_body,
+        settings=settings,
+        tags=['test-delivery'],
+    )
+    if res.get('ok'):
+        flash(f'Brevo test email delivered to {to_email} (Sender: {cfg["sender_email"]})!', 'success')
+    else:
+        flash(f'Brevo test failed: {res.get("error")}', 'error')
+    return redirect(url_for('admin.site_settings'))
 
 
 # ===================================================================
@@ -1578,3 +1648,238 @@ def ai_source_delete(source_id):
     db.session.commit()
     flash(f'Removed source "{name}".', 'info')
     return redirect(url_for('admin.ai_newsroom'))
+
+
+# ===================================================================
+# NEWSLETTER SUBSCRIBERS & BBC DAILY BRIEFING BLAST (BREVO)
+# ===================================================================
+
+@admin_bp.route('/subscribers')
+@login_required
+@admin_required
+def subscribers():
+    """Manage email briefing subscribers, export CSV, and send BBC-grade newsletter blasts."""
+    from app.models.auth_otp import NewsletterSubscriber
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import TOPIC_LABELS, resolve_brevo_config
+
+    status_filter = request.args.get('status', 'all').strip()
+    search_q = request.args.get('q', '').strip().lower()
+    page = max(1, request.args.get('page', 1, type=int))
+
+    q = NewsletterSubscriber.query
+    if status_filter == 'active':
+        q = q.filter_by(is_active=True)
+    elif status_filter == 'unsubscribed':
+        q = q.filter_by(is_active=False)
+    if search_q:
+        like = f'%{search_q}%'
+        q = q.filter(
+            db.or_(
+                NewsletterSubscriber.email.ilike(like),
+                NewsletterSubscriber.first_name.ilike(like),
+            )
+        )
+
+    pagination = q.order_by(NewsletterSubscriber.subscribed_at.desc()).paginate(
+        page=page, per_page=30, error_out=False
+    )
+
+    now = datetime.now(timezone.utc)
+    week_ago = now - timedelta(days=7)
+    total_count = NewsletterSubscriber.query.count()
+    active_count = NewsletterSubscriber.query.filter_by(is_active=True).count()
+    unsub_count = total_count - active_count
+    new_week_count = NewsletterSubscriber.query.filter(
+        NewsletterSubscriber.subscribed_at >= week_ago
+    ).count()
+
+    recent_articles = (
+        Article.query.filter_by(status='published')
+        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .limit(7)
+        .all()
+    )
+    settings = SiteSetting.get_all()
+    brevo_cfg = resolve_brevo_config(settings)
+
+    return render_template(
+        'admin/subscribers.html',
+        pagination=pagination,
+        subscribers=pagination.items,
+        status_filter=status_filter,
+        search_q=search_q,
+        total_count=total_count,
+        active_count=active_count,
+        unsub_count=unsub_count,
+        new_week_count=new_week_count,
+        recent_articles=recent_articles,
+        topic_labels=TOPIC_LABELS,
+        brevo_ready=bool(brevo_cfg['api_key']),
+        brevo_sender_email=brevo_cfg['sender_email'],
+    )
+
+
+@admin_bp.route('/subscribers/blast', methods=['POST'])
+@login_required
+@admin_required
+def send_briefing_blast():
+    """Send a BBC-style Daily News Briefing email via Brevo (Test Preview OR All Active Subscribers)."""
+    from app.models.auth_otp import NewsletterSubscriber
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import (
+        render_newsletter_briefing_email,
+        resolve_brevo_config,
+        send_brevo_email,
+    )
+
+    settings = SiteSetting.get_all()
+    cfg = resolve_brevo_config(settings)
+    if not cfg['api_key']:
+        flash('Brevo API key is not configured yet. Add it in Site Settings first.', 'error')
+        return redirect(url_for('admin.subscribers'))
+
+    subject_line = (request.form.get('subject') or '').strip() or f"{cfg['site_name']} Daily News Briefing"
+    intro_note = (request.form.get('intro_note') or '').strip()
+    story_count = max(3, min(7, request.form.get('story_count', 5, type=int)))
+    mode = (request.form.get('mode') or 'test').strip()
+
+    articles = (
+        Article.query.filter_by(status='published')
+        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .limit(story_count)
+        .all()
+    )
+    if not articles:
+        flash('No published articles found to include in the briefing.', 'error')
+        return redirect(url_for('admin.subscribers'))
+
+    base_url = request.url_root.rstrip('/')
+
+    if mode == 'test':
+        test_email = (request.form.get('test_email') or current_user.email or '').strip().lower()
+        if not test_email or '@' not in test_email:
+            flash('Enter a valid test email address to preview the briefing.', 'error')
+            return redirect(url_for('admin.subscribers'))
+        unsub_url = url_for('main.subscribe', _external=True)
+        subj, html_body, text_body = render_newsletter_briefing_email(
+            f"[PREVIEW] {subject_line}",
+            intro_note,
+            articles,
+            current_user.name.split()[0] if current_user.name else None,
+            unsub_url,
+            cfg,
+            base_url=base_url,
+        )
+        res = send_brevo_email(
+            to_email=test_email,
+            to_name=current_user.name,
+            subject=subj,
+            html_content=html_body,
+            text_content=text_body,
+            settings=settings,
+            tags=['briefing-preview'],
+        )
+        if res.get('ok'):
+            flash(f'Briefing preview sent to {test_email}!', 'success')
+        else:
+            flash(f'Briefing preview failed: {res.get("error")}', 'error')
+        return redirect(url_for('admin.subscribers'))
+
+    # Live blast to all active subscribers
+    active_subs = NewsletterSubscriber.query.filter_by(is_active=True).all()
+    if not active_subs:
+        flash('There are no active subscribers to email yet.', 'warning')
+        return redirect(url_for('admin.subscribers'))
+
+    sent = 0
+    failed = 0
+    now = datetime.now(timezone.utc)
+    for sub in active_subs:
+        unsub_url = url_for('main.unsubscribe', token=sub.unsubscribe_token, _external=True)
+        subj, html_body, text_body = render_newsletter_briefing_email(
+            subject_line,
+            intro_note,
+            articles,
+            sub.first_name,
+            unsub_url,
+            cfg,
+            base_url=base_url,
+        )
+        res = send_brevo_email(
+            to_email=sub.email,
+            to_name=sub.first_name,
+            subject=subj,
+            html_content=html_body,
+            text_content=text_body,
+            settings=settings,
+            tags=['daily-briefing'],
+        )
+        if res.get('ok'):
+            sub.last_emailed_at = now
+            sent += 1
+        else:
+            failed += 1
+    db.session.commit()
+    log_activity(current_user.id, 'sent_briefing', 'subscribers', sent, f'Sent "{subject_line[:50]}" to {sent} subscriber(s)')
+    if failed:
+        flash(f'Briefing sent to {sent} subscriber(s); {failed} delivery error(s).', 'warning')
+    else:
+        flash(f'BBC Daily Briefing "{subject_line}" delivered to {sent} active subscriber(s)!', 'success')
+    return redirect(url_for('admin.subscribers'))
+
+
+@admin_bp.route('/subscribers/<int:sub_id>/toggle', methods=['POST'])
+@login_required
+@admin_required
+def toggle_subscriber(sub_id):
+    from app.models.auth_otp import NewsletterSubscriber
+    sub = NewsletterSubscriber.query.get_or_404(sub_id)
+    sub.is_active = not sub.is_active
+    sub.unsubscribed_at = None if sub.is_active else datetime.now(timezone.utc)
+    db.session.commit()
+    flash(f'{sub.email} marked {"active" if sub.is_active else "unsubscribed"}.', 'info')
+    return redirect(request.referrer or url_for('admin.subscribers'))
+
+
+@admin_bp.route('/subscribers/<int:sub_id>/delete', methods=['POST'])
+@login_required
+@admin_required
+def delete_subscriber(sub_id):
+    from app.models.auth_otp import NewsletterSubscriber
+    sub = NewsletterSubscriber.query.get_or_404(sub_id)
+    email = sub.email
+    db.session.delete(sub)
+    db.session.commit()
+    flash(f'Deleted subscriber {email}.', 'info')
+    return redirect(request.referrer or url_for('admin.subscribers'))
+
+
+@admin_bp.route('/subscribers/export.csv')
+@login_required
+@admin_required
+def export_subscribers_csv():
+    """Export all newsletter subscribers as a clean UTF-8 CSV file."""
+    import csv
+    import io
+    from flask import make_response
+    from app.models.auth_otp import NewsletterSubscriber
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['Email', 'First Name', 'Topics', 'Source', 'Status', 'Subscribed At', 'Last Emailed'])
+    for s in NewsletterSubscriber.query.order_by(NewsletterSubscriber.subscribed_at.desc()).all():
+        writer.writerow([
+            s.email,
+            s.first_name or '',
+            s.topics or '',
+            s.source or '',
+            'active' if s.is_active else 'unsubscribed',
+            s.subscribed_at.isoformat() if s.subscribed_at else '',
+            s.last_emailed_at.isoformat() if s.last_emailed_at else '',
+        ])
+    resp = make_response(buf.getvalue())
+    resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    resp.headers['Content-Disposition'] = 'attachment; filename="psg-subscribers.csv"'
+    return resp
+
