@@ -46,7 +46,7 @@ DEFAULT_SETTINGS = {
     'ai_auto_publish': '1',
     'ai_mirror_images_r2': '1',
     'ai_include_video': '1',
-    'ai_nvidia_model': 'meta/llama-3.3-70b-instruct',
+    'ai_nvidia_model': 'nvidia/nemotron-3.5-lightning-30b-a3b',
     'ai_nvidia_api_key': '',
     'ai_last_auto_run_at': '',
     'ai_tone': 'Authoritative BBC broadcast journalism — neutral, factual, concise, and globally accessible.',

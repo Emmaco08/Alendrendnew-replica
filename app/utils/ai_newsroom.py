@@ -23,19 +23,30 @@ from slugify import slugify
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
-# Ordered shortlist of fast, high-quality, always-available NVIDIA NIM instruct models
+# Live-benchmarked, fast, always-available NVIDIA NIM models (ordered by speed & reliability)
 NVIDIA_RECOMMENDED_MODELS = [
-    "meta/llama-3.3-70b-instruct",
-    "meta/llama-3.1-70b-instruct",
-    "meta/llama-3.1-8b-instruct",
-    "mistralai/mistral-large-2-instruct",
-    "qwen/qwen2.5-72b-instruct",
-    "google/gemma-2-27b-it",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-bolt-e4b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "poolside/laguna-xs-2.1",
+    "qwen/qwen4-35b-a3b",
 ]
+
+THINKING_TOGGLE_MODELS = (
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "qwen/qwen4-35b-a3b",
+)
 
 USER_AGENT = (
     "Mozilla/5.0 (compatible; PSGGlobalMediaBot/2.0; +https://psgworldmedia.com.ng)"
 )
+
+
+def _model_extra_kwargs(model_id: str) -> dict:
+    if any(model_id.startswith(prefix) for prefix in THINKING_TOGGLE_MODELS):
+        return {"chat_template_kwargs": {"enable_thinking": False}}
+    return {}
 
 
 def _http_get(url: str, timeout: int = 15, max_bytes: int = 2_500_000) -> tuple[bytes, str]:
@@ -75,15 +86,17 @@ def test_nvidia_models(api_key: str, candidate_models: list[str] | None = None) 
     for model_id in candidates:
         t0 = time.monotonic()
         try:
-            payload = json.dumps({
+            body_dict = {
                 "model": model_id,
                 "messages": [
                     {"role": "system", "content": "Reply with exactly OK."},
                     {"role": "user", "content": "Ping"},
                 ],
-                "max_tokens": 8,
+                "max_tokens": 16,
                 "temperature": 0.0,
-            }).encode("utf-8")
+                **_model_extra_kwargs(model_id),
+            }
+            payload = json.dumps(body_dict).encode("utf-8")
             req = urllib.request.Request(
                 f"{NVIDIA_BASE_URL}/chat/completions",
                 data=payload,
@@ -94,13 +107,13 @@ def test_nvidia_models(api_key: str, candidate_models: list[str] | None = None) 
                     "Accept": "application/json",
                 },
             )
-            with urllib.request.urlopen(req, timeout=18) as resp:
+            with urllib.request.urlopen(req, timeout=16) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             reply = ((body.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
-            entry = {"model": model_id, "ok": True, "latency_ms": elapsed_ms, "reply": reply[:40]}
+            entry = {"model": model_id, "ok": bool(reply), "latency_ms": elapsed_ms, "reply": reply[:40]}
             results.append(entry)
-            if best is None or elapsed_ms < best["latency_ms"]:
+            if reply and (best is None or elapsed_ms < best["latency_ms"]):
                 best = entry
         except urllib.error.HTTPError as e:
             err_body = ""
@@ -444,6 +457,7 @@ def _call_nvidia_rewrite(story: dict, source_name: str, categories_list: list[st
                 ],
                 "temperature": 0.35,
                 "max_tokens": 1600,
+                **_model_extra_kwargs(cand),
             }).encode("utf-8")
 
             req = urllib.request.Request(
