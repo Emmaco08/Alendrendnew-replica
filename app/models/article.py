@@ -264,7 +264,7 @@ class Article(db.Model):
                         for item in items:
                             if isinstance(item, str):
                                 word_count += len(item.split())
-        minutes = max(1, word_count // 200)
+        minutes = max(1, (word_count + 100) // 200)
         return f'{minutes} min read'
     
     @property

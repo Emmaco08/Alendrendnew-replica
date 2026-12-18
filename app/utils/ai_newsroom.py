@@ -29,7 +29,7 @@ from html import escape, unescape
 from slugify import slugify
 
 from app.utils.story_quality import (
-    EditorialReviewRequired, editorial_depth, extract_readable_story,
+    EditorialReviewRequired, depth_gap, editorial_depth, extract_readable_story,
     has_enough_source, prepare_ai_blocks,
 )
 
@@ -520,7 +520,7 @@ def _call_nvidia_rewrite(
     hero_list = " | ".join(site_ctx["current_hero"][:4]) or "None yet"
     breaking_list = " | ".join(site_ctx["current_breaking"][:3]) or "None active"
 
-    target, _, _ = editorial_depth(story)
+    target, min_words, min_paragraphs = editorial_depth(story)
     system_prompt = (
         "You are the Autonomous Chief News Editor and Senior Correspondent for PSG Global Media (psgglobalmedia.com.ng), "
         "Nigeria's premier BBC-style international digital newsroom.\n\n"
@@ -555,7 +555,10 @@ def _call_nvidia_rewrite(
         '    {"type": "paragraph", "content": "Specific context and implications explicitly supported by the source."}\n'
         "  ]\n"
         "}\n"
-        f"Editorial target: {target}. Cover what happened, who was affected, the key timeline, "
+        f"Editorial target: {target}. The article body must contain at least {min_words} original words "
+        f"and at least {min_paragraphs} distinct paragraphs of 12 or more words each; do not count headlines, "
+        "quotes, credits, or summaries. Plan distinct source-backed points before writing. "
+        "Cover what happened, who was affected, the key timeline, "
         "meaningful context, differing accounts and what comes next only when the report supports them. "
         "Each paragraph must add a distinct detail. Use informative subheadings only when useful. "
         "Write original wording and structure; never recreate the source article or add guessed figures, reactions, or analysis. "
@@ -575,16 +578,24 @@ def _call_nvidia_rewrite(
     )
 
     last_err = None
-    for cand in models_to_try:
+    retry_note = ''
+    # Put a hard cap on combined provider time so a retry can fit into an
+    # interactive request. Use the configured provider first, then a different
+    # model if it returned a thin/invalid response; never save a partial draft.
+    deadline = time.monotonic() + 42
+    for attempt, cand in enumerate(models_to_try[:3]):
+        remaining = deadline - time.monotonic()
+        if remaining < 3:
+            break
         try:
             payload = json.dumps({
                 "model": cand,
                 "messages": [
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
+                    {"role": "user", "content": user_prompt + retry_note},
                 ],
                 "temperature": 0.32,
-                "max_tokens": 3200,
+                "max_tokens": 3800,
                 **_model_extra_kwargs(cand),
             }).encode("utf-8")
 
@@ -598,7 +609,7 @@ def _call_nvidia_rewrite(
                     "Accept": "application/json",
                 },
             )
-            with urllib.request.urlopen(req, timeout=42) as resp:
+            with urllib.request.urlopen(req, timeout=min(22 if attempt == 0 else 18, remaining)) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
 
             choice = (data.get("choices") or [{}])[0]
@@ -612,13 +623,30 @@ def _call_nvidia_rewrite(
             if start != -1 and end != -1:
                 content = content[start:end + 1]
             parsed = json.loads(content)
-            if isinstance(parsed.get("title"), str) and parsed["title"].strip() and parsed.get("blocks"):
-                return parsed, cand
+            if not isinstance(parsed.get("title"), str) or not parsed["title"].strip():
+                raise ValueError("Model did not return an article headline.")
+            try:
+                blocks, _ = prepare_ai_blocks(story, parsed)
+                gap = depth_gap(story, blocks)
+            except EditorialReviewRequired:
+                gap = "The first draft did not contain usable original body paragraphs."
+            if gap:
+                retry_note = (
+                    "\n\nEDITORIAL RETRY: " + gap
+                    + " Write the full article again from the source. Use further supported facts "
+                    "and distinct context in new paragraphs; do not pad, duplicate, guess or quote the source at length."
+                )
+                continue
+            return parsed, cand
         except Exception as e:
             last_err = e
-            continue
 
-    raise RuntimeError(f"NVIDIA NIM generation failed: {last_err}")
+    if retry_note:
+        raise EditorialReviewRequired(
+            "AI Desk could not produce a full, source-grounded story after retrying. "
+            "Nothing was saved. Try another full source or write this story in the editor."
+        )
+    raise RuntimeError(f"NVIDIA NIM generation failed: {last_err or 'provider time budget exhausted'}")
 
 
 def _resolve_placement(ai_doc: dict, settings: dict, placement_override: str = "auto") -> tuple[str, int, bool, bool, bool, datetime | None]:
@@ -706,6 +734,10 @@ def _persist_generated_story(
 
     headline = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:250]
     clean_blocks, review_note = prepare_ai_blocks(details, ai_doc)
+    if depth_gap(details, clean_blocks):
+        raise EditorialReviewRequired(
+            "AI Desk could not produce a full, source-grounded story. Nothing was saved."
+        )
     if review_note:
         auto_publish = False
 

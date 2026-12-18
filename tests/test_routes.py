@@ -284,7 +284,8 @@ SOURCE_BODY = "\n\n".join([
      "Staff described the construction sequence and the temporary transport changes needed before the work. The public report describes "
      "how the district will keep its main bus routes available during the project."),
     ("The committee will examine responses and decide whether the proposal needs changes. Its decision will follow an open session. "
-     "Local transport operators asked for advance notice because changes can affect regular passengers who rely on morning connections.")
+     "Local transport operators asked for advance notice because changes can affect regular passengers who rely on morning connections. "
+     "Residents who cannot attend the hearing can send questions by post or drop them off at a local library.")
 ])
 
 DRAFT_TEXTS = [
@@ -294,6 +295,7 @@ DRAFT_TEXTS = [
     "Transport providers want early notice of any disruption. They say a change can make a difference for passengers who depend on early connections.",
     "The council's panel will discuss the responses at a public meeting before deciding whether it should alter the proposal.",
     "Staff plan to share an updated version once the consultation closes. Until then, residents can submit their views in writing.",
+    "People who miss the hearing have other ways to take part: send questions by mail or leave them with library staff.",
 ]
 
 
@@ -740,7 +742,7 @@ def test_model_request_budgets_expanded_report_and_recovers_from_truncation(monk
     monkeypatch.setattr(ai.urllib.request, 'urlopen', mock_open)
     story = {
         'url': 'https://example.org/full', 'title': 'Consultation plan',
-        'text': SOURCE_BODY * 5 + '\nLate material is retained.',
+        'text': SOURCE_BODY + '\nLate material is retained.',
         'quote_evidence': [],
     }
     ctx = {'categories': [], 'current_hero': [], 'current_breaking': []}
@@ -748,7 +750,7 @@ def test_model_request_budgets_expanded_report_and_recovers_from_truncation(monk
     assert doc['title'] == 'City consultation opens' and model != 'one-model'
     assert len(payloads) == 2 and payloads[0]['max_tokens'] >= 3000
     prompts = payloads[0]['messages']
-    assert '350–650 words' in prompts[0]['content']
+    assert '140–220 word story' in prompts[0]['content']
     assert 'omit quote blocks entirely' in prompts[0]['content']
     assert 'Late material is retained' in prompts[1]['content']
 
@@ -774,7 +776,7 @@ def test_ai_desk_holds_inadequate_draft_and_checks_quote_evidence(client, app, m
     doc = {
         'title': 'City holds public consultation', 'importance_score': 95, 'placement': 'breaking',
         'blocks': [
-            {'type': 'paragraph', 'content': DRAFT_TEXTS[0]},
+            *_well_formed_ai_blocks(),
             {'type': 'paragraph', 'content': DRAFT_TEXTS[0]},
             {'type': 'quote', 'text': 'No direct quotes were provided', 'attribution': 'N/A'},
             {'type': 'pullquote', 'content': 'Invented quote'},
@@ -792,7 +794,7 @@ def test_ai_desk_holds_inadequate_draft_and_checks_quote_evidence(client, app, m
         res = client.post('/admin/ai-newsroom/write-url', json={'url': url, 'draft_only': False})
         info = res.json['article']
     assert res.status_code == 200 and info['status'] == 'draft'
-    assert 'too short' in info['review_note'] and 'Unverified direct quotes' in info['review_note']
+    assert 'Unverified direct quotes' in info['review_note']
     with app.app_context():
         article = db.session.get(Article, info['id'])
         assert article.published_at is None and not article.is_breaking
@@ -800,7 +802,7 @@ def test_ai_desk_holds_inadequate_draft_and_checks_quote_evidence(client, app, m
         assert quotes == [{'type': 'quote', 'text': quote, 'attribution': 'Ada Okafor'}]
         assert article.searchable_text.count(DRAFT_TEXTS[0]) == 1
         assert 'made up' not in article.searchable_text
-    assert b'too short' in client.get('/admin/ai-newsroom').data
+    assert b'Unverified direct quotes' in client.get('/admin/ai-newsroom').data
 
 
 def test_ai_desk_rejects_feed_excerpt_and_does_not_call_model(client, app, monkeypatch):
@@ -861,7 +863,10 @@ def test_source_overlap_and_unsupported_figures_trigger_editor_review():
     assert 'figures' in note and 'closely matches' in note
 
 
-def test_ai_desk_publishes_substantial_story_with_no_quote_when_source_has_none(client, app, monkeypatch):
+@pytest.mark.parametrize('automatic', [False, True])
+def test_ai_desk_retries_short_rewrite_then_publishes_substantial_original_story(client, app, monkeypatch, automatic):
+    import json
+    from app.models.ai_news import AISource
     from app.models.setting import SiteSetting
     from app.utils import ai_newsroom as ai
 
@@ -892,17 +897,39 @@ def test_ai_desk_publishes_substantial_story_with_no_quote_when_source_has_none(
     ]
     with app.app_context():
         SiteSetting.set_many({'ai_nvidia_api_key': 'test', 'ai_auto_publish': '1'})
+        AISource.ensure_defaults(sync_missing=False)
+        source_id = AISource.query.filter_by(is_active=True).first().id
     monkeypatch.setattr(ai, '_http_get', lambda *a, **kw: (
         ('<article>' + ''.join(f'<p>{p}</p>' for p in full.split('\n\n')) + '</article>').encode(), 'text/html'
     ))
     doc = {'title': 'city sets out work plan', 'blocks': _well_formed_ai_blocks() + [
         {'type': 'paragraph', 'content': t} for t in new_details
     ] + [{'type': 'quote', 'quote_id': 1}, {'type': 'pullquote', 'content': 'N/A'}]}
-    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: (doc, 'test-model'))
+    calls = []
+    def provider(req, timeout):
+        calls.append((json.loads(req.data), timeout))
+        first = dict(doc, blocks=_well_formed_ai_blocks()[:3])
+        response = {'choices': [{'finish_reason': 'stop', 'message': {
+            'content': json.dumps(first if len(calls) == 1 else doc),
+        }}]}
+        return io.BytesIO(json.dumps(response).encode())
+    monkeypatch.setattr(ai.urllib.request, 'urlopen', provider)
+    url = 'https://example.org/long'
+    monkeypatch.setattr(ai, 'discover_source_items', lambda *a, **kw: [{'url': url, 'title': 'City sets out work plan'}])
     sign_in(client)
-    res = client.post('/admin/ai-newsroom/write-url', json={'url': 'https://example.org/long', 'draft_only': False})
-    assert res.status_code == 200, res.json
-    record = res.json['article']
+    if automatic:
+        res = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id, 'draft_only': False})
+        assert res.status_code == 200, res.json
+        record = res.json['articles'][0]
+    else:
+        res = client.post('/admin/ai-newsroom/write-url', json={'url': url, 'draft_only': False})
+        assert res.status_code == 200, res.json
+        record = res.json['article']
+    assert len(calls) == 2
+    assert calls[0][0]['model'] != calls[1][0]['model']
+    assert 'EDITORIAL RETRY' in calls[1][0]['messages'][1]['content']
+    assert '350–550 words' in calls[0][0]['messages'][0]['content']
+    assert sum(timeout for _, timeout in calls) <= 42
     assert record['status'] == 'published' and not record['review_note']
     public = client.get(record['url']).data
     assert b'market help desk' in public and b'bbc-quote' not in public
@@ -910,3 +937,41 @@ def test_ai_desk_publishes_substantial_story_with_no_quote_when_source_has_none(
         article = db.session.get(Article, record['id'])
         assert len(article.searchable_text.split()) >= 350
         assert not any(b['type'] in {'quote', 'pullquote'} for b in article.content_blocks)
+
+
+
+@pytest.mark.parametrize('automatic', [False, True])
+def test_ai_desk_never_saves_a_thin_story_even_if_review_first(client, app, monkeypatch, automatic):
+    import json
+    from app.models.ai_news import AISource
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai
+
+    with app.app_context():
+        SiteSetting.set_many({'ai_nvidia_api_key': 'test'})
+        AISource.ensure_defaults(sync_missing=False)
+        source_id = AISource.query.filter_by(is_active=True).first().id
+    url = 'https://example.org/editorial-retry-exhausted'
+    monkeypatch.setattr(ai, '_http_get', lambda *a, **kw: (
+        ('<article>' + ''.join(f'<p>{b}</p>' for b in SOURCE_BODY.split('\n\n')) + '</article>').encode(), 'text/html'
+    ))
+    monkeypatch.setattr(ai, 'discover_source_items', lambda *a, **kw: [{'url': url, 'title': 'New story'}])
+    calls = []
+    def provider(req, timeout):
+        calls.append(json.loads(req.data))
+        article = {'title': 'Consultation', 'blocks': _well_formed_ai_blocks()[:2]}
+        return io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(article)}}]}).encode())
+    monkeypatch.setattr(ai.urllib.request, 'urlopen', provider)
+    sign_in(client)
+    if automatic:
+        res = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id, 'draft_only': True})
+        assert res.json['created_count'] == 0
+        msg = res.json['errors'][0]
+    else:
+        res = client.post('/admin/ai-newsroom/write-url', json={'url': url, 'draft_only': True})
+        assert res.status_code == 400
+        msg = res.json['error']
+    assert 'Nothing was saved' in msg
+    assert len(calls) == 3
+    with app.app_context():
+        assert Article.query.count() == 1
