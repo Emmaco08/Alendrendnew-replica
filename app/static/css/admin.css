@@ -791,6 +791,13 @@ html, body {
     border-color: var(--nr-blue-border);
 }
 
+.nr-badge--superadmin {
+    background: #B80000;
+    color: #FFFFFF;
+    border-color: #B80000;
+    letter-spacing: 0.03em;
+}
+
 .nr-badge--admin,
 .nr-badge--spotlight {
     background: #111318;
@@ -803,6 +810,100 @@ html, body {
     background: var(--nr-crimson);
     color: #FFFFFF;
     border-color: var(--nr-crimson);
+}
+
+/* Staff Directory Avatars & One-Time Invite Banner */
+.nr-staff-avatar-btn {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #111318;
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 0.92rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #E5E7EB;
+    padding: 0;
+    cursor: pointer;
+    transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.nr-staff-avatar-btn:hover {
+    border-color: #111318;
+    transform: scale(1.03);
+}
+
+.nr-staff-avatar-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.nr-staff-avatar-cam {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 17, 21, 0.62);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 140ms ease;
+}
+
+.nr-staff-avatar-btn:hover .nr-staff-avatar-cam,
+.nr-staff-avatar-btn:focus-visible .nr-staff-avatar-cam {
+    opacity: 1;
+}
+
+.nr-invite-banner {
+    background: #0F1115;
+    color: #FFFFFF;
+    border-radius: var(--nr-radius);
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    border: 1px solid #232732;
+}
+
+.nr-invite-banner-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+}
+
+.nr-invite-url-row {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.nr-invite-url-input {
+    flex: 1;
+    min-width: 240px;
+    height: 38px;
+    padding: 0 0.75rem;
+    background: #1B1F2A;
+    color: #FFFFFF;
+    border: 1px solid #323846;
+    border-radius: var(--nr-radius-sm);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+}
+
+.nr-invite-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.75rem;
+    align-items: end;
 }
 
 /* ==========================================================================

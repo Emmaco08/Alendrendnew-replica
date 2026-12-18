@@ -34,7 +34,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 
 from app.extensions import db
 from app.models.article import Article
-from app.models.auth_otp import EmailOTP, NewsletterSubscriber
+from app.models.auth_otp import AdminInviteToken, EmailOTP, NewsletterSubscriber
 from app.models.setting import SiteSetting
 from app.models.user import User
 from app.utils.brevo_mailer import (
@@ -44,6 +44,7 @@ from app.utils.brevo_mailer import (
     send_brevo_email,
     sync_brevo_contact,
 )
+from app.utils.tracking import log_activity
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -60,7 +61,7 @@ def _default_post_login_url(user: User, next_page: str | None = None) -> str:
     safe_next = _safe_next_url(next_page)
     if safe_next:
         return safe_next
-    if user.role in ('admin', 'editor', 'author', 'reporter'):
+    if user.is_staff:
         return url_for('admin.dashboard')
     return url_for('main.index')
 
@@ -460,3 +461,65 @@ def google_callback():
         flash(f'Welcome to {site_name}, {user.name}!', 'success')
 
     return redirect(_default_post_login_url(user, next_page))
+
+
+@auth_bp.route('/invite/<token>', methods=['GET', 'POST'])
+def redeem_invite(token):
+    """
+    One-time-use cryptographic invite link to promote a signed-in user to Superadmin / Admin / Editor / Author / Reporter.
+    GET never consumes the token (protects against link-preview crawlers); POST atomically consumes it once.
+    """
+    invite = AdminInviteToken.find_by_token(token)
+    showcase_story = _get_auth_showcase_story()
+    invite_path = url_for('auth.redeem_invite', token=token)
+
+    if not invite:
+        state = 'invalid'
+    elif invite.is_used:
+        state = 'used'
+    elif invite.is_expired:
+        state = 'expired'
+    else:
+        state = 'valid'
+
+    if request.method == 'POST':
+        if state != 'valid':
+            flash('This invitation link is no longer valid.', 'error')
+            return render_template(
+                'auth/invite.html',
+                invite=invite,
+                token=token,
+                invite_path=invite_path,
+                state=state,
+                showcase_story=showcase_story,
+            )
+
+        if not current_user.is_authenticated:
+            return redirect(url_for('auth.login', next=invite_path))
+
+        ok, msg = invite.redeem(current_user)
+        if ok:
+            try:
+                log_activity(
+                    current_user.id,
+                    'redeemed_invite',
+                    'user',
+                    current_user.id,
+                    f'Redeemed one-time {invite.role} invite ({invite.label or "Newsroom"})',
+                )
+            except Exception:
+                pass
+            flash(msg, 'success')
+            return redirect(url_for('admin.dashboard'))
+
+        flash(msg, 'error')
+        state = 'used' if invite.is_used else ('expired' if invite.is_expired else 'invalid')
+
+    return render_template(
+        'auth/invite.html',
+        invite=invite,
+        token=token,
+        invite_path=invite_path,
+        state=state,
+        showcase_story=showcase_story,
+    )

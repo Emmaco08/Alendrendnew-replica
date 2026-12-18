@@ -27,7 +27,7 @@
                 <p class="bbc-author-role">{{ current_user.email }} <span class="bbc-meta-pipe">|</span> {{ current_user.get_role_display() }}</p>
             </div>
             <div style="margin-left:auto;display:flex;gap:0.5rem;flex-wrap:wrap;">
-                {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                {% if current_user.is_staff %}
                 <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid">Newsroom Studio</a>
                 {% endif %}
                 <a href="{{ url_for('auth.logout') }}" class="bbc-btn-outline">Sign Out</a>

@@ -15,7 +15,7 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     
     role = db.Column(db.String(20), nullable=False, default='reader')
-    # Roles: admin, editor, author, reporter, reader
+    # Roles: superadmin, admin, editor, author, reporter, reader
     
     avatar = db.Column(db.String(500))
     bio = db.Column(db.Text)
@@ -39,8 +39,21 @@ class User(UserMixin, db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
     
+    @property
+    def is_superadmin(self):
+        return self.role == 'superadmin'
+
+    @property
+    def is_admin(self):
+        return self.role in ('superadmin', 'admin')
+
+    @property
+    def is_staff(self):
+        return self.role in ('superadmin', 'admin', 'editor', 'author', 'reporter')
+
     def get_role_display(self):
         roles = {
+            'superadmin': 'Super Administrator',
             'admin': 'Administrator',
             'editor': 'Editor',
             'author': 'Author',
@@ -51,7 +64,7 @@ class User(UserMixin, db.Model):
     
     def can_edit(self, article):
         """Check if user can edit an article."""
-        if self.role == 'admin':
+        if self.role in ('superadmin', 'admin'):
             return True
         if self.role == 'editor':
             return True
@@ -61,7 +74,7 @@ class User(UserMixin, db.Model):
     
     def can_publish(self, article):
         """Check if user can publish an article."""
-        if self.role in ('admin', 'editor', 'author'):
+        if self.role in ('superadmin', 'admin', 'editor', 'author'):
             return True
         if self.role == 'reporter' and article.author_id == self.id:
             return False  # Reporter submits for review, can't publish
@@ -69,19 +82,19 @@ class User(UserMixin, db.Model):
     
     def can_delete(self, article):
         """Check if user can delete an article."""
-        if self.role in ('admin', 'editor'):
+        if self.role in ('superadmin', 'admin', 'editor'):
             return True
         if self.role == 'author' and article.author_id == self.id:
             return True
         return False
     
     def can_manage_users(self):
-        """Only admin can manage users."""
-        return self.role == 'admin'
+        """Only superadmin and admin can manage users."""
+        return self.role in ('superadmin', 'admin')
     
     def can_moderate_comments(self):
-        """Admin and editor can moderate comments."""
-        return self.role in ('admin', 'editor')
+        """Superadmin, admin, and editor can moderate comments."""
+        return self.role in ('superadmin', 'admin', 'editor')
     
     @property
     def article_count(self):

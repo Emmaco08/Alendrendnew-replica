@@ -4,7 +4,7 @@
 {% block page_title %}Editorial Overview{% endblock %}
 
 {% block topbar_actions %}
-{% if current_user.role == 'admin' %}
+{% if current_user.is_admin %}
 <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-btn nr-btn--sm nr-topbar-secondary">
     <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
     <span>AI Newsroom</span>
@@ -25,7 +25,7 @@
         <p class="nr-welcome-sub">Live snapshot of PSG Global Media editorial output, readership, and publishing queue.</p>
     </div>
     <div class="nr-quick-actions">
-        {% if current_user.role in ('admin', 'editor') %}
+        {% if current_user.role in ('superadmin', 'admin', 'editor') %}
         <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-btn nr-btn--sm">
             <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h6a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5z"/></svg>
             <span>Curate Front Page</span>
@@ -58,7 +58,7 @@
         <span class="nr-kpi-sub">{{ stats.review_articles or 0 }} awaiting review</span>
     </div>
 
-    {% if current_user.role in ('admin', 'editor') %}
+    {% if current_user.role in ('superadmin', 'admin', 'editor') %}
     <div class="nr-kpi nr-kpi--blue">
         <div class="nr-kpi-top">
             <span class="nr-kpi-label">7-Day Story Views</span>
@@ -114,11 +114,11 @@
 
     <section class="nr-card">
         <div class="nr-card-head">
-            <h2 class="nr-card-title">{% if current_user.role in ('admin', 'editor') %}Top Stories (7 Days){% else %}Your Recent Activity{% endif %}</h2>
+            <h2 class="nr-card-title">{% if current_user.role in ('superadmin', 'admin', 'editor') %}Top Stories (7 Days){% else %}Your Recent Activity{% endif %}</h2>
             <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm nr-btn--ghost">View all &rarr;</a>
         </div>
         <div class="nr-card-body nr-card-body--compact">
-            {% if current_user.role in ('admin', 'editor') and top_articles %}
+            {% if current_user.role in ('superadmin', 'admin', 'editor') and top_articles %}
             <ul class="nr-list-clean">
                 {% for art, views in top_articles %}
                 <li>
@@ -208,7 +208,7 @@
     </div>
 </section>
 
-{% if current_user.role in ('admin', 'editor') and (top_authors or recent_activity) %}
+{% if current_user.role in ('superadmin', 'admin', 'editor') and (top_authors or recent_activity) %}
 <div class="nr-two-col">
     <section class="nr-card">
         <div class="nr-card-head">

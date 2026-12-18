@@ -5871,5 +5871,228 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
+/* ==========================================================================
+   BBC CORRESPONDENT BYLINE PORTRAITS & HEADER PROFILE AVATARS
+   ========================================================================== */
+.bbc-header-user-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.bbc-header-avatar,
+.bbc-mobile-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #000000;
+    color: #FFFFFF;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    border: 1.5px solid #D1D5DB;
+}
+
+.bbc-mobile-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.76rem;
+}
+
+.bbc-header-avatar img,
+.bbc-mobile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.bbc-article-byline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.35rem;
+}
+
+.bbc-byline-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #141414;
+    color: #FFFFFF;
+    font-family: var(--font-serif);
+    font-size: 1.05rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 2px solid #E6E8EA;
+    transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.bbc-byline-avatar:hover {
+    border-color: #000000;
+    transform: translateY(-1px);
+}
+
+.bbc-byline-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* ==========================================================================
+   BBC ONE-TIME INVITATION CLAIM SCREEN (/auth/invite/<token>)
+   ========================================================================== */
+.bbc-invite-role-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.9rem 1rem;
+    background: #000000;
+    color: #FFFFFF;
+    border-left: 4px solid #B80000;
+    margin-bottom: 1.15rem;
+}
+
+.bbc-invite-kicker {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #D4D4D8;
+}
+
+.bbc-invite-role-name {
+    font-family: var(--font-serif);
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #FFFFFF;
+    line-height: 1.2;
+}
+
+.bbc-invite-label {
+    font-size: 0.8rem;
+    color: #A1A1AA;
+    margin-top: 0.15rem;
+}
+
+.bbc-invite-account-card {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid #D9DCDF;
+    background: #F7F8F9;
+    margin-bottom: 1.15rem;
+}
+
+.bbc-invite-account-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #000000;
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bbc-invite-account-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.bbc-invite-account-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    min-width: 0;
+}
+
+.bbc-invite-account-meta strong {
+    font-size: 0.94rem;
+    color: #000000;
+}
+
+.bbc-invite-account-meta span {
+    font-size: 0.78rem;
+    color: #545658;
+    word-break: break-word;
+}
+
+.bbc-invite-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.bbc-invite-switch {
+    margin-top: 0.9rem;
+    font-size: 0.82rem;
+    color: #545658;
+}
+
+.bbc-invite-switch a {
+    color: #000000;
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+.bbc-invite-state-box {
+    padding: 0.5rem 0;
+}
+
+.bbc-invite-state-tag {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    background: #000000;
+    color: #FFFFFF;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 0.75rem;
+}
+
+html[data-theme="dark"] .bbc-header-avatar,
+html[data-theme="dark"] .bbc-mobile-avatar,
+html[data-theme="dark"] .bbc-byline-avatar {
+    background: #FFFFFF;
+    color: #000000;
+    border-color: #3A3D42;
+}
+
+html[data-theme="dark"] .bbc-invite-account-card {
+    background: #1A1C20;
+    border-color: #2E3138;
+}
+
+html[data-theme="dark"] .bbc-invite-account-meta strong,
+html[data-theme="dark"] .bbc-invite-switch a {
+    color: #FFFFFF;
+}
+
+html[data-theme="dark"] .bbc-invite-account-meta span,
+html[data-theme="dark"] .bbc-invite-switch {
+    color: #A1A6AE;
+}
+
+
 
 

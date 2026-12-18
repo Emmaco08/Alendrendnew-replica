@@ -201,3 +201,110 @@ class NewsletterSubscriber(db.Model):
         db.session.add(sub)
         db.session.commit()
         return sub, True
+
+
+def _hash_invite_token(raw_token: str) -> str:
+    return hashlib.sha256(f"{(raw_token or '').strip()}::psg-invite-v1".encode('utf-8')).hexdigest()
+
+
+class AdminInviteToken(db.Model):
+    """Cryptographic one-time-use invite links to grant Superadmin, Admin, Editor, Author, or Reporter roles."""
+    __tablename__ = 'admin_invite_tokens'
+
+    VALID_ROLES = ('superadmin', 'admin', 'editor', 'author', 'reporter')
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_hash = db.Column(db.String(128), unique=True, nullable=False, index=True)
+    role = db.Column(db.String(20), nullable=False, default='superadmin')
+    label = db.Column(db.String(160))
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    used_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    is_used = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    used_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    used_by = db.relationship('User', foreign_keys=[used_by_id])
+
+    @property
+    def is_expired(self) -> bool:
+        if not self.expires_at:
+            return False
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > exp
+
+    @property
+    def is_valid(self) -> bool:
+        return (not self.is_used) and (not self.is_expired)
+
+    @property
+    def role_display(self) -> str:
+        return {
+            'superadmin': 'Super Administrator',
+            'admin': 'Administrator',
+            'editor': 'Editor',
+            'author': 'Author',
+            'reporter': 'Reporter',
+        }.get(self.role, self.role.title())
+
+    @classmethod
+    def create_invite(
+        cls,
+        role: str = 'superadmin',
+        label: str = '',
+        created_by_id: int | None = None,
+        expires_hours: int = 168,
+    ) -> tuple['AdminInviteToken', str]:
+        """Generate a cryptographic one-time invite token and store only its SHA-256 hash."""
+        clean_role = (role or 'superadmin').strip().lower()
+        if clean_role not in cls.VALID_ROLES:
+            clean_role = 'admin'
+        raw_token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        invite = cls(
+            token_hash=_hash_invite_token(raw_token),
+            role=clean_role,
+            label=(label or f'One-time {clean_role} invite').strip()[:160],
+            created_by_id=created_by_id,
+            is_used=False,
+            expires_at=now + timedelta(hours=max(1, min(720, int(expires_hours or 168)))),
+            created_at=now,
+        )
+        db.session.add(invite)
+        db.session.commit()
+        return invite, raw_token
+
+    @classmethod
+    def find_by_token(cls, raw_token: str) -> 'AdminInviteToken | None':
+        if not raw_token or len(raw_token.strip()) < 16:
+            return None
+        return cls.query.filter_by(token_hash=_hash_invite_token(raw_token)).first()
+
+    def redeem(self, user) -> tuple[bool, str]:
+        """Atomically consume this one-time invite and promote `user`."""
+        now = datetime.now(timezone.utc)
+        if self.is_expired:
+            return False, 'This invitation link has expired.'
+
+        # Atomic conditional UPDATE prevents race-condition double redemption
+        updated = (
+            db.session.query(AdminInviteToken)
+            .filter(AdminInviteToken.id == self.id, AdminInviteToken.is_used == False)
+            .update({
+                AdminInviteToken.is_used: True,
+                AdminInviteToken.used_by_id: user.id,
+                AdminInviteToken.used_at: now,
+            })
+        )
+        if updated != 1:
+            db.session.rollback()
+            return False, 'This one-time invitation link has already been used.'
+
+        user.role = self.role
+        user.is_active = True
+        db.session.commit()
+        return True, f'Welcome! Your account has been upgraded to {self.role_display}.'
+

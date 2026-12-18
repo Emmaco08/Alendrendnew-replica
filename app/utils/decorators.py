@@ -3,21 +3,21 @@ from flask import abort
 from flask_login import current_user
 
 def admin_required(f):
-    """Require admin role."""
+    """Require superadmin or admin role."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not current_user.is_authenticated or current_user.role != 'admin':
+        if not current_user.is_authenticated or current_user.role not in ('superadmin', 'admin'):
             abort(403)
         return f(*args, **kwargs)
     return decorated_function
 
 def editor_required(f):
-    """Require editor or admin role."""
+    """Require editor, admin, or superadmin role."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(403)
-        if current_user.role not in ('admin', 'editor'):
+        if current_user.role not in ('superadmin', 'admin', 'editor'):
             abort(403)
         return f(*args, **kwargs)
     return decorated_function
@@ -28,7 +28,7 @@ def author_required(f):
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(403)
-        if current_user.role not in ('admin', 'editor', 'author'):
+        if current_user.role not in ('superadmin', 'admin', 'editor', 'author'):
             abort(403)
         return f(*args, **kwargs)
     return decorated_function

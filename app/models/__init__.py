@@ -9,8 +9,10 @@ from app.models.comment import Comment
 from app.models.view import ArticleView
 from app.models.activity import ActivityLog
 from app.models.ad import Advertisement
+from app.models.auth_otp import EmailOTP, NewsletterSubscriber, AdminInviteToken
 
 __all__ = [
     'User', 'Category', 'Article', 'Media', 'ArticleRevision',
-    'ArticleLike', 'Bookmark', 'Comment', 'ArticleView', 'ActivityLog', 'Advertisement'
+    'ArticleLike', 'Bookmark', 'Comment', 'ArticleView', 'ActivityLog', 'Advertisement',
+    'EmailOTP', 'NewsletterSubscriber', 'AdminInviteToken'
 ]

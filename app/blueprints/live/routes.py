@@ -15,7 +15,7 @@ def live_view(slug):
     
     if article.status != 'published':
         from flask_login import current_user
-        if not current_user.is_authenticated or current_user.role not in ('admin', 'editor'):
+        if not current_user.is_authenticated or current_user.role not in ('superadmin', 'admin', 'editor'):
             from flask import abort
             abort(404)
     

@@ -560,7 +560,7 @@
             </div>
             <h2 style="font-family:var(--font-serif);font-size:1.75rem;font-weight:800;color:#000000;margin-bottom:0.5rem;">Welcome to {{ site_name }}</h2>
             <p style="color:#545658;margin-bottom:1.5rem;">{{ site_tagline }} Stories published from the newsroom will appear here live.</p>
-            {% if current_user.is_authenticated and current_user.role in ('admin', 'editor', 'author') %}
+            {% if current_user.is_authenticated and current_user.role in ('superadmin', 'admin', 'editor', 'author') %}
             <a href="{{ url_for('admin.new_article') }}" class="bbc-btn-solid">Write Your First Story</a>
             {% endif %}
         </div>

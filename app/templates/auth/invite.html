@@ -1,0 +1,172 @@
+{% extends 'base.html' %}
+{% from 'partials/brand_logo.html' import psg_logo %}
+{% block title %}Newsroom Access Invitation{% endblock %}
+
+{% block content %}
+<div class="bbc-auth-screen">
+    <div class="bbc-auth-container">
+
+        <!-- Left BBC Monochrome Invitation Panel -->
+        <div class="bbc-auth-panel">
+            <div class="bbc-auth-toprow">
+                <div class="bbc-auth-logo">
+                    {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
+                </div>
+                <span class="bbc-step-badge">Single-Use Invite</span>
+            </div>
+
+            {% if state == 'valid' and invite %}
+                <div class="bbc-invite-role-banner">
+                    <span class="bbc-invite-kicker">Verified Newsroom Invitation</span>
+                    <strong class="bbc-invite-role-name">{{ invite.role_display }}</strong>
+                    {% if invite.label %}
+                    <span class="bbc-invite-label">{{ invite.label }}</span>
+                    {% endif %}
+                </div>
+
+                <h1 class="bbc-auth-title">Activate your {{ invite.role_display }} access</h1>
+
+                {% if current_user.is_authenticated %}
+                    <p class="bbc-auth-lead">
+                        You are signed in as <strong>{{ current_user.name }}</strong> ({{ current_user.email }}).
+                        Confirm below to immediately upgrade this account to <strong>{{ invite.role_display }}</strong>.
+                    </p>
+
+                    <div class="bbc-invite-account-card">
+                        <div class="bbc-invite-account-avatar">
+                            {% if current_user.avatar %}
+                            <img src="{{ current_user.avatar }}" alt="{{ current_user.name }}">
+                            {% else %}
+                            <span>{{ current_user.name[:1].upper() }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="bbc-invite-account-meta">
+                            <strong>{{ current_user.name }}</strong>
+                            <span>{{ current_user.email }} &middot; Current role: {{ current_user.get_role_display() }}</span>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('auth.redeem_invite', token=token) }}" class="bbc-auth-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="bbc-auth-primary-btn">
+                            <span class="bbc-btn-text-label">Accept &amp; Become {{ invite.role_display }}</span>
+                            <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        </button>
+                    </form>
+
+                    <div class="bbc-invite-switch">
+                        Want to apply this role to a different email?
+                        <a href="{{ url_for('auth.logout') }}">Sign out first</a>, then reopen this link.
+                    </div>
+                {% else %}
+                    <p class="bbc-auth-lead">
+                        Sign in or create your account with Google or a 6-digit email verification code.
+                        As soon as you sign in, you will return here to activate <strong>{{ invite.role_display }}</strong> access.
+                    </p>
+
+                    <div class="bbc-invite-actions">
+                        {% if google_oauth_enabled %}
+                        <a href="{{ url_for('auth.google_login', next=invite_path) }}" class="bbc-google-btn">
+                            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
+                                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+                                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                            </svg>
+                            <span>Continue with Google</span>
+                            <svg class="bbc-btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        </a>
+                        {% endif %}
+
+                        <a href="{{ url_for('auth.login', next=invite_path) }}" class="bbc-auth-primary-btn" style="text-decoration:none;">
+                            <span class="bbc-btn-text-label">Continue with Email Verification Code</span>
+                            <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        </a>
+                    </div>
+                {% endif %}
+
+                <p class="bbc-auth-legal" style="margin-top:1.25rem;">
+                    Security Notice: This link is cryptographically locked to a single redemption. Once activated, it permanently expires and cannot be reused.
+                </p>
+
+            {% elif state == 'used' %}
+                <div class="bbc-invite-state-box">
+                    <span class="bbc-invite-state-tag">Already Redeemed</span>
+                    <h1 class="bbc-auth-title">This one-time link has already been used</h1>
+                    <p class="bbc-auth-lead">
+                        For newsroom security, every invitation link works strictly once. Ask a Super Administrator or Administrator to generate a new invite link from Team &amp; Users.
+                    </p>
+                    <a href="{{ url_for('main.index') }}" class="bbc-auth-primary-btn" style="text-decoration:none;">
+                        <span class="bbc-btn-text-label">Return to {{ site_name }}</span>
+                    </a>
+                </div>
+
+            {% elif state == 'expired' %}
+                <div class="bbc-invite-state-box">
+                    <span class="bbc-invite-state-tag">Expired</span>
+                    <h1 class="bbc-auth-title">This invitation link has expired</h1>
+                    <p class="bbc-auth-lead">
+                        The time window on this link has closed. Please request a fresh invitation link from an administrator.
+                    </p>
+                    <a href="{{ url_for('main.index') }}" class="bbc-auth-primary-btn" style="text-decoration:none;">
+                        <span class="bbc-btn-text-label">Return to {{ site_name }}</span>
+                    </a>
+                </div>
+
+            {% else %}
+                <div class="bbc-invite-state-box">
+                    <span class="bbc-invite-state-tag">Invalid Link</span>
+                    <h1 class="bbc-auth-title">Invitation not found</h1>
+                    <p class="bbc-auth-lead">
+                        This invitation link is invalid or has been revoked by a newsroom administrator.
+                    </p>
+                    <a href="{{ url_for('main.index') }}" class="bbc-auth-primary-btn" style="text-decoration:none;">
+                        <span class="bbc-btn-text-label">Return to {{ site_name }}</span>
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- Right BBC Editorial Showcase Column -->
+        <aside class="bbc-auth-showcase" aria-label="Editorial studio privileges">
+            <div class="bbc-showcase-inner">
+                <span class="bbc-showcase-kicker">{{ site_name }} Newsroom</span>
+                <h2 class="bbc-showcase-heading">Editorial Studio &amp; Executive Access</h2>
+                <p class="bbc-showcase-copy">
+                    Manage breaking coverage, curate the front page, oversee AI Newsroom dispatches, and build your editorial team from one unified BBC-grade publishing desk.
+                </p>
+
+                <ul class="bbc-showcase-perks">
+                    <li>
+                        <span class="bbc-perk-dot" aria-hidden="true"></span>
+                        <span><strong>Single-Use Security</strong> &mdash; SHA-256 hashed tokens expire immediately after redemption.</span>
+                    </li>
+                    <li>
+                        <span class="bbc-perk-dot" aria-hidden="true"></span>
+                        <span><strong>Google &amp; Email OTP</strong> &mdash; Sign in with your verified Google photo or passwordless email code.</span>
+                    </li>
+                    <li>
+                        <span class="bbc-perk-dot" aria-hidden="true"></span>
+                        <span><strong>Full Team Directory</strong> &mdash; Add admins, editors, authors, and journalists with live BBC byline portraits.</span>
+                    </li>
+                </ul>
+
+                {% if showcase_story %}
+                <a href="{{ url_for('main.article', slug=showcase_story.slug) }}" class="bbc-showcase-story">
+                    {% if showcase_story.featured_image %}
+                    <div class="bbc-showcase-story-img">
+                        <img src="{{ showcase_story.featured_image }}" alt="{{ showcase_story.title }}" loading="lazy">
+                    </div>
+                    {% endif %}
+                    <div class="bbc-showcase-story-meta">
+                        <span class="bbc-showcase-story-tag">{{ showcase_story.category.name if showcase_story.category else 'Latest' }}</span>
+                        <strong>{{ showcase_story.title }}</strong>
+                    </div>
+                </a>
+                {% endif %}
+            </div>
+        </aside>
+
+    </div>
+</div>
+{% endblock %}

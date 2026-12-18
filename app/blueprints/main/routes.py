@@ -224,7 +224,7 @@ def article(slug):
 
     if article.status != 'published':
         from flask_login import current_user
-        if not current_user.is_authenticated or current_user.role not in ('admin', 'editor', 'author', 'reporter'):
+        if not current_user.is_authenticated or not current_user.is_staff:
             abort(404)
 
     # Track view

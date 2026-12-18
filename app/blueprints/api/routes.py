@@ -302,11 +302,11 @@ def cron_ai_news():
     if expected_secret:
         auth_header = request.headers.get('Authorization', '')
         q_secret = request.args.get('secret', '')
-        is_admin = current_user.is_authenticated and current_user.role == 'admin'
+        is_admin = current_user.is_authenticated and current_user.is_admin
         if not is_admin and auth_header != f'Bearer {expected_secret}' and q_secret != expected_secret:
             return jsonify({'ok': False, 'error': 'Unauthorized cron trigger'}), 401
 
-    force = request.args.get('force') == '1' and current_user.is_authenticated and current_user.role == 'admin'
+    force = request.args.get('force') == '1' and current_user.is_authenticated and current_user.is_admin
     result = run_ai_news_cycle(force=force)
     return jsonify(result), 200 if result.get('ok') else 500
 

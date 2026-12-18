@@ -1,5 +1,5 @@
-import os, uuid, json
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, jsonify
+import os, uuid, json, secrets
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, jsonify, session
 from flask_login import login_required, current_user
 from slugify import slugify
 from datetime import datetime, timezone, timedelta
@@ -16,6 +16,7 @@ from app.models.like import ArticleLike
 from app.models.bookmark import Bookmark
 from app.models.activity import ActivityLog
 from app.models.view import ArticleView
+from app.models.auth_otp import AdminInviteToken
 from app.utils.decorators import admin_required, editor_required
 from app.utils.tracking import (
     log_activity, get_article_stats, get_dashboard_stats,
@@ -26,7 +27,7 @@ from PIL import Image as PILImage
 
 admin_bp = Blueprint('admin', __name__)
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'pdf'}
-STAFF_ROLES = ('admin', 'editor', 'author', 'reporter')
+STAFF_ROLES = ('superadmin', 'admin', 'editor', 'author', 'reporter')
 
 
 def allowed_file(filename):
@@ -89,7 +90,7 @@ def _inject_admin_nav_metrics():
     pending_comments_badge = 0
     review_queue_badge = 0
     try:
-        if current_user.is_authenticated and current_user.role in ('admin', 'editor'):
+        if current_user.is_authenticated and current_user.role in ('superadmin', 'admin', 'editor'):
             pending_comments_badge = Comment.query.filter_by(is_approved=False).count()
             review_queue_badge = Article.query.filter_by(status='review').count()
     except Exception:
@@ -197,7 +198,7 @@ def articles():
     }
 
     query = base_query
-    if current_user.role in ('admin', 'editor') and author_id:
+    if current_user.role in ('superadmin', 'admin', 'editor') and author_id:
         query = query.filter_by(author_id=author_id)
     if status:
         query = query.filter_by(status=status)
@@ -214,7 +215,7 @@ def articles():
         article_stats[a.id] = get_article_stats(a.id)
 
     authors = []
-    if current_user.role in ('admin', 'editor'):
+    if current_user.role in ('superadmin', 'admin', 'editor'):
         authors = User.query.filter(User.role.in_(STAFF_ROLES)).order_by(User.name).all()
 
     return render_template(
@@ -626,7 +627,7 @@ def upload_media():
 @login_required
 def delete_media(media_id):
     media = Media.query.get_or_404(media_id)
-    if current_user.role not in ('admin', 'editor') and media.uploaded_by_id != current_user.id:
+    if current_user.role not in ('superadmin', 'admin', 'editor') and media.uploaded_by_id != current_user.id:
         abort(403)
 
     from app.utils.r2_helper import delete_from_r2
@@ -701,7 +702,7 @@ def approve_comment(comment_id):
 
 
 # ===================================================================
-# USERS
+# USERS & ONE-TIME INVITE LINKS
 # ===================================================================
 
 @admin_bp.route('/users')
@@ -722,9 +723,23 @@ def users():
 
     users_page = query.order_by(User.created_at.desc()).paginate(page=page, per_page=25, error_out=False)
 
+    invites = []
+    try:
+        invites = AdminInviteToken.query.order_by(AdminInviteToken.created_at.desc()).limit(20).all()
+    except Exception:
+        invites = []
+
+    fresh_invite_url = session.pop('fresh_invite_url', None)
+    fresh_invite_role = session.pop('fresh_invite_role', None)
+    fresh_invite_label = session.pop('fresh_invite_label', None)
+
     return render_template(
         'admin/users.html',
         users=users_page,
+        invites=invites,
+        fresh_invite_url=fresh_invite_url,
+        fresh_invite_role=fresh_invite_role,
+        fresh_invite_label=fresh_invite_label,
         search=search,
         role_filter=role_filter
     )
@@ -734,29 +749,58 @@ def users():
 @login_required
 @admin_required
 def create_user():
-    name = request.form.get('name', '').strip()
+    name = request.form.get('name', '').strip()[:120]
     email = request.form.get('email', '').strip().lower()
     password = request.form.get('password', '')
-    role = request.form.get('role', 'reader')
+    bio = request.form.get('bio', '').strip()[:500]
+    role = request.form.get('role', 'editor').strip().lower()
 
-    if not name or not email or not password:
-        flash('All fields are required.', 'error')
+    if not name or not email:
+        flash('Full name and email address are required.', 'error')
         return redirect(url_for('admin.users'))
 
-    if role not in ('admin', 'editor', 'author', 'reporter', 'reader'):
-        role = 'reader'
+    allowed_roles = (
+        ('superadmin', 'admin', 'editor', 'author', 'reporter', 'reader')
+        if current_user.is_superadmin
+        else ('admin', 'editor', 'author', 'reporter', 'reader')
+    )
+    if role not in allowed_roles:
+        role = 'editor'
 
     if User.query.filter_by(email=email).first():
-        flash('Email already exists.', 'error')
+        flash('An account with this email already exists.', 'error')
         return redirect(url_for('admin.users'))
 
-    user = User(name=name, email=email, role=role)
-    user.set_password(password)
+    avatar_url = None
+    avatar_file = request.files.get('avatar')
+    if avatar_file and avatar_file.filename:
+        if allowed_file(avatar_file.filename):
+            from app.utils.r2_helper import upload_to_r2
+            try:
+                result = upload_to_r2(avatar_file, folder='avatars', max_width=400, watermark=False)
+                avatar_url = result['url']
+            except Exception as e:
+                print(f"Avatar upload during create_user failed: {e}")
+                flash('Account created, but profile photo upload failed. You can retry from the table.', 'warning')
+        else:
+            flash('Unsupported image type for profile photo; skipped photo.', 'warning')
+
+    user = User(
+        name=name,
+        email=email,
+        role=role,
+        bio=bio or None,
+        avatar=avatar_url,
+        is_active=True,
+        email_verified=True,
+    )
+    # Password is optional because staff can immediately sign in with Google or 6-digit Email OTP
+    user.set_password(password if len(password) >= 8 else (uuid.uuid4().hex + secrets.token_urlsafe(12)))
     db.session.add(user)
     db.session.commit()
 
-    log_activity(current_user.id, 'created', 'user', user.id, f'Created user: {user.name}')
-    flash(f'User {user.name} created successfully!', 'success')
+    log_activity(current_user.id, 'created', 'user', user.id, f'Created {user.role}: {user.name}')
+    flash(f'{user.get_role_display()} account for {user.name} created! They can sign in with Google or Email Code right away.', 'success')
     return redirect(url_for('admin.users'))
 
 
@@ -769,13 +813,59 @@ def update_user_role(user_id):
         flash('You cannot change your own role.', 'error')
         return redirect(url_for('admin.users'))
 
-    new_role = request.form.get('role', 'reader')
-    if new_role in ('admin', 'editor', 'author', 'reporter', 'reader'):
+    if user.role == 'superadmin' and not current_user.is_superadmin:
+        flash('Only a Super Administrator can modify another Super Administrator.', 'error')
+        return redirect(url_for('admin.users'))
+
+    new_role = request.form.get('role', 'reader').strip().lower()
+    allowed_roles = (
+        ('superadmin', 'admin', 'editor', 'author', 'reporter', 'reader')
+        if current_user.is_superadmin
+        else ('admin', 'editor', 'author', 'reporter', 'reader')
+    )
+    if new_role in allowed_roles:
         old_role = user.role
         user.role = new_role
         db.session.commit()
         log_activity(current_user.id, 'updated_role', 'user', user.id, f'Changed {user.name} from {old_role} to {new_role}')
-        flash(f'{user.name} role updated to {new_role}.', 'success')
+        flash(f'{user.name} role updated to {user.get_role_display()}.', 'success')
+    else:
+        flash('You do not have permission to assign that role.', 'error')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/<int:user_id>/profile', methods=['POST'])
+@login_required
+@admin_required
+def update_user_profile(user_id):
+    """Update a staff member's display name, editorial bio, and optional profile photo."""
+    user = User.query.get_or_404(user_id)
+    if user.role == 'superadmin' and not current_user.is_superadmin and user.id != current_user.id:
+        flash('Only a Super Administrator can edit another Super Administrator profile.', 'error')
+        return redirect(url_for('admin.users'))
+
+    name = request.form.get('name', '').strip()[:120]
+    bio = request.form.get('bio', '').strip()[:500]
+    if name:
+        user.name = name
+    user.bio = bio or None
+
+    avatar_file = request.files.get('avatar')
+    if avatar_file and avatar_file.filename:
+        if allowed_file(avatar_file.filename):
+            from app.utils.r2_helper import upload_to_r2
+            try:
+                result = upload_to_r2(avatar_file, folder='avatars', max_width=400, watermark=False)
+                user.avatar = result['url']
+            except Exception as e:
+                print(f"Avatar upload during profile update failed: {e}")
+                flash('Profile details saved, but photo upload failed.', 'warning')
+        else:
+            flash('Unsupported image type for profile photo.', 'warning')
+
+    db.session.commit()
+    log_activity(current_user.id, 'updated_profile', 'user', user.id, f'Updated profile for {user.name}')
+    flash(f'Profile updated for {user.name}.', 'success')
     return redirect(url_for('admin.users'))
 
 
@@ -786,6 +876,10 @@ def delete_user(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
         flash('You cannot delete yourself.', 'error')
+        return redirect(url_for('admin.users'))
+
+    if user.role == 'superadmin' and not current_user.is_superadmin:
+        flash('Only a Super Administrator can delete another Super Administrator.', 'error')
         return redirect(url_for('admin.users'))
 
     Comment.query.filter_by(user_id=user.id).delete()
@@ -805,7 +899,7 @@ def delete_user(user_id):
 @admin_bp.route('/users/<int:user_id>/avatar', methods=['POST'])
 @login_required
 def upload_avatar(user_id):
-    """Upload user avatar to Cloudflare R2 (or local fallback)."""
+    """Upload user avatar to Cloudflare R2 (or local fallback) without news watermark."""
     user = User.query.get_or_404(user_id)
 
     if not current_user.can_manage_users() and current_user.id != user.id:
@@ -822,15 +916,75 @@ def upload_avatar(user_id):
 
     from app.utils.r2_helper import upload_to_r2
     try:
-        result = upload_to_r2(file, folder='avatars', max_width=512)
+        result = upload_to_r2(file, folder='avatars', max_width=400, watermark=False)
         user.avatar = result['url']
         db.session.commit()
-        flash('Avatar updated!', 'success')
+        flash(f'Profile photo updated for {user.name}!', 'success')
     except Exception as e:
         print(f"R2 avatar upload error: {e}")
         flash('Upload failed. Please try again.', 'error')
 
     return redirect(request.referrer or url_for('admin.users'))
+
+
+@admin_bp.route('/users/invites/create', methods=['POST'])
+@login_required
+@admin_required
+def create_invite_link():
+    """Generate a cryptographic one-time-use invite URL for Superadmin, Admin, Editor, Author, or Reporter."""
+    role = request.form.get('role', 'admin').strip().lower()
+    label = request.form.get('label', '').strip()[:160]
+    try:
+        expires_hours = int(request.form.get('expires_hours', 72))
+    except (TypeError, ValueError):
+        expires_hours = 72
+
+    allowed_roles = (
+        ('superadmin', 'admin', 'editor', 'author', 'reporter')
+        if current_user.is_superadmin
+        else ('admin', 'editor', 'author', 'reporter')
+    )
+    if role not in allowed_roles:
+        role = 'admin'
+
+    invite, raw_token = AdminInviteToken.create_invite(
+        role=role,
+        label=label or f'One-time {role.title()} invite',
+        created_by_id=current_user.id,
+        expires_hours=expires_hours,
+    )
+
+    site_origin = (current_app.config.get('SITE_URL') or request.url_root or '').rstrip('/')
+    invite_url = f"{site_origin}{url_for('auth.redeem_invite', token=raw_token)}"
+    session['fresh_invite_url'] = invite_url
+    session['fresh_invite_role'] = invite.role_display
+    session['fresh_invite_label'] = invite.label
+
+    log_activity(current_user.id, 'created_invite', 'user', current_user.id, f'Generated one-time {role} invite ({invite.label})')
+    flash(f'One-time {invite.role_display} invite link generated! Copy it below — it is shown only once.', 'success')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/invites/<int:invite_id>/revoke', methods=['POST'])
+@login_required
+@admin_required
+def revoke_invite_link(invite_id):
+    """Revoke an unused one-time invitation link."""
+    invite = AdminInviteToken.query.get_or_404(invite_id)
+    if invite.role == 'superadmin' and not current_user.is_superadmin:
+        flash('Only a Super Administrator can revoke a Super Administrator invite.', 'error')
+        return redirect(url_for('admin.users'))
+
+    if invite.is_used:
+        flash('This link was already redeemed and cannot be revoked.', 'info')
+        return redirect(url_for('admin.users'))
+
+    lbl = invite.label or invite.role
+    db.session.delete(invite)
+    db.session.commit()
+    log_activity(current_user.id, 'revoked_invite', 'user', current_user.id, f'Revoked one-time invite: {lbl}')
+    flash('One-time invite link revoked.', 'info')
+    return redirect(url_for('admin.users'))
 
 
 # ===================================================================

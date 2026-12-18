@@ -111,9 +111,18 @@
                     {{ article.published_at|timeago }} &middot; {{ article.published_at.strftime('%d %B %Y') }} &middot; {{ article.get_reading_time() }}
                 </time>
                 {% endif %}
-                <div class="bbc-article-byline">
-                    <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-article-author">{{ article.author.name }}</a>
-                    <span class="bbc-article-role">{{ article.author.get_role_display() }}, {{ site_name }}</span>
+                <div class="bbc-article-byline-wrap">
+                    <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-byline-avatar" aria-label="{{ article.author.name }}">
+                        {% if article.author.avatar %}
+                        <img src="{{ article.author.avatar }}" alt="{{ article.author.name }}">
+                        {% else %}
+                        <span>{{ article.author.name[:1].upper() }}</span>
+                        {% endif %}
+                    </a>
+                    <div class="bbc-article-byline">
+                        <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-article-author">By {{ article.author.name }}</a>
+                        <span class="bbc-article-role">{{ article.author.get_role_display() }}, {{ site_name }}</span>
+                    </div>
                 </div>
             </div>
 

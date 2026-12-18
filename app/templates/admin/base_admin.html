@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=5">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=5">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=6">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -58,7 +58,7 @@
                 {% endif %}
             </a>
 
-            {% if current_user.role == 'admin' %}
+            {% if current_user.is_admin %}
             <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-nav-link {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
                 <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                 <span>AI Newsroom</span>
@@ -66,7 +66,7 @@
             </a>
             {% endif %}
 
-            {% if current_user.role in ('admin', 'editor') %}
+            {% if current_user.role in ('superadmin', 'admin', 'editor') %}
             <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-nav-link {% if request.endpoint == 'admin.frontpage_curator' %}is-active{% endif %}">
                 <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h6a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5zM15 14a1 1 0 011-1h3a1 1 0 011 1v5a1 1 0 01-1 1h-3a1 1 0 01-1-1v-5z"/></svg>
                 <span>Front Page</span>
@@ -83,14 +83,14 @@
                 <span>Media Library</span>
             </a>
 
-            {% if current_user.role == 'admin' %}
+            {% if current_user.is_admin %}
             <a href="{{ url_for('admin.manage_categories') }}" class="nr-nav-link {% if request.endpoint == 'admin.manage_categories' %}is-active{% endif %}">
                 <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>
                 <span>News Desks</span>
             </a>
             {% endif %}
 
-            {% if current_user.role in ('admin', 'editor') %}
+            {% if current_user.role in ('superadmin', 'admin', 'editor') %}
             <div class="nr-nav-group">Audience &amp; Revenue</div>
 
             <a href="{{ url_for('admin.comments') }}" class="nr-nav-link {% if request.endpoint == 'admin.comments' %}is-active{% endif %}">
@@ -102,7 +102,7 @@
             </a>
             {% endif %}
 
-            {% if current_user.role == 'admin' %}
+            {% if current_user.is_admin %}
             <a href="{{ url_for('admin.subscribers') }}" class="nr-nav-link {% if request.endpoint == 'admin.subscribers' %}is-active{% endif %}">
                 <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M22 6L12 13 2 6"/></svg>
                 <span>Subscribers</span>
@@ -206,7 +206,7 @@
         <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
         <span>Write</span>
     </a>
-    {% if current_user.role == 'admin' %}
+    {% if current_user.is_admin %}
     <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-dock-item {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
         <span>AI Desk</span>

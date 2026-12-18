@@ -55,10 +55,19 @@
 
                 <div class="bbc-auth-desktop">
                     {% if current_user.is_authenticated %}
-                        {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                        {% if current_user.is_staff %}
                         <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid">Newsroom</a>
                         {% endif %}
-                        <a href="{{ url_for('account.dashboard') }}" class="bbc-btn-text">{{ current_user.name }}</a>
+                        <a href="{{ url_for('account.dashboard') }}" class="bbc-btn-text bbc-header-user-link">
+                            <span class="bbc-header-avatar" aria-hidden="true">
+                                {% if current_user.avatar %}
+                                <img src="{{ current_user.avatar }}" alt="{{ current_user.name }}">
+                                {% else %}
+                                {{ current_user.name[:1].upper() }}
+                                {% endif %}
+                            </span>
+                            <span>{{ current_user.name }}</span>
+                        </a>
                         <a href="{{ url_for('auth.logout') }}" class="bbc-btn-text bbc-btn-text--muted">Sign Out</a>
                     {% else %}
                         <a href="{{ url_for('auth.register') }}" class="bbc-btn-solid">Register</a>
@@ -66,14 +75,24 @@
                     {% endif %}
                 </div>
 
-                <!-- Exact BBC Mobile Right Profile Icon -->
-                <a href="{% if current_user.is_authenticated %}{{ url_for('admin.dashboard') if current_user.role in ('admin','editor','author','reporter') else url_for('account.dashboard') }}{% else %}{{ url_for('auth.login') }}{% endif %}"
+                <!-- Exact BBC Mobile Right Profile Icon / Avatar -->
+                <a href="{% if current_user.is_authenticated %}{{ url_for('admin.dashboard') if current_user.is_staff else url_for('account.dashboard') }}{% else %}{{ url_for('auth.login') }}{% endif %}"
                    class="bbc-mobile-profile-btn"
-                   aria-label="{% if current_user.is_authenticated %}My Account{% else %}Sign In{% endif %}">
+                   aria-label="{% if current_user.is_authenticated %}My Account ({{ current_user.name }}){% else %}Sign In{% endif %}">
+                    {% if current_user.is_authenticated %}
+                        <span class="bbc-mobile-avatar">
+                            {% if current_user.avatar %}
+                            <img src="{{ current_user.avatar }}" alt="{{ current_user.name }}">
+                            {% else %}
+                            {{ current_user.name[:1].upper() }}
+                            {% endif %}
+                        </span>
+                    {% else %}
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <circle cx="12" cy="8" r="4"/>
                         <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
                     </svg>
+                    {% endif %}
                 </a>
             </div>
 
@@ -218,7 +237,7 @@
             <!-- Mobile-Only Account Actions (Hidden on desktop where topbar already has Register / Sign In) -->
             <div class="bbc-drawer-account bbc-drawer-account--mobile-only">
                 {% if current_user.is_authenticated %}
-                    {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
+                    {% if current_user.is_staff %}
                     <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid bbc-btn-block">Newsroom Studio</a>
                     {% endif %}
                     <a href="{{ url_for('account.dashboard') }}" class="bbc-btn-outline bbc-btn-block">My Account</a>
