@@ -94,7 +94,7 @@
             <div class="bbc-cat-hero-media">
                 <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-hero-img-wrap" aria-label="{{ lead.title if lead.featured_image else ('PSG — ' ~ lead.title) }}">
                     {% if lead.featured_image %}
-                    <img src="{{ lead.featured_image }}" alt="{{ lead.featured_image_alt or lead.title }}" fetchpriority="high">
+                    <img src="{{ lead.featured_image }}" data-psg-cover="{{ lead.featured_image|cover_image_badge }}" alt="{{ lead.featured_image_alt or lead.title }}" fetchpriority="high">
                     {% else %}
                     <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                     {% endif %}
@@ -109,7 +109,7 @@
                     <a href="{{ url_for('main.article', slug=art.slug) }}" class="bbc-cat-side-link">
                         <div class="bbc-cat-side-thumb">
                             {% if art.featured_image %}
-                            <img src="{{ art.featured_image }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
+                            <img src="{{ art.featured_image }}" data-psg-cover="{{ art.featured_image|cover_image_badge }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
                             {% else %}
                             <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                             {% endif %}
@@ -142,7 +142,7 @@
                     <a href="{{ url_for('main.article', slug=art.slug) }}" class="bbc-cat-card-link">
                         <div class="bbc-cat-card-thumb">
                             {% if art.featured_image %}
-                            <img src="{{ art.featured_image }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
+                            <img src="{{ art.featured_image }}" data-psg-cover="{{ art.featured_image|cover_image_badge }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
                             {% else %}
                             <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                             {% endif %}

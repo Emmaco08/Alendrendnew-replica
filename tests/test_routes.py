@@ -99,9 +99,128 @@ def test_r2_helper_local_fallback_optimizes_to_webp(app):
         res = upload_to_r2(fs, folder='news')
         assert res['storage'] == 'local'
         assert res['url'].startswith('/uploads/news/')
+        assert '/clean-' in res['url']
         assert res['format'] == 'webp'
         assert res['width'] == 800
         assert res['height'] == 500
+
+
+@pytest.mark.parametrize("url,expected", [
+    ('https://covers.example.org/psg/ai-news/2026/12/' + 'a' * 32 + '.webp', 'embedded'),
+    ('https://covers.example.org/psg/news/2026/12/' + 'b' * 32 + '.jpg?version=2', 'embedded'),
+    ('/uploads/news/2026/12/' + 'c' * 32 + '.webp', 'embedded'),
+    ('https://covers.example.org/psg/ai-news/2026/12/clean-' + 'd' * 32 + '.webp', 'overlay'),
+    ('https://covers.example.org/psg/news/2026/12/' + 'e' * 32 + '.gif', 'overlay'),
+    ('https://publisher.example.org/psg/ai-news/2026/12/' + 'f' * 32 + '.webp', 'overlay'),
+    ('https://covers.example.org.evil.test/psg/news/2026/12/' + 'c' * 32 + '.webp', 'overlay'),
+    ('https://[broken/', 'overlay'),
+])
+def test_cover_badges_only_recognize_legacy_owned_images(app, url, expected):
+    from app.utils.r2_helper import cover_image_badge
+
+    with app.app_context():
+        app.config['R2_PUBLIC_URL'] = 'https://covers.example.org/psg'
+        assert cover_image_badge(url) == expected
+
+
+def test_legacy_lead_keeps_one_credit_below_photo_and_existing_badge(client, app):
+    from app.models.ai_news import AIRunLog
+
+    with app.app_context():
+        app.config['R2_PUBLIC_URL'] = 'https://covers.example.org/psg'
+        story = Article.query.one()
+        story.featured_image = f"https://covers.example.org/psg/ai-news/2026/12/{'a' * 32}.webp"
+        story.featured_image_credit = 'Leadership Nigeria'
+        story.featured_image_caption = 'Photo via Leadership Nigeria'
+        db.session.add(AIRunLog(article_id=story.id, source_url='https://leadership.ng/original-story/',
+                                source_name='Leadership Nigeria'))
+        db.session.commit()
+        slug = story.slug
+
+    article = client.get(f'/article/{slug}')
+    cover = article.get_data(as_text=True).split('<figure class="bbc-article-media">', 1)[1].split('</figure>', 1)[0]
+    image, caption = cover.split('<figcaption', 1)
+    assert 'data-psg-cover="embedded"' in image
+    assert 'Leadership Nigeria' not in image
+    assert 'bbc-credit-pill' not in cover
+    assert 'Photo via <a href="https://leadership.ng/original-story/">Leadership Nigeria</a>' in caption
+    assert cover.count('Leadership Nigeria') == 1
+    for path in ('/', '/category/news'):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert b'data-psg-cover="embedded"' in page.data
+
+
+def test_manual_credit_and_editorial_caption_stay_below_photo(client, app):
+    from app.models.ai_news import AIRunLog
+
+    with app.app_context():
+        story = Article.query.one()
+        story.featured_image = 'https://media.example.org/photo.jpg'
+        story.featured_image_credit = 'Staff photographer'
+        story.featured_image_caption = 'A view of the city from the bridge.'
+        db.session.add(AIRunLog(article_id=story.id, source_url='javascript:example()',
+                                source_name='Staff photographer'))
+        db.session.commit()
+        slug = story.slug
+
+    cover = client.get(f'/article/{slug}').get_data(as_text=True).split('<figure class="bbc-article-media">', 1)[1].split('</figure>', 1)[0]
+    image, caption = cover.split('<figcaption', 1)
+    assert 'data-psg-cover="overlay"' in image
+    assert 'Staff photographer' not in image
+    assert 'A view of the city from the bridge.' in caption
+    assert 'Photo via Staff photographer' in caption
+    assert 'javascript:' not in cover
+
+
+def test_automatic_ai_cover_mirror_uses_clean_photo_and_keeps_linked_credit(client, app, monkeypatch):
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai, r2_helper as media
+
+    class TestBucket:
+        def put_object(self, **params):
+            self.params = params
+
+    public_url = 'https://covers.example.org/psg'
+    bucket = TestBucket()
+    app.config.update(R2_PUBLIC_URL=public_url, R2_BUCKET_NAME='test',
+                      R2_ACCESS_KEY_ID='dummy', R2_SECRET_ACCESS_KEY='dummy', R2_ACCOUNT_ID='dummy')
+
+    raw_photo = io.BytesIO()
+    Image.new('RGB', (800, 600), (165, 192, 204)).save(raw_photo, 'JPEG')
+    source_url = 'https://leadership.ng/original-report/'
+    photo_url = 'https://media.example.org/photo.jpg'
+    monkeypatch.setattr(media, 'get_r2_client', lambda: bucket)
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test-key')
+    monkeypatch.setattr(ai, '_http_get', lambda *args, **kwargs: (raw_photo.getvalue(), 'image/jpeg'))
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {
+        'url': url, 'title': 'Community update', 'text': 'Community update ' * 30, 'image_url': photo_url,
+    })
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
+        {'title': 'Community update', 'blocks': [{'type': 'paragraph', 'content': 'Public meeting announced'}]}, 'test-model'
+    ))
+    with app.app_context():
+        SiteSetting.set_many({'ai_mirror_images_r2': '1'})
+
+    sign_in(client)
+    response = client.post('/admin/ai-newsroom/write-url', json={'url': source_url, 'draft_only': True})
+    assert response.status_code == 200
+    assert bucket.params['Key'].startswith('ai-news/')
+    assert '/clean-' in bucket.params['Key']
+    photo = Image.open(io.BytesIO(bucket.params['Body'])).convert('RGB')
+    assert all(min(pixel) > 110 for pixel in photo.crop((0, 510, 240, 600)).getdata())
+
+    with app.app_context():
+        story = Article.query.filter_by(title='Community update').one()
+        assert story.featured_image == f"{public_url}/{bucket.params['Key']}"
+        assert story.featured_image_caption is None
+        assert story.featured_image_credit
+        slug = story.slug
+
+    cover = client.get(f'/article/{slug}').get_data(as_text=True).split('<figure class="bbc-article-media">', 1)[1].split('</figure>', 1)[0]
+    assert 'data-psg-cover="overlay"' in cover
+    assert f'<a href="{source_url}">' in cover
+    assert 'bbc-credit-pill' not in cover
 
 
 def test_social_cards_and_monochrome_signature(client, monkeypatch):

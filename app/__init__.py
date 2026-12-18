@@ -126,6 +126,9 @@ def create_app(config_name=None):
             response.headers['Referrer-Policy'] = 'no-referrer'
         return response
 
+    from app.utils.r2_helper import cover_image_badge
+    app.add_template_filter(cover_image_badge)
+
     # Register blueprints
     from app.blueprints.main.routes import main_bp
     from app.blueprints.auth.routes import auth_bp

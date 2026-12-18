@@ -162,13 +162,19 @@
     {% if article.featured_image %}
     <figure class="bbc-article-media">
         <div class="bbc-article-media-frame lead-media">
-            <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high">
-            {% if article.featured_image_credit %}
-            <span class="bbc-credit-pill">{{ article.featured_image_credit }}</span>
-            {% endif %}
+            <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high">
         </div>
-        {% if article.featured_image_caption %}
-        <figcaption class="bbc-article-caption">{{ article.featured_image_caption }}</figcaption>
+        {% set photo_credit = article.featured_image_credit|default('', true)|trim %}
+        {% set photo_caption = article.featured_image_caption|default('', true)|trim %}
+        {# Legacy AI stories duplicated this attribution in their captions. #}
+        {% if photo_caption == ('Photo via ' ~ photo_credit) %}{% set photo_caption = '' %}{% endif %}
+        {% if photo_caption or photo_credit %}
+        <figcaption class="bbc-article-caption">
+            {% if photo_caption %}<span>{{ photo_caption }}</span>{% endif %}
+            {% if photo_credit %}
+            <span class="bbc-photo-credit">Photo via {% if photo_credit_url %}<a href="{{ photo_credit_url }}">{{ photo_credit }}</a>{% else %}{{ photo_credit }}{% endif %}</span>
+            {% endif %}
+        </figcaption>
         {% endif %}
     </figure>
     {% endif %}
@@ -282,7 +288,7 @@
                 <a href="{{ url_for('main.article', slug=rel.slug) }}" class="bbc-inline-related-link bbc-inline-related-link--media">
                     <span class="bbc-inline-related-thumb">
                         {% if rel.featured_image %}
-                        <img src="{{ rel.featured_image }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
+                        <img src="{{ rel.featured_image }}" data-psg-cover="{{ rel.featured_image|cover_image_badge }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
                         {% else %}
                         <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
                         {% endif %}
@@ -388,7 +394,7 @@
                     <a href="{{ url_for('main.article', slug=item.slug) }}" class="bbc-related-card">
                         <div class="bbc-related-card-media">
                             {% if item.featured_image %}
-                            <img src="{{ item.featured_image }}" alt="{{ item.featured_image_alt or item.title }}" loading="lazy">
+                            <img src="{{ item.featured_image }}" data-psg-cover="{{ item.featured_image|cover_image_badge }}" alt="{{ item.featured_image_alt or item.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
                             {% endif %}
@@ -413,7 +419,7 @@
                         <span class="bbc-liverpool-time">{{ story.published_at|timeago }}</span>
                         <div class="bbc-liverpool-thumb">
                             {% if story.featured_image %}
-                            <img src="{{ story.featured_image }}" alt="{{ story.title }}" loading="lazy">
+                            <img src="{{ story.featured_image }}" data-psg-cover="{{ story.featured_image|cover_image_badge }}" alt="{{ story.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}

@@ -467,7 +467,7 @@ def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news") -> str:
 
         fname = f"{slugify(title_hint, max_length=48) or 'news'}.{ext}"
         fs = FileStorage(stream=io.BytesIO(raw), filename=fname, content_type=ctype or "image/jpeg")
-        res = upload_to_r2(fs, folder="ai-news", max_width=1400, watermark=True)
+        res = upload_to_r2(fs, folder="ai-news", max_width=1400)
         return res.get("url") or image_url
     except Exception:
         return image_url
@@ -760,7 +760,6 @@ def _persist_generated_story(
         content_type=ctype,
         featured_image=hero_img or None,
         featured_image_alt=headline[:220],
-        featured_image_caption=f"Photo via {source_name}" if hero_img else None,
         featured_image_credit=source_name if hero_img else None,
         ai_summary=str(ai_doc.get("summary") or "").strip()[:450],
         ai_bullets=[str(x).strip() for x in (ai_doc.get("bullets") or []) if str(x).strip()][:4],

@@ -1664,18 +1664,6 @@ h1, h2, h3, h4 { text-wrap: balance; }
     display: block;
 }
 
-.bbc-credit-pill {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    background: rgba(0, 0, 0, 0.78);
-    color: #FFFFFF;
-    font-size: 0.72rem;
-    font-weight: 700;
-    padding: 0.28rem 0.65rem;
-    letter-spacing: 0.03em;
-}
-
 .bbc-article-caption {
     max-width: 640px;
     margin: 0.55rem auto 0;
@@ -1684,6 +1672,9 @@ h1, h2, h3, h4 { text-wrap: balance; }
     line-height: 1.45;
     color: var(--bbc-muted);
 }
+
+.bbc-photo-credit a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
+.bbc-article-caption > span + .bbc-photo-credit::before { content: " · "; }
 
 /* Exact BBC 640px Centered Body Measure */
 .bbc-article-body {
@@ -5777,8 +5768,8 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
 
 /* =====================================================================
    BBC-EXACT [P][S][G] NEWS BROADCAST COVER OVERLAY ACROSS ALL NEWS IMAGES
-   Covers 100% of news & post photos site-wide (existing, manual, and AI)
-   using our crisp vector SVG plate (solid opaque dark cover + 3 white tiles)
+   Clean photos use the vector plate below. Legacy owned photos already have
+   the brand stamped into the pixels: keep that single mark in frame instead.
    ===================================================================== */
 
 .ed-lead-media,
@@ -5806,27 +5797,29 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
 }
 
 /* Shared crisp vector [P][S][G] NEWS plate calibrated to cover BBC's bottom-left mark */
-.ed-lead-media:has(img)::after,
-.ed-only-media:has(img)::after,
-.ed-spot-lead-media:has(img)::after,
-.ed-split-lead-media:has(img)::after,
-.bbc-cat-hero-img-wrap:has(img)::after,
-.bbc-article-media-frame:has(img)::after,
-.ed-bbc-side-media:has(img)::after,
-.ed-card-media:has(img)::after,
-.ed-spot-row-media:has(img)::after,
-.ed-compact-media:has(img)::after,
-.bbc-cat-side-thumb:has(img)::after,
-.bbc-cat-card-thumb:has(img)::after,
-.bbc-feed-thumb:has(img)::after,
-.bbc-related-card-media:has(img)::after,
-.bbc-auth-dispatch-media:has(img)::after,
-.ed-wire-thumb:has(img)::after,
-.ed-ranked-thumb:has(img)::after,
-.ed-mini-thumb:has(img)::after,
-.ed-matrix-mini-thumb:has(img)::after,
-.bbc-inline-related-thumb:has(img)::after,
-.bbc-liverpool-thumb:has(img)::after {
+:is(
+    .ed-lead-media,
+    .ed-only-media,
+    .ed-spot-lead-media,
+    .ed-split-lead-media,
+    .bbc-cat-hero-img-wrap,
+    .bbc-article-media-frame,
+    .ed-bbc-side-media,
+    .ed-card-media,
+    .ed-spot-row-media,
+    .ed-compact-media,
+    .bbc-cat-side-thumb,
+    .bbc-cat-card-thumb,
+    .bbc-feed-thumb,
+    .bbc-related-card-media,
+    .bbc-auth-dispatch-media,
+    .ed-wire-thumb,
+    .ed-ranked-thumb,
+    .ed-mini-thumb,
+    .ed-matrix-mini-thumb,
+    .bbc-inline-related-thumb,
+    .bbc-liverpool-thumb
+):has(img):not(:has(img[data-psg-cover="embedded"]))::after {
     content: "";
     position: absolute;
     left: 1.5%;
@@ -5842,13 +5835,27 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
+/* Preserve bottom-left brand pixels on older images instead of clipping them
+   with the center crop (or zooming them away on hover). */
+:is(.ed-lead-media, .ed-only-media, .ed-spot-lead-media, .ed-split-lead-media,
+    .bbc-cat-hero-img-wrap, .bbc-article-media-frame, .ed-bbc-side-media,
+    .ed-card-media, .ed-spot-row-media, .ed-compact-media, .bbc-cat-side-thumb,
+    .bbc-cat-card-thumb, .bbc-feed-thumb, .bbc-related-card-media, .bbc-auth-dispatch-media,
+    .ed-wire-thumb, .ed-ranked-thumb, .ed-mini-thumb, .ed-matrix-mini-thumb,
+    .bbc-inline-related-thumb, .bbc-liverpool-thumb):has(img[data-psg-cover="embedded"]) img[data-psg-cover="embedded"] {
+    object-position: left bottom;
+    transform: none;
+}
+
 /* Hero & Article Large Lead Photos — full BBC broadcast prominence */
-.ed-lead-media:has(img)::after,
-.ed-only-media:has(img)::after,
-.ed-spot-lead-media:has(img)::after,
-.ed-split-lead-media:has(img)::after,
-.bbc-cat-hero-img-wrap:has(img)::after,
-.bbc-article-media-frame:has(img)::after {
+:is(
+    .ed-lead-media,
+    .ed-only-media,
+    .ed-spot-lead-media,
+    .ed-split-lead-media,
+    .bbc-cat-hero-img-wrap,
+    .bbc-article-media-frame
+):has(img):not(:has(img[data-psg-cover="embedded"]))::after {
     left: 1.5%;
     bottom: 4.8%;
     width: 26%;
@@ -5857,12 +5864,14 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
 }
 
 /* Compact Side / Wire / Ranked Thumbnails — crisp micro scale covering bottom-left cleanly */
-.ed-wire-thumb:has(img)::after,
-.ed-ranked-thumb:has(img)::after,
-.ed-mini-thumb:has(img)::after,
-.ed-matrix-mini-thumb:has(img)::after,
-.bbc-inline-related-thumb:has(img)::after,
-.bbc-liverpool-thumb:has(img)::after {
+:is(
+    .ed-wire-thumb,
+    .ed-ranked-thumb,
+    .ed-mini-thumb,
+    .ed-matrix-mini-thumb,
+    .bbc-inline-related-thumb,
+    .bbc-liverpool-thumb
+):has(img):not(:has(img[data-psg-cover="embedded"]))::after {
     left: 0;
     bottom: 4%;
     width: 40%;

@@ -1,8 +1,10 @@
 import io
 import mimetypes
 import os
+import re
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config as BotoConfig
@@ -76,12 +78,51 @@ def _optimize_image(file_bytes, original_ext, max_width=1600):
         return buf.getvalue(), 'image/webp', 'webp', width, height
 
 
-def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=None):
+_NEWS_COVER_FOLDERS = frozenset({'news', 'articles', 'ai-news', 'media'})
+_LEGACY_COVER_KEY = re.compile(
+    r'(?:news|articles|ai-news|media)/\d{4}/\d{2}/[a-f0-9]{32}\.(?:webp|jpg|jpeg)',
+    flags=re.IGNORECASE,
+)
+
+
+def cover_image_badge(image_url):
+    """Classify old owned images without inspecting or rewriting stored pixels."""
+    if not image_url:
+        return 'overlay'
+
+    try:
+        url = urlsplit(image_url)
+    except ValueError:
+        return 'overlay'
+
+    prefix = '/uploads/'
+    if url.netloc or url.scheme:
+        config = current_app.config
+        base = (config.get('R2_PUBLIC_URL') or '').strip().rstrip('/')
+        if not base and config.get('R2_BUCKET_NAME'):
+            base = f"{get_r2_endpoint_url()}/{config['R2_BUCKET_NAME']}"
+        if not base:
+            return 'overlay'
+        try:
+            storage = urlsplit(base)
+        except ValueError:
+            return 'overlay'
+        if (url.scheme, url.netloc) != (storage.scheme, storage.netloc):
+            return 'overlay'
+        prefix = storage.path.rstrip('/') + '/'
+
+    if url.path.startswith(prefix) and _LEGACY_COVER_KEY.fullmatch(url.path[len(prefix):]):
+        return 'embedded'
+
+    return 'overlay'
+
+
+def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=False):
     """Upload a Werkzeug FileStorage object to Cloudflare R2.
 
-    Automatically stamps the `[P][S][G] NEWS` broadcast cover onto news/article/media
-    images (leaving avatars and ad banners untouched unless explicitly requested).
-    Falls back cleanly to local /uploads/ storage when R2 is not configured.
+    Keep article photos clean by default; the site renders their badge once.
+    The older raster stamp is available only when explicitly requested.
+    Falls back to local /uploads/ storage when R2 is not configured.
     """
     raw_name = secure_filename(file_storage.filename or 'upload')
     _, raw_ext = os.path.splitext(raw_name)
@@ -102,13 +143,14 @@ def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=None):
                 raise ValueError('Invalid avatar image')
             img.verify()
     is_image = ext in {'png', 'jpg', 'jpeg', 'gif', 'webp'}
+    folder_root = folder.strip('/').split('/')[0].lower()
+    embedded_badge = False
     if is_image:
-        folder_root = (folder or '').strip('/').split('/')[0].lower()
-        should_watermark = watermark if watermark is not None else (folder_root in {'news', 'articles', 'ai-news', 'media'})
-        if should_watermark and ext != 'gif':
+        if watermark and ext != 'gif':
             try:
                 from app.utils.og_image import apply_psg_cover_watermark
                 data = apply_psg_cover_watermark(data, label='NEWS')
+                embedded_badge = True
                 ext = 'jpg'
                 content_type = 'image/jpeg'
             except Exception:
@@ -120,7 +162,9 @@ def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=None):
             pass
 
     now = datetime.now(timezone.utc)
-    unique_name = f'{uuid.uuid4().hex}.{ext}'
+    # Distinguish new clean covers from older UUID-only, pre-stamped assets.
+    clean_prefix = 'clean-' if not embedded_badge and is_image and folder_root in _NEWS_COVER_FOLDERS else ''
+    unique_name = f'{clean_prefix}{uuid.uuid4().hex}.{ext}'
     object_key = f"{folder.strip('/')}/{now.strftime('%Y/%m')}/{unique_name}"
 
     if is_r2_configured():
