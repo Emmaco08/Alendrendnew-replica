@@ -472,3 +472,80 @@ def test_local_banner_and_subscriber_management(app, client):
     assert client.post(f'/admin/subscribers/{subscriber_id}/delete').status_code == 302
     with app.app_context():
         assert NewsletterSubscriber.query.count() == 0
+
+
+@pytest.mark.parametrize(('generated', 'source', 'expected'), [
+    ('  schools reopen after floods  ', '', 'Schools reopen after floods'),
+    ('“why now?” asks BBC editor', '', '“Why now?” asks BBC editor'),
+    ('iPhone sales rise in Lagos', '', 'iPhone sales rise in Lagos'),
+    ('eBay joins OpenAI on project', '', 'eBay joins OpenAI on project'),
+    ('uk talks with ecowas open', 'UK talks with ECOWAS open', 'UK talks with ECOWAS open'),
+    ('bbc reviews iphone launch', 'BBC covers iPhone release', 'BBC reviews iPhone launch'),
+    ('schools reopen', 'SCHOOLS REOPEN', 'Schools reopen'),
+    ('flood warnings issued for lagos', 'New alert issued for Lagos', 'Flood warnings issued for Lagos'),
+    ('schools announce new term', 'Schools Announce New Term Dates', 'Schools announce new term'),
+    ('2027: schools get new funding', '', '2027: Schools get new funding'),
+    ('Nigeria updates VAT policy', '', 'Nigeria updates VAT policy'),
+    ('2nd round opens', '', '2nd round opens'),
+    ('@newsroom explains changes', '', '@newsroom explains changes'),
+    ('17-year-old earns scholarship', '', '17-year-old earns scholarship'),
+])
+def test_ai_headline_respects_sentence_case(generated, source, expected):
+    from app.utils.ai_newsroom import _editorial_headline
+
+    assert _editorial_headline(generated, source) == expected
+
+
+@pytest.mark.parametrize('draft_only', [True, False])
+def test_ai_desk_generation_persists_corrected_headline(client, app, monkeypatch, draft_only):
+    from app.models.ai_news import AIRunLog
+    from app.utils import ai_newsroom as ai
+
+    sign_in(client)
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {
+        'url': url, 'title': 'BBC reports on iPhone rollout', 'text': 'Wire report. ' * 12,
+    })
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
+        {'title': 'bbc reviews iphone rollout', 'blocks': [{'content': 'Report text'}]}, 'test-model'
+    ))
+    res = client.post('/admin/ai-newsroom/write-url', json={
+        'url': 'https://example.org/rollout', 'draft_only': draft_only,
+    })
+    assert res.status_code == 200 and res.json['ok']
+    record = res.json['article']
+    title = 'BBC reviews iPhone rollout'
+    assert record['title'] == title
+    with app.app_context():
+        article = db.session.get(Article, record['id'])
+        assert article.title == article.featured_image_alt == title
+        assert AIRunLog.query.filter_by(article_id=article.id).one().article_title == title
+    page = '/admin/ai-newsroom' if draft_only else record['url']
+    assert title.encode() in client.get(page).data
+
+
+def test_ai_desk_automatic_run_saves_sentence_case(client, app, monkeypatch):
+    from app.models.ai_news import AISource
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai
+
+    with app.app_context():
+        AISource.ensure_defaults(sync_missing=False)
+        source_id = AISource.query.filter_by(is_active=True).first().id
+        SiteSetting.set_many({'ai_nvidia_api_key': 'test'})
+    url = 'https://example.org/weather'
+    monkeypatch.setattr(ai, 'discover_source_items', lambda *a, **kw: [
+        {'url': url, 'title': 'New alert issued for Lagos'}
+    ])
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url, **kw: {
+        'url': url, 'title': kw['fallback_title'], 'text': 'Weather report. ' * 10,
+    })
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: (
+        {'title': 'flood warnings issued for lagos', 'blocks': [{'content': 'Test report'}]}, 'test-model'
+    ))
+    sign_in(client)
+    result = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id})
+    assert result.status_code == 200, result.json
+    assert result.json['created_count'] == 1
+    assert result.json['articles'][0]['title'] == 'Flood warnings issued for Lagos'
+    assert b'Flood warnings issued for Lagos' in client.get('/admin/ai-newsroom').data

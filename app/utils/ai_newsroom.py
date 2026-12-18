@@ -86,6 +86,43 @@ def get_nvidia_api_key(settings: dict | None = None) -> str:
     return (os.getenv("NVIDIA_API_KEY") or "").strip()
 
 
+def _editorial_headline(value: str, source_title: str = "") -> str:
+    """Give a generated headline a sentence-case opening without title-casing it."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("AI returned an empty or invalid headline.")
+    title = value.strip()
+    source = (source_title or "").strip()
+    # When the same words occur in the source, prefer its real spelling (e.g.
+    # iPhone, Tinubu, BBC). An all-caps wire title is not a casing reference.
+    if title.islower() and not source.isupper() and title.casefold() == source.casefold():
+        title = source
+    elif title.islower() and source and not source.isupper():
+        # Prefer source-backed spellings over guessing that every word is a
+        # proper noun. A title-cased wire headline is not evidence for generic
+        # initial capitals in the middle of our rewritten sentence.
+        words = re.compile(r"[^\W_]+")
+        reference = words.findall(source)
+        sentence_style = any(w.islower() and w.casefold() not in STOPWORDS for w in reference)
+        forms = {}
+        for i, word in enumerate(reference):
+            if len(word) < 3:
+                continue  # Avoid e.g. turning the pronoun "us" into "US".
+            distinctive = any(c.isupper() for c in word[1:])
+            proper = i > 0 and sentence_style and word.istitle() and word.casefold() not in STOPWORDS
+            if distinctive or proper:
+                forms.setdefault(word.casefold(), word)
+        title = words.sub(lambda m: forms.get(m[0].casefold(), m[0]), title)
+    # Only change a wholly lowercase opening word. Leave iPhone, eBay and
+    # already-cased text intact, including anything following the first word.
+    # Skip quotation marks and a numeric label ("2027: ..."), but do not
+    # uppercase inside usernames, URLs, numbers or ordinals ("2nd", "17-year-old").
+    first = re.match(r"[^\w@#]*(?:\d+\s*[:–—]\s*)?([^\W\d_]+)\b", title)
+    if first and first[1].islower() and not title[first.end():].startswith("://"):
+        i = first.start(1)
+        title = title[:i] + title[i].upper() + title[i + 1:]
+    return title
+
+
 def _title_tokens(title: str) -> set[str]:
     words = re.findall(r"[a-z0-9]{3,}", (title or "").lower())
     return {w for w in words if w not in STOPWORDS}
@@ -500,7 +537,7 @@ def _call_nvidia_rewrite(
         "  * 'standard' (importance_score 1-64): Desk-specific beat coverage in Latest News & Category Matrix.\n\n"
         "Return ONLY valid JSON (no markdown fences, no commentary) with exact keys:\n"
         "{\n"
-        '  "title": "Sharp BBC-style headline (55-95 chars, sentence case, NO ALL CAPS)",\n'
+        '  "title": "Sharp BBC-style headline (55-95 chars, sentence case; capitalize the opening and proper names, preserve brand spelling and acronyms; never all lowercase or ALL CAPS)",\n'
         '  "subtitle": "1-2 crisp sentences summarizing the core development and why it matters",\n'
         '  "category_slug": "Exact matching slug from Active News Desks above",\n'
         '  "content_type": "news | feature | article | opinion",\n'
@@ -564,7 +601,7 @@ def _call_nvidia_rewrite(
             if start != -1 and end != -1:
                 content = content[start:end + 1]
             parsed = json.loads(content)
-            if parsed.get("title") and parsed.get("blocks"):
+            if isinstance(parsed.get("title"), str) and parsed["title"].strip() and parsed.get("blocks"):
                 return parsed, cand
         except Exception as e:
             last_err = e
@@ -656,6 +693,7 @@ def _persist_generated_story(
     mirror_r2 = settings.get("ai_mirror_images_r2", "1") == "1"
     include_video = settings.get("ai_include_video", "1") == "1"
 
+    headline = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:250]
     raw_blocks = ai_doc.get("blocks") or []
     clean_blocks = []
     for b in raw_blocks:
@@ -674,7 +712,7 @@ def _persist_generated_story(
     media_tags = []
     hero_img = details.get("image_url") or ""
     if hero_img and mirror_r2:
-        hero_img = _mirror_image_to_r2(hero_img, ai_doc["title"])
+        hero_img = _mirror_image_to_r2(hero_img, headline)
     if hero_img:
         media_tags.append("image")
 
@@ -706,7 +744,7 @@ def _persist_generated_story(
         ai_doc, settings, placement_override=placement_override
     )
 
-    base_slug = slugify(ai_doc["title"], max_length=120) or f"news-{int(time.time())}"
+    base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
     final_slug = base_slug
     suffix = 2
     while Article.query.filter_by(slug=final_slug).first():
@@ -715,13 +753,13 @@ def _persist_generated_story(
 
     now_pub = datetime.now(timezone.utc)
     article = Article(
-        title=str(ai_doc["title"]).strip()[:250],
+        title=headline,
         slug=final_slug,
         subtitle=str(ai_doc.get("subtitle") or "").strip()[:300],
         content_blocks=clean_blocks,
         content_type=ctype,
         featured_image=hero_img or None,
-        featured_image_alt=str(ai_doc["title"]).strip()[:220],
+        featured_image_alt=headline[:220],
         featured_image_caption=f"Photo via {source_name}" if hero_img else None,
         featured_image_credit=source_name if hero_img else None,
         ai_summary=str(ai_doc.get("summary") or "").strip()[:450],
