@@ -4723,9 +4723,11 @@ html[data-theme="dark"] .bbc-search-bar button {
 
 .bbc-pw-toggle {
     position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
+    right: 1.5px;
+    top: 1.5px;
+    bottom: 1.5px;
+    height: auto;
+    transform: none;
     padding: 0 0.9rem;
     background: transparent;
     border: none;
@@ -4737,6 +4739,9 @@ html[data-theme="dark"] .bbc-search-bar button {
     text-transform: uppercase;
     letter-spacing: 0.04em;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .bbc-pw-toggle:hover {
