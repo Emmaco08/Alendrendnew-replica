@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* ---------- 3. Accessible BBC Left Slide-Out Drawer ---------- */
+    /* ---------- 3. Accessible BBC Left Slide-Out Accordion Drawer ---------- */
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
     const mobileDrawer = document.getElementById('psg-mobile-drawer');
     const mobileCloseBtn = document.getElementById('mobile-drawer-close');
@@ -73,15 +73,36 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!mobileDrawer) return;
         mobileDrawer.classList.toggle('is-open', open);
         mobileDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
-        if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (mobileMenuBtn) {
+            mobileMenuBtn.classList.toggle('is-open', open);
+            mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            mobileMenuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu and search');
+        }
         document.body.style.overflow = open ? 'hidden' : '';
     }
 
     if (mobileMenuBtn && mobileDrawer) {
-        mobileMenuBtn.addEventListener('click', () => setDrawerOpen(true));
+        mobileMenuBtn.addEventListener('click', () => {
+            setDrawerOpen(!mobileDrawer.classList.contains('is-open'));
+        });
     }
     if (mobileCloseBtn) mobileCloseBtn.addEventListener('click', () => setDrawerOpen(false));
     if (mobileBackdrop) mobileBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    // BBC-style accordion sub-sections inside drawer
+    if (mobileDrawer) {
+        mobileDrawer.querySelectorAll('.bbc-drawer-acc-toggle').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const wrap = btn.closest('.bbc-drawer-acc');
+                const sub = wrap ? wrap.querySelector('.bbc-drawer-sublist') : null;
+                if (!wrap || !sub) return;
+                const willExpand = !wrap.classList.contains('is-expanded');
+                wrap.classList.toggle('is-expanded', willExpand);
+                sub.hidden = !willExpand;
+                btn.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+            });
+        });
+    }
 
     /* ---------- 4. Instant BBC Command Search Overlay (/ or Ctrl+K) ---------- */
     const cmdOverlay = document.getElementById('psg-cmd-search');

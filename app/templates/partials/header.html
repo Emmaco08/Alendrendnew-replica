@@ -1,13 +1,13 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
 {%- set _tel_primary = site_phone_primary | replace(' ', '') | replace('-', '') -%}
-{%- set _tel_secondary = site_phone_secondary | replace(' ', '') | replace('-', '') -%}
+{%- set _active_slug = request.view_args.get('slug') if request.endpoint == 'main.category' and request.view_args else '' -%}
 <header class="bbc-header" id="psg-header" role="banner">
 
     <!-- TIER 1: Exact BBC Centered Monochrome Masthead Bar (80px desktop / 54px mobile) -->
     <div class="bbc-header-top">
         <div class="bbc-header-top-inner">
 
-            <!-- Left Controls: BBC Combined Menu + Search Icon Button -->
+            <!-- Left Controls: Exact BBC Combined Menu + Search Button (Toggles to X when drawer opens) -->
             <div class="bbc-header-left">
                 <button type="button"
                         id="mobile-menu-btn"
@@ -15,13 +15,17 @@
                         aria-label="Open menu and search"
                         aria-expanded="false"
                         aria-controls="psg-mobile-drawer">
-                    <!-- Iconic BBC Combined Hamburger + Magnifying Glass Icon -->
-                    <svg width="46" height="26" viewBox="0 0 80 48" fill="none" aria-hidden="true">
+                    <!-- Closed State: Iconic BBC Combined Hamburger + Magnifying Glass -->
+                    <svg class="bbc-icon-menu-search" width="46" height="26" viewBox="0 0 80 48" fill="none" aria-hidden="true">
                         <rect x="6" y="10" width="26" height="3.5" fill="currentColor"/>
                         <rect x="6" y="22" width="26" height="3.5" fill="currentColor"/>
                         <rect x="6" y="34" width="26" height="3.5" fill="currentColor"/>
                         <circle cx="56" cy="21" r="9.5" stroke="currentColor" stroke-width="3.5"/>
                         <line x1="63" y1="28.5" x2="72" y2="37.5" stroke="currentColor" stroke-width="3.5" stroke-linecap="square"/>
+                    </svg>
+                    <!-- Open State: Crisp BBC Close X -->
+                    <svg class="bbc-icon-menu-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                        <path d="M18 6L6 18M6 6l12 12"/>
                     </svg>
                 </button>
 
@@ -30,12 +34,6 @@
                     <span class="bbc-live-ring" aria-hidden="true"></span>
                     <span>Live</span>
                 </a>
-                {% else %}
-                <button type="button" class="bbc-cmd-trigger" data-cmd-open aria-label="Quick search (Ctrl+K)" title="Instant Search (Ctrl+K or /)">
-                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <span>Search</span>
-                    <kbd>/</kbd>
-                </button>
                 {% endif %}
             </div>
 
@@ -91,8 +89,8 @@
 
             {% for cat in categories[:7] %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}"
-               class="bbc-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}"
-               {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}aria-current="page"{% endif %}>
+               class="bbc-nav-link {% if _active_slug == cat.slug %}is-active{% if cat.slug == 'news' %} is-active--news{% endif %}{% endif %}"
+               {% if _active_slug == cat.slug %}aria-current="page"{% endif %}>
                 {{ cat.name }}
             </a>
             {% endfor %}
@@ -101,8 +99,8 @@
             <span class="bbc-nav-divider" aria-hidden="true"></span>
             {% for cat in categories[7:10] %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}"
-               class="bbc-nav-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}"
-               {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}aria-current="page"{% endif %}>
+               class="bbc-nav-link {% if _active_slug == cat.slug %}is-active{% endif %}"
+               {% if _active_slug == cat.slug %}aria-current="page"{% endif %}>
                 {{ cat.name }}
             </a>
             {% endfor %}
@@ -125,21 +123,12 @@
     </nav>
 </header>
 
-<!-- Exact BBC Left Slide-Out Navigation & Search Drawer (Desktop + Mobile) -->
+<!-- Exact BBC Left Slide-Out Accordion Menu Drawer (Opens below sticky masthead, 312px desktop / 100vw mobile) -->
 <div class="bbc-drawer" id="psg-mobile-drawer" aria-hidden="true">
     <div class="bbc-drawer-backdrop" id="mobile-drawer-backdrop"></div>
     <aside class="bbc-drawer-panel" aria-label="Menu and search">
-        <div class="bbc-drawer-head">
-            <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }}">
-                {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
-            </a>
-            <button type="button" class="bbc-drawer-close" id="mobile-drawer-close" aria-label="Close menu">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-        </div>
-
         <div class="bbc-drawer-body">
-            <!-- BBC Search Bar Inside Drawer -->
+            <!-- Flush 44px BBC Search Bar at Top of Drawer -->
             <form action="{{ url_for('main.search') }}" method="GET" class="bbc-drawer-search" role="search">
                 <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search news, topics and more" aria-label="Search stories">
                 <button type="submit" aria-label="Search">
@@ -147,27 +136,86 @@
                 </button>
             </form>
 
-            <!-- Section Links -->
+            <!-- BBC Accordion Section Navigation -->
             <nav class="bbc-drawer-nav" aria-label="All sections">
-                <a href="{{ url_for('main.index') }}" class="bbc-drawer-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">Home</a>
-                {% for cat in categories %}
-                <a href="{{ url_for('main.category', slug=cat.slug) }}"
-                   class="bbc-drawer-link {% if request.endpoint == 'main.category' and request.view_args.get('slug') == cat.slug %}is-active{% endif %}">
-                    {{ cat.name }}
+                <a href="{{ url_for('main.index') }}" class="bbc-drawer-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">
+                    <span>Home</span>
                 </a>
+
+                {% set expandable_subs = {
+                    'news': [
+                        ('Nigeria & National', url_for('main.search', q='Nigeria')),
+                        ('Politics & Governance', url_for('main.category', slug='politics')),
+                        ('World & Africa', url_for('main.category', slug='world')),
+                        ('Economy & Markets', url_for('main.category', slug='business')),
+                        ('Latest Dispatches', url_for('main.search', q=''))
+                    ],
+                    'business': [
+                        ('Nigerian Markets & CBN', url_for('main.search', q='Nigeria economy')),
+                        ('Global Business', url_for('main.search', q='markets')),
+                        ('Technology & Startups', url_for('main.category', slug='technology'))
+                    ],
+                    'sports': [
+                        ('Nigerian Football', url_for('main.search', q='Super Eagles')),
+                        ('Premier League & Europe', url_for('main.search', q='football')),
+                        ('Global Athletics', url_for('main.search', q='sport'))
+                    ],
+                    'technology': [
+                        ('AI & Innovation', url_for('main.search', q='AI')),
+                        ('Cybersecurity', url_for('main.search', q='cyber')),
+                        ('Science & Climate', url_for('main.search', q='science'))
+                    ],
+                    'entertainment': [
+                        ('Music & Afrobeats', url_for('main.search', q='music')),
+                        ('Film & Culture', url_for('main.search', q='film'))
+                    ]
+                } %}
+
+                {% for cat in categories %}
+                    {% set sub_list = expandable_subs.get(cat.slug) %}
+                    {% set is_cur = (_active_slug == cat.slug) %}
+                    {% if sub_list %}
+                    <div class="bbc-drawer-acc {% if is_cur %}is-expanded{% endif %}">
+                        <div class="bbc-drawer-acc-row {% if is_cur %}is-active{% if cat.slug == 'news' %} is-active--news{% endif %}{% endif %}">
+                            <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-drawer-acc-link">{{ cat.name }}</a>
+                            <button type="button"
+                                    class="bbc-drawer-acc-toggle"
+                                    aria-label="Expand {{ cat.name }} sub-sections"
+                                    aria-expanded="{{ 'true' if is_cur else 'false' }}">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                        </div>
+                        <div class="bbc-drawer-sublist" {% if not is_cur %}hidden{% endif %}>
+                            <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-drawer-sublink bbc-drawer-sublink--all">All {{ cat.name }}</a>
+                            {% for sub_lbl, sub_href in sub_list %}
+                            <a href="{{ sub_href }}" class="bbc-drawer-sublink">{{ sub_lbl }}</a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% else %}
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}"
+                       class="bbc-drawer-link {% if is_cur %}is-active{% endif %}">
+                        <span>{{ cat.name }}</span>
+                    </a>
+                    {% endif %}
                 {% endfor %}
             </nav>
 
-            <!-- Direct Newsroom Contacts (100% Admin-Editable) -->
-            <div class="bbc-drawer-contact">
-                <span class="bbc-drawer-contact-title">PSG Newsroom Desk &middot; {{ site_domain }}</span>
-                <a href="tel:{{ _tel_primary }}">{{ site_phone_primary }}</a>
-                <a href="tel:{{ _tel_secondary }}">{{ site_phone_secondary }}</a>
-                <a href="mailto:{{ site_email }}">{{ site_email }}</a>
+            <!-- BBC Bottom Utility Links (Matches BBC's Weather / Newsletters / Watch Live footer inside drawer) -->
+            <div class="bbc-drawer-utilities">
+                {% if breaking %}
+                <a href="{{ url_for('main.article', slug=breaking[0].slug) }}" class="bbc-drawer-util bbc-drawer-util--live">
+                    <span class="bbc-live-ring" aria-hidden="true"></span>
+                    <span>Breaking Live</span>
+                </a>
+                {% endif %}
+                <a href="{{ url_for('main.about_us') }}" class="bbc-drawer-util">About {{ site_name }}</a>
+                <a href="{{ url_for('main.advertise') }}" class="bbc-drawer-util">Advertise With Us</a>
+                <a href="{{ url_for('main.contact') }}" class="bbc-drawer-util">Contact Newsroom</a>
             </div>
 
-            <!-- Account Actions -->
-            <div class="bbc-drawer-account">
+            <!-- Mobile-Only Account Actions (Hidden on desktop where topbar already has Register / Sign In) -->
+            <div class="bbc-drawer-account bbc-drawer-account--mobile-only">
                 {% if current_user.is_authenticated %}
                     {% if current_user.role in ('admin', 'editor', 'author', 'reporter') %}
                     <a href="{{ url_for('admin.dashboard') }}" class="bbc-btn-solid bbc-btn-block">Newsroom Studio</a>

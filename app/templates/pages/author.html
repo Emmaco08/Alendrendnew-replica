@@ -1,58 +1,88 @@
 {% extends 'base.html' %}
 {% block title %}{{ author.name }}{% endblock %}
-{% block content %}
-<div class="page-prose">
-    <div class="author-profile">
-        {% if author.avatar %}
-        <img src="{{ author.avatar }}" alt="{{ author.name }}" class="author-profile-avatar">
-        {% else %}
-        <div class="author-profile-avatar author-profile-initial">{{ author.name[:1].upper() }}</div>
-        {% endif %}
-        <div>
-            <h1>{{ author.name }}</h1>
-            <p class="author-profile-role">{{ author.get_role_display() }} &middot; {{ total }} {{ 'story' if total == 1 else 'stories' }}</p>
-            {% if author.bio %}<p>{{ author.bio }}</p>{% endif %}
-        </div>
-    </div>
 
-    <h2>Stories by {{ author.name }}</h2>
-    <div class="author-stories">
-        {% for article in articles %}
-        <div class="cat-item">
-            <a href="{{ url_for('main.article', slug=article.slug) }}" class="cat-item-thumb">
-                {% if article.featured_image %}
-                <img src="{{ article.featured_image }}" alt="{{ article.title }}" loading="lazy">
-                {% else %}
-                <div class="cat-item-thumb-placeholder">
-                    <svg fill="none" stroke="#CCC" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
-                </div>
-                {% endif %}
-            </a>
-            <div class="cat-item-content">
-                <h3 class="cat-item-headline">
-                    <a href="{{ url_for('main.article', slug=article.slug) }}">{{ article.title }}</a>
-                </h3>
-                <p class="cat-item-excerpt">{{ article.get_excerpt(120) | safe }}</p>
-                <div class="cat-item-meta">
-                    <span>{{ article.published_at|timeago }}</span>
-                    <span>&middot;</span>
-                    <span>{{ article.get_reading_time() }}</span>
-                </div>
+{% block content %}
+<div class="bbc-sec-page">
+    <header class="bbc-sec-header">
+        <div class="psg-container bbc-author-head">
+            {% if author.avatar %}
+            <img src="{{ author.avatar }}" alt="{{ author.name }}" class="bbc-author-avatar">
+            {% else %}
+            <div class="bbc-author-avatar bbc-author-avatar--initial">{{ author.name[:1].upper() }}</div>
+            {% endif %}
+            <div class="bbc-author-meta">
+                <h1 class="bbc-author-name">{{ author.name }}</h1>
+                <p class="bbc-author-role">{{ author.get_role_display() }} <span class="bbc-meta-pipe">|</span> {{ total }} {{ 'story' if total == 1 else 'stories' }}</p>
+                {% if author.bio %}<p class="bbc-author-bio">{{ author.bio }}</p>{% endif %}
             </div>
         </div>
-        {% endfor %}
-    </div>
+    </header>
 
-    {% if total > per_page %}
-    <nav class="category-pagination" aria-label="Author pages">
-        {% if page > 1 %}
-        <a class="category-page-link" href="{{ url_for('main.author', user_id=author.id, page=page - 1) }}">&larr; Previous</a>
+    <div class="psg-container bbc-sec-container">
+        <div class="bbc-sec-rule-head">
+            <h2 class="bbc-sec-rule-title">Latest from {{ author.name }}</h2>
+        </div>
+
+        {% if articles %}
+        <div class="bbc-feed-list">
+            {% for article in articles %}
+            <article class="bbc-feed-row">
+                <div class="bbc-feed-time">
+                    <time>{{ article.published_at|timeago }}</time>
+                </div>
+                <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-feed-link">
+                    <div class="bbc-feed-copy">
+                        <h3 class="bbc-feed-headline">{{ article.title }}</h3>
+                        <p class="bbc-feed-summary">{{ article.get_excerpt(145) | safe }}</p>
+                        <div class="bbc-meta-line">
+                            <time class="bbc-feed-mobile-time">{{ article.published_at|timeago }}</time>
+                            <span class="bbc-meta-pipe bbc-feed-mobile-time" aria-hidden="true">|</span>
+                            <span>{{ article.category.name if article.category else 'News' }}</span>
+                        </div>
+                    </div>
+                    <div class="bbc-feed-thumb">
+                        {% if article.featured_image %}
+                        <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                        {% else %}
+                        <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                        {% endif %}
+                    </div>
+                </a>
+            </article>
+            {% endfor %}
+        </div>
+
+        {% set total_pages = ((total - 1) // per_page) + 1 %}
+        {% if total_pages > 1 %}
+        <nav class="bbc-pagination" aria-label="Correspondent pages">
+            {% if page > 1 %}
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.author', user_id=author.id, page=page - 1) }}" aria-label="Previous page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+            </a>
+            {% else %}
+            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+            </span>
+            {% endif %}
+            <span class="bbc-page-btn is-active">{{ page }}</span>
+            <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
+            {% if page * per_page < total %}
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.author', user_id=author.id, page=page + 1) }}" aria-label="Next page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+            {% else %}
+            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            {% endif %}
+        </nav>
         {% endif %}
-        <span class="category-page-link active">{{ page }}</span>
-        {% if page * per_page < total %}
-        <a class="category-page-link" href="{{ url_for('main.author', user_id=author.id, page=page + 1) }}">Next &rarr;</a>
+        {% else %}
+        <div class="bbc-empty-desk">
+            <h2>No published reports yet</h2>
+            <p>Check back soon for journalism by {{ author.name }}.</p>
+        </div>
         {% endif %}
-    </nav>
-    {% endif %}
+    </div>
 </div>
 {% endblock %}

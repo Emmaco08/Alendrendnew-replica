@@ -2,11 +2,11 @@
 {% block title %}Server Error{% endblock %}
 {% block content %}
 <div class="psg-container">
-    <div class="psg-error-card" data-reveal>
-        <div class="psg-error-code">5<span>0</span>0</div>
-        <h1 style="font-family:var(--font-serif);font-size:1.6rem;font-weight:800;color:var(--psg-navy-950);margin-bottom:0.5rem;">Something Went Wrong</h1>
-        <p style="color:var(--psg-ink-muted);margin-bottom:1.5rem;">Our servers hit a temporary snag. Please refresh or return to the homepage.</p>
-        <a href="{{ url_for('main.index') }}" class="dash-btn dash-btn-primary" style="display:inline-flex;padding:0.75rem 1.5rem;text-decoration:none;">Back to Homepage</a>
+    <div class="bbc-empty-desk" style="padding:4.5rem 1.5rem;">
+        <div style="font-size:0.78rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#545658;margin-bottom:0.5rem;">Error 500</div>
+        <h1 style="font-family:var(--font-serif);font-size:clamp(1.85rem,3.5vw,2.5rem);font-weight:700;margin:0 0 0.75rem;">Something went wrong</h1>
+        <p style="max-width:480px;margin:0 auto 1.75rem;">We are working to restore this page. Please refresh or return to the front page.</p>
+        <a href="{{ url_for('main.index') }}" class="bbc-btn-solid">Return to {{ site_name }}</a>
     </div>
 </div>
 {% endblock %}

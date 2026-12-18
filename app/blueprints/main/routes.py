@@ -279,11 +279,11 @@ def article(slug):
 
 @main_bp.route('/category/<slug>')
 def category(slug):
-    """Category listing page with lead story + editorial grid + load more."""
+    """BBC-exact Category / Section page: 1:2:1 hero, 4-col grid, horizontal Latest feed & square pagination."""
     category = Category.query.filter_by(slug=slug).first_or_404()
 
     page = max(1, request.args.get('page', 1, type=int))
-    per_page = 10
+    per_page = 14
 
     articles_query = (
         Article.query
@@ -294,21 +294,32 @@ def category(slug):
 
     total = articles_query.count()
 
-    # For the primary News desk, fall back to all published news articles if none are directly tagged 'news'
-    if total == 0 and category.slug == 'news':
+    # For the flagship BBC-style NEWS hub, aggregate all published news dispatches across desks
+    # whenever direct 'news'-only rows are sparse so /category/news always renders a full BBC front.
+    if category.slug == 'news' and total < 10:
         articles_query = (
             Article.query
             .filter(Article.status == 'published')
-            .filter(Article.content_type == 'news')
             .order_by(Article.published_at.desc())
         )
         total = articles_query.count()
 
     articles = articles_query.limit(per_page).offset((page - 1) * per_page).all()
 
-    lead = articles[0] if articles and page == 1 else None
-    grid_articles = articles[1:] if lead else articles
+    if page == 1 and articles:
+        lead = articles[0]
+        hero_right = articles[1:4]
+        grid_four = articles[4:8]
+        latest_feed = articles[8:]
+        grid_articles = articles[1:]
+    else:
+        lead = None
+        hero_right = []
+        grid_four = []
+        latest_feed = articles
+        grid_articles = articles
 
+    total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
     has_more = (page * per_page) < total
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -320,8 +331,13 @@ def category(slug):
         'category.html',
         category=category,
         lead=lead,
+        hero_right=hero_right,
+        grid_four=grid_four,
+        latest_feed=latest_feed,
         articles=grid_articles,
         page=page,
+        per_page=per_page,
+        total_pages=total_pages,
         has_more=has_more,
         total=total
     )

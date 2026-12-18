@@ -1,161 +1,193 @@
 {% extends 'base.html' %}
+{% from 'partials/ad_slot.html' import bbc_ad_slot with context %}
 
 {% block title %}{{ category.name }}{% endblock %}
 
 {% block content %}
-<div class="category-page">
-    <div class="category-container">
+<div class="bbc-sec-page">
 
-        <!-- Category Header -->
-        <header class="category-header" data-reveal>
-            <div>
-                <h1 class="category-title">{{ category.name }}</h1>
-                {% if category.description %}
-                <p class="category-desc">{{ category.description }}</p>
-                {% endif %}
+    <!-- 1. EXACT BBC SECTION HEADER (Centered NEWS in BBC Red / Serif Section Title in Black + Sub-Nav Bar) -->
+    <header class="bbc-sec-header">
+        <div class="psg-container">
+            <h1 class="bbc-sec-title {% if category.slug == 'news' %}bbc-sec-title--news{% endif %}">
+                {% if category.slug == 'news' %}NEWS{% else %}{{ category.name }}{% endif %}
+            </h1>
+        </div>
+        <nav class="bbc-sec-subnav" aria-label="Section desks">
+            <div class="bbc-sec-subnav-inner">
+                {% for desk in categories %}
+                <a href="{{ url_for('main.category', slug=desk.slug) }}"
+                   class="bbc-sec-subnav-link {% if desk.slug == category.slug %}is-active{% if category.slug == 'news' %} is-active--news{% endif %}{% endif %}"
+                   {% if desk.slug == category.slug %}aria-current="page"{% endif %}>
+                    {{ desk.name }}
+                </a>
+                {% endfor %}
             </div>
-        </header>
+        </nav>
+    </header>
 
-        <!-- Lead Story -->
+    <div class="psg-container bbc-sec-container">
+
+        <!-- 2. EXACT BBC ASYMMETRIC 1:2:1 CATEGORY HERO (Page 1, Borderless Editorial Grid) -->
         {% if lead %}
-        <section class="category-lead" data-reveal>
-            <a href="{{ url_for('main.article', slug=lead.slug) }}" class="category-lead-card">
-                <div class="category-lead-image">
+        <section class="bbc-cat-hero" aria-label="Top {{ category.name }} stories">
+
+            <!-- Left Column (1fr): Lead Headline, Summary & Timestamp | Desk -->
+            <div class="bbc-cat-hero-text">
+                <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-lead-link">
+                    <h2 class="bbc-cat-lead-title">
+                        {% if lead.is_breaking %}<span class="bbc-live-inline"><span class="bbc-live-ring" aria-hidden="true"></span> LIVE</span> {% endif %}
+                        {{ lead.title }}
+                    </h2>
+                    <p class="bbc-cat-lead-summary">{{ lead.get_excerpt(190) | safe }}</p>
+                    <div class="bbc-meta-line">
+                        <time>{{ lead.published_at|timeago }}</time>
+                        <span class="bbc-meta-pipe" aria-hidden="true">|</span>
+                        <span>{{ lead.category.name if lead.category else category.name }}</span>
+                    </div>
+                </a>
+            </div>
+
+            <!-- Center Column (2fr): Full-Bleed 16:9 Hero Photograph -->
+            <div class="bbc-cat-hero-media">
+                <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-hero-img-wrap" aria-label="{{ lead.title }}">
                     {% if lead.featured_image %}
-                    <img src="{{ lead.featured_image }}" alt="{{ lead.title }}" style="object-fit:cover;">
+                    <img src="{{ lead.featured_image }}" alt="{{ lead.featured_image_alt or lead.title }}" fetchpriority="high">
                     {% else %}
-                    <div class="category-lead-placeholder">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
-                    </div>
+                    <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                     {% endif %}
-                </div>
-                <div class="category-lead-content">
-                    <h2 class="category-lead-headline">{{ lead.title }}</h2>
-                    <p class="category-lead-excerpt">{{ lead.get_excerpt(180) | safe }}</p>
-                    <div class="category-lead-meta">
-                        {% if lead.author.avatar %}
-                        <img src="{{ lead.author.avatar }}" alt="{{ lead.author.name }}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;display:inline-block;vertical-align:middle;">
-                        {% endif %}
-                        <span>{{ lead.author.name }}</span>
-                        <span>&middot;</span>
-                        <span>{{ lead.published_at|timeago }}</span>
-                        <span>&middot;</span>
-                        <span>{{ lead.get_reading_time() }}</span>
-                    </div>
-                </div>
-            </a>
+                </a>
+            </div>
+
+            <!-- Right Column (1fr): Secondary 16:9 Story + Stacked Hairline Stories -->
+            {% if hero_right %}
+            <div class="bbc-cat-hero-side">
+                {% for art in hero_right %}
+                <article class="bbc-cat-side-item {% if loop.first %}bbc-cat-side-item--top{% else %}bbc-cat-side-item--compact{% endif %}">
+                    <a href="{{ url_for('main.article', slug=art.slug) }}" class="bbc-cat-side-link">
+                        <div class="bbc-cat-side-thumb">
+                            {% if art.featured_image %}
+                            <img src="{{ art.featured_image }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
+                            {% else %}
+                            <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                            {% endif %}
+                        </div>
+                        <div class="bbc-cat-side-copy">
+                            <h3 class="bbc-cat-side-title">{{ art.title }}</h3>
+                            {% if loop.first %}
+                            <p class="bbc-cat-side-summary">{{ art.get_excerpt(115) | safe }}</p>
+                            {% endif %}
+                            <div class="bbc-meta-line">
+                                <time>{{ art.published_at|timeago }}</time>
+                                <span class="bbc-meta-pipe" aria-hidden="true">|</span>
+                                <span>{{ art.category.name if art.category else category.name }}</span>
+                            </div>
+                        </div>
+                    </a>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
         </section>
         {% endif %}
 
-        <!-- Stories Grid -->
-        {% if articles %}
-        <div class="category-grid" id="category-grid" data-stagger>
-            {% for article in articles %}
-            <div class="cat-item">
-                <a href="{{ url_for('main.article', slug=article.slug) }}" class="cat-item-thumb">
-                    {% if article.featured_image %}
-                    <img src="{{ article.featured_image }}" alt="{{ article.title }}" loading="lazy">
-                    {% else %}
-                    <div class="cat-item-thumb-placeholder">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
-                    </div>
-                    {% endif %}
-                </a>
-                <div class="cat-item-content">
-                    <h3 class="cat-item-headline">
-                        <a href="{{ url_for('main.article', slug=article.slug) }}">{{ article.title }}</a>
-                    </h3>
-                    <p class="cat-item-excerpt">{{ article.get_excerpt(120) | safe }}</p>
-                    <div class="cat-item-meta">
-                        <span>{{ article.published_at|timeago }}</span>
-                        <span>&middot;</span>
-                        <span>{{ article.get_reading_time() }}</span>
-                    </div>
-                </div>
+        <!-- 3. EXACT BBC 4-COLUMN BORDERLESS STORY GRID (Page 1) -->
+        {% if grid_four %}
+        <section class="bbc-cat-grid4-wrap" aria-label="Featured {{ category.name }} reports">
+            <div class="bbc-cat-grid4">
+                {% for art in grid_four %}
+                <article class="bbc-cat-card">
+                    <a href="{{ url_for('main.article', slug=art.slug) }}" class="bbc-cat-card-link">
+                        <div class="bbc-cat-card-thumb">
+                            {% if art.featured_image %}
+                            <img src="{{ art.featured_image }}" alt="{{ art.featured_image_alt or art.title }}" loading="lazy">
+                            {% else %}
+                            <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                            {% endif %}
+                        </div>
+                        <div class="bbc-cat-card-body">
+                            <h3 class="bbc-cat-card-title">{{ art.title }}</h3>
+                            <p class="bbc-cat-card-summary">{{ art.get_excerpt(120) | safe }}</p>
+                            <div class="bbc-meta-line">
+                                <time>{{ art.published_at|timeago }}</time>
+                                <span class="bbc-meta-pipe" aria-hidden="true">|</span>
+                                <span>{{ art.category.name if art.category else category.name }}</span>
+                            </div>
+                        </div>
+                    </a>
+                </article>
+                {% endfor %}
             </div>
-            {% endfor %}
-        </div>
+        </section>
         {% endif %}
 
-        <!-- Load More -->
-        {% if has_more %}
-        <div class="category-load-more">
-            <button type="button" id="load-more-btn" onclick="loadMore({{ page + 1 }})" class="category-load-btn">
-                Load More Stories
-                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-            </button>
-        </div>
+        <!-- BBC Mid-Section Advertisement Slot (Hidden when no active ad) -->
+        {% if not no_ads and page == 1 %}
+        {{ bbc_ad_slot('between_sections', 'ad-category-mid') }}
         {% endif %}
 
-        <!-- Page navigation -->
-        {% set total_pages = (total // 10) + (1 if total % 10 else 0) %}
+        <!-- 4. EXACT BBC HORIZONTAL "LATEST" FEED (Left Timestamp | Middle Headline & Summary | Right 16:9 Photo) -->
+        {% if latest_feed %}
+        <section class="bbc-cat-latest" aria-label="Latest {{ category.name }} stories">
+            <div class="bbc-sec-rule-head">
+                <h2 class="bbc-sec-rule-title">Latest in {{ category.name }}</h2>
+            </div>
+            <div class="bbc-feed-list" id="category-grid">
+                {% include 'partials/category_grid_items.html' with context %}
+            </div>
+        </section>
+        {% elif page == 1 and (lead or grid_four) %}
+        <div class="bbc-feed-list" id="category-grid"></div>
+        {% endif %}
+
+        <!-- 5. EXACT BBC SQUARE PAGINATION BAR (< 1 2 3 ... N > Desktop | < Page X of Y > Mobile) -->
         {% if total_pages > 1 %}
-        <nav class="category-pagination" aria-label="Category pages">
+        <nav class="bbc-pagination" aria-label="{{ category.name }} pages">
             {% if page > 1 %}
-            <a class="category-page-link" href="{{ url_for('main.category', slug=category.slug, page=page - 1) }}">&larr; Previous</a>
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.category', slug=category.slug, page=page - 1) }}" aria-label="Previous page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+            </a>
+            {% else %}
+            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+            </span>
             {% endif %}
-            {% for pnum in range(1, total_pages + 1) %}
-                {% if pnum == 1 or pnum == total_pages or (pnum >= page - 2 and pnum <= page + 2) %}
-            <a class="category-page-link{% if pnum == page %} active{% endif %}" href="{{ url_for('main.category', slug=category.slug, page=pnum) }}">{{ pnum }}</a>
-                {% elif pnum == page - 3 or pnum == page + 3 %}
-            <span class="category-page-ellipsis">&hellip;</span>
-                {% endif %}
-            {% endfor %}
+
+            <div class="bbc-page-nums">
+                {% for pnum in range(1, total_pages + 1) %}
+                    {% if pnum == 1 or pnum == total_pages or (pnum >= page - 2 and pnum <= page + 2) %}
+                    <a class="bbc-page-btn {% if pnum == page %}is-active{% endif %}"
+                       href="{{ url_for('main.category', slug=category.slug, page=pnum) }}"
+                       {% if pnum == page %}aria-current="page"{% endif %}>{{ pnum }}</a>
+                    {% elif pnum == page - 3 or pnum == page + 3 %}
+                    <span class="bbc-page-ellipsis" aria-hidden="true">&hellip;</span>
+                    {% endif %}
+                {% endfor %}
+            </div>
+
+            <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
+
             {% if has_more %}
-            <a class="category-page-link" href="{{ url_for('main.category', slug=category.slug, page=page + 1) }}">Next &rarr;</a>
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.category', slug=category.slug, page=page + 1) }}" aria-label="Next page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+            {% else %}
+            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
             {% endif %}
         </nav>
         {% endif %}
 
         <!-- Empty State -->
-        {% if not lead and not articles %}
-        <div class="psg-error-card" data-reveal>
-            <h3 style="font-family:var(--font-serif);font-size:1.5rem;font-weight:800;color:var(--psg-navy-950);margin-bottom:0.4rem;">No stories in {{ category.name }} yet</h3>
-            <p style="color:var(--psg-ink-muted);margin-bottom:1.25rem;">Check back shortly for fresh {{ category.name.lower() }} reporting from {{ site_name }}.</p>
-            <a href="{{ url_for('main.index') }}" class="dash-btn dash-btn-primary" style="display:inline-flex;padding:0.65rem 1.25rem;text-decoration:none;">Return Home</a>
+        {% if not lead and not latest_feed %}
+        <div class="bbc-empty-desk">
+            <h2>No stories in {{ category.name }} yet</h2>
+            <p>Check back shortly for fresh {{ category.name.lower() }} coverage from {{ site_name }}.</p>
+            <a href="{{ url_for('main.index') }}" class="bbc-btn-solid">Return to Home</a>
         </div>
-        {% endif %}
-
-        <!-- Total count -->
-        {% if total > 0 %}
-        <p class="category-total">Showing {{ (page - 1) * 10 + 1 }}&ndash;{{ [page * 10, total] | min }} of {{ total }} stories</p>
         {% endif %}
 
     </div>
 </div>
-{% endblock %}
-
-{% block extra_scripts %}
-<script>
-let currentPage = {{ page }};
-
-function loadMore(page) {
-    const btn = document.getElementById('load-more-btn');
-    btn.textContent = 'Loading...';
-    btn.disabled = true;
-
-    fetch(`{{ url_for('main.category', slug=category.slug) }}?page=${page}`, {
-        headers: {'X-Requested-With': 'XMLHttpRequest'}
-    })
-    .then(r => r.text())
-    .then(html => {
-        document.getElementById('category-grid').insertAdjacentHTML('beforeend', html);
-        currentPage = page;
-
-        const totalShown = document.querySelectorAll('.cat-item').length + ({{ 1 if lead else 0 }});
-        if (totalShown >= {{ total }}) {
-            const wrap = document.querySelector('.category-load-more');
-            if (wrap) wrap.remove();
-        } else {
-            btn.innerHTML = 'Load More Stories <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>';
-            btn.disabled = false;
-            btn.setAttribute('onclick', `loadMore(${page + 1})`);
-        }
-    })
-    .catch(() => {
-        btn.textContent = 'Try again';
-        btn.disabled = false;
-    });
-}
-</script>
 {% endblock %}
