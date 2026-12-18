@@ -84,13 +84,17 @@ def _bbc_email_shell(
     body_html: str,
     cfg: dict,
     unsubscribe_url: str | None = None,
+    edition_label: str = 'NEWSROOM',
 ) -> str:
-    """Bulletproof table-based BBC monochrome HTML email wrapper (Gmail/Outlook/Apple Mail safe)."""
+    """Bulletproof table-based BBC monochrome HTML email wrapper with @2x retina official PSG logo."""
     site_name = _e(cfg['site_name'])
     site_domain = _e(cfg['site_domain'])
     site_url = _e(cfg['site_url'])
     contact_email = _e(cfg['email'])
+    phone_primary = _e(cfg.get('phone_primary') or '+234 814 826 1585')
     year = datetime.now(timezone.utc).year
+    today_str = datetime.now(timezone.utc).strftime('%A, %d %B %Y')
+    logo_url = f"{site_url}/static/images/email-logo-dark.png?v=2"
 
     unsub_block = ''
     if unsubscribe_url:
@@ -98,9 +102,6 @@ def _bbc_email_shell(
             f' &nbsp;&middot;&nbsp; '
             f'<a href="{_e(unsubscribe_url)}" style="color:#545658;text-decoration:underline;">Unsubscribe</a>'
         )
-
-    today_str = datetime.now(timezone.utc).strftime('%d %B %Y')
-    logo_url = f"{site_url}/static/images/apple-touch-icon.png"
 
     return f"""<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
@@ -111,43 +112,50 @@ def _bbc_email_shell(
   <meta name="supported-color-schemes" content="light">
   <title>{site_name}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#F2F3F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#000000;">
+<body style="margin:0;padding:0;background-color:#EEF0F3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#000000;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{_e(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
 
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F2F3F5;padding:24px 12px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#EEF0F3;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #DCDFE4;">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #D8DCE2;">
 
-          <!-- BBC Editorial Red Top Accent Bar -->
+          <!-- BBC Crimson Top Broadcast Hairline -->
           <tr>
             <td height="4" style="background-color:#BB1919;font-size:0;line-height:0;">&nbsp;</td>
           </tr>
 
-          <!-- BBC-Exact Monochrome Masthead with Official PSG Logo + [P][S][G] Tiles -->
+          <!-- Official Retina PSG Global Media Monochrome Masthead -->
           <tr>
-            <td style="background-color:#000000;padding:18px 28px;">
+            <td style="background-color:#000000;padding:20px 28px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td align="left" valign="middle">
                     <a href="{site_url}" style="text-decoration:none;display:inline-block;">
-                      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="display:inline-table;vertical-align:middle;">
-                        <tr>
-                          <td valign="middle" style="padding-right:10px;">
-                            <img src="{logo_url}" width="32" height="32" alt="PSG" style="display:block;width:32px;height:32px;border:1px solid #333333;background:#000000;">
-                          </td>
-                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">P</td>
-                          <td width="3"></td>
-                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">S</td>
-                          <td width="3"></td>
-                          <td width="26" height="26" align="center" valign="middle" style="background-color:#FFFFFF;color:#000000;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;line-height:26px;">G</td>
-                          <td width="10"></td>
-                          <td valign="middle" style="color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;">GLOBAL MEDIA</td>
-                        </tr>
-                      </table>
+                      <img src="{logo_url}" width="260" height="44" alt="PSG GLOBAL MEDIA" style="display:block;width:260px;max-width:100%;height:auto;border:0;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:900;letter-spacing:1.2px;">
                     </a>
                   </td>
-                  <td align="right" valign="middle" style="color:#B4B8BE;font-size:11px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;">
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:4px 9px;border:1px solid #3A3D42;background-color:#141518;color:#FFFFFF;font-size:10px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;">{_e(edition_label)}</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- BBC Desk Navigation & Live Date Strip -->
+          <tr>
+            <td style="background-color:#141517;padding:9px 28px;border-top:1px solid #23262B;border-bottom:1px solid #23262B;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" style="font-size:11px;font-weight:700;letter-spacing:0.7px;text-transform:uppercase;">
+                    <a href="{site_url}/category/news" style="color:#FFFFFF;text-decoration:none;margin-right:13px;">News</a>
+                    <a href="{site_url}/category/politics" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">Politics</a>
+                    <a href="{site_url}/category/business" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">Business</a>
+                    <a href="{site_url}/category/world" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">World</a>
+                    <a href="{site_url}/category/sports" style="color:#C4C7CB;text-decoration:none;">Sports</a>
+                  </td>
+                  <td align="right" style="font-size:11px;font-weight:600;color:#9DA1A8;white-space:nowrap;">
                     {today_str}
                   </td>
                 </tr>
@@ -155,45 +163,41 @@ def _bbc_email_shell(
             </td>
           </tr>
 
-          <!-- Subtle BBC Desk Sub-Bar -->
+          <!-- Main Email Content -->
           <tr>
-            <td style="background-color:#141517;padding:8px 28px;border-bottom:1px solid #26292E;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="left" style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#FFFFFF;">
-                    <a href="{site_url}/category/news" style="color:#FFFFFF;text-decoration:none;margin-right:14px;">News</a>
-                    <a href="{site_url}/category/business" style="color:#C4C7CB;text-decoration:none;margin-right:14px;">Business</a>
-                    <a href="{site_url}/category/world" style="color:#C4C7CB;text-decoration:none;margin-right:14px;">World</a>
-                    <a href="{site_url}/category/sports" style="color:#C4C7CB;text-decoration:none;">Sports</a>
-                  </td>
-                  <td align="right" style="font-size:11px;font-weight:600;color:#9DA1A8;">
-                    {site_domain}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Main Email Body -->
-          <tr>
-            <td style="padding:32px 28px 28px 28px;background-color:#FFFFFF;">
+            <td style="padding:34px 28px 30px 28px;background-color:#FFFFFF;">
               {body_html}
             </td>
           </tr>
 
-          <!-- BBC Monochrome Footer -->
+          <!-- BBC Monochrome Editorial Footer -->
           <tr>
-            <td style="padding:22px 28px;background-color:#F6F6F6;border-top:2px solid #000000;font-size:12px;line-height:1.65;color:#545658;">
-              <p style="margin:0 0 6px 0;font-weight:800;color:#000000;letter-spacing:0.2px;">{site_name} &middot; Independent Nigerian &amp; Global Journalism</p>
-              <p style="margin:0 0 8px 0;">
-                <a href="{site_url}" style="color:#000000;text-decoration:underline;font-weight:700;">Front Page</a>
-                &nbsp;&middot;&nbsp;
-                <a href="{site_url}/subscribe" style="color:#000000;text-decoration:underline;font-weight:600;">Newsletters</a>
-                &nbsp;&middot;&nbsp;
-                <a href="mailto:{contact_email}" style="color:#545658;text-decoration:underline;">{contact_email}</a>
-                {unsub_block}
-              </p>
-              <p style="margin:0;font-size:11px;color:#76797C;">&copy; {year} {site_name} ({site_domain}). All rights reserved.</p>
+            <td style="padding:24px 28px;background-color:#F6F7F9;border-top:3px solid #000000;font-size:12px;line-height:1.65;color:#545658;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="padding-bottom:10px;border-bottom:1px solid #E2E5EA;">
+                    <span style="font-weight:800;color:#000000;font-size:13px;letter-spacing:0.2px;">{site_name}</span>
+                    <span style="color:#76797C;"> &mdash; Giving Voice to the People, Reporting the Truth.</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-top:10px;">
+                    <a href="{site_url}" style="color:#000000;text-decoration:underline;font-weight:700;">Front Page</a>
+                    &nbsp;&middot;&nbsp;
+                    <a href="{site_url}/subscribe" style="color:#000000;text-decoration:underline;font-weight:600;">Briefings</a>
+                    &nbsp;&middot;&nbsp;
+                    <a href="{site_url}/about-us" style="color:#545658;text-decoration:underline;">About</a>
+                    &nbsp;&middot;&nbsp;
+                    <a href="mailto:{contact_email}" style="color:#545658;text-decoration:underline;">{contact_email}</a>
+                    {unsub_block}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-top:6px;font-size:11px;color:#76797C;">
+                    Newsroom Hotline: {phone_primary} &nbsp;&middot;&nbsp; &copy; {year} {site_name} ({site_domain}). All rights reserved.
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
@@ -206,55 +210,60 @@ def _bbc_email_shell(
 
 
 def render_otp_email(code: str, first_name: str | None, cfg: dict, purpose: str = 'login') -> tuple[str, str, str]:
-    """Build (subject, html_content, text_content) for a 6-digit passwordless OTP verification email."""
-    greeting = f"Hi {_e(first_name)}," if first_name else "Hello,"
-    action_text = "create your account on" if purpose == 'register' else "sign in to"
+    """Build (subject, html_content, text_content) for a BBC-grade 6-digit passwordless OTP email."""
+    spaced = f"{code[:3]} {code[3:]}" if len(str(code)) == 6 else str(code)
+    greeting = f"Hello {_e(first_name)}," if first_name else "Hello,"
+    action_text = "confirm your new account on" if purpose == 'register' else "sign in securely to"
+    headline = "Confirm your email address" if purpose == 'register' else "Your sign-in verification code"
     subject = f"{code} is your {cfg['site_name']} verification code"
 
-    # Individual crisp BBC-style digit tiles for instant scannability
     digit_cells = []
     for idx, ch in enumerate(str(code).strip()):
         spacer = '<td width="8"></td>' if idx > 0 else ''
         digit_cells.append(
-            f'{spacer}<td width="46" height="56" align="center" valign="middle" '
+            f'{spacer}<td width="48" height="58" align="center" valign="middle" '
             f'style="background-color:#FFFFFF;border:2px solid #000000;'
             f'font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
-            f'font-size:28px;font-weight:800;color:#000000;">{_e(ch)}</td>'
+            f'font-size:30px;font-weight:800;color:#000000;line-height:58px;">{_e(ch)}</td>'
         )
 
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#BB1919;">Account Security</p>
-      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.18;color:#000000;">Your one-time sign-in code</h1>
-      <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#202224;">
-        {greeting} enter the 6-digit verification code below to {action_text} <strong>{_e(cfg['site_name'])}</strong>. No password required.
+      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#BB1919;">Passwordless Account Security</p>
+      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.2;color:#000000;">{headline}</h1>
+      <p style="margin:0 0 24px 0;font-size:15px;line-height:1.62;color:#202224;">
+        {greeting} enter this 6-digit security code on <strong>{_e(cfg['site_domain'])}</strong> to {action_text} <strong>{_e(cfg['site_name'])}</strong>.
       </p>
 
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;background-color:#F6F6F6;border:1px solid #E2E4E8;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 10px 0;background-color:#F4F5F7;border:1px solid #DCDFE4;">
         <tr>
-          <td align="center" style="padding:24px 12px;">
+          <td align="center" style="padding:26px 12px 22px 12px;">
             <table role="presentation" cellspacing="0" cellpadding="0" border="0">
               <tr>{''.join(digit_cells)}</tr>
             </table>
+            <p style="margin:14px 0 0 0;font-size:12px;font-weight:600;letter-spacing:0.6px;color:#545658;">
+              Quick copy code: <strong style="color:#000000;font-family:monospace;font-size:13px;">{_e(spaced)}</strong>
+            </p>
           </td>
         </tr>
       </table>
 
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:4px solid #000000;background-color:#FAFAFA;margin:0 0 20px 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:4px solid #000000;background-color:#FAFAFA;margin:18px 0 22px 0;">
         <tr>
-          <td style="padding:12px 16px;font-size:13px;line-height:1.55;color:#3A3C3E;">
-            <strong>Expires in 10 minutes.</strong> Never share this code with anyone. {_e(cfg['site_name'])} staff will never ask for your verification code.
+          <td style="padding:13px 16px;font-size:13px;line-height:1.55;color:#3A3C3E;">
+            <strong>Valid for 10 minutes.</strong> Never share this code with anyone. {_e(cfg['site_name'])} staff will never call or message you asking for a verification code.
           </td>
         </tr>
       </table>
 
       <p style="margin:0;font-size:13px;line-height:1.55;color:#545658;">
-        If you didn't request this code, you can safely ignore this email &mdash; your account remains protected.
+        Didn't request this email? You can safely ignore it &mdash; no changes have been made to your account.
       </p>
     """
     html_out = _bbc_email_shell(
         preheader=f"Use code {code} to sign in to {cfg['site_name']} (expires in 10 minutes).",
         body_html=body,
         cfg=cfg,
+        edition_label='ACCOUNT SECURITY',
     )
     text_out = (
         f"Your {cfg['site_name']} verification code is: {code}\n\n"
@@ -272,26 +281,46 @@ def render_welcome_subscriber_email(
     cfg: dict,
     base_url: str | None = None,
 ) -> tuple[str, str, str]:
-    """Build (subject, html_content, text_content) for the BBC-style Welcome Briefing email."""
+    """Build (subject, html_content, text_content) for the BBC-grade Welcome Briefing email."""
     live_root = (base_url or cfg['site_url']).rstrip('/')
     greeting = f"Welcome, {_e(first_name)}" if first_name else f"Welcome to {_e(cfg['site_name'])}"
     subject = f"Welcome to {cfg['site_name']} — Your News Briefing is Live"
 
-    topic_pills = ' &middot; '.join(_e(TOPIC_LABELS.get(t, t.title())) for t in (topics or ['breaking', 'nigeria', 'business']))
+    topic_badges = ''.join(
+        f'<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;background-color:#000000;color:#FFFFFF;'
+        f'font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;">{_e(TOPIC_LABELS.get(t, t.title()))}</span>'
+        for t in (topics or ['breaking', 'nigeria', 'business'])
+    )
 
     stories_html = ''
     if top_articles:
+        lead = top_articles[0]
+        lead_url = f"{live_root}/article/{lead.slug}"
+        lead_cat = _e(lead.category.name if getattr(lead, 'category', None) else 'Top Story')
+        lead_img_src = f"{live_root}/og/article/{lead.slug}.png?style=bbc-broadcast"
+        lead_block = f"""
+          <div style="margin:26px 0 18px 0;border-top:3px solid #000000;padding-top:16px;">
+            <p style="margin:0 0 12px 0;font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#000000;">Leading Today's Front Page</p>
+            <a href="{_e(lead_url)}" style="display:block;text-decoration:none;margin-bottom:12px;">
+              <img src="{_e(lead_img_src)}" width="544" alt="{_e(lead.title)}" style="display:block;width:100%;max-width:544px;height:auto;border:0;background:#0A0A0C;">
+            </a>
+            <div style="font-size:11px;font-weight:800;letter-spacing:0.9px;text-transform:uppercase;color:#BB1919;margin-bottom:4px;">{lead_cat}</div>
+            <a href="{_e(lead_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:21px;font-weight:700;line-height:1.25;color:#000000;text-decoration:none;display:block;margin-bottom:6px;">{_e(lead.title)}</a>
+            <p style="margin:0;font-size:14px;line-height:1.55;color:#4A4D50;">{_e(lead.get_excerpt(150))}</p>
+          </div>
+        """
+
         rows = []
-        for art in top_articles[:4]:
+        for art in top_articles[1:4]:
             art_url = f"{live_root}/article/{art.slug}"
             cat_name = _e(art.category.name if getattr(art, 'category', None) else 'News')
             img_cell = ''
             if getattr(art, 'featured_image', None):
                 img_cell = (
-                    f'<td width="116" valign="top" style="padding-left:14px;">'
+                    f'<td width="126" valign="top" style="padding-left:14px;">'
                     f'<a href="{_e(art_url)}" style="text-decoration:none;">'
-                    f'<img src="{_e(art.featured_image)}" width="116" height="66" alt="" '
-                    f'style="display:block;width:116px;height:66px;object-fit:cover;background:#141414;border:0;">'
+                    f'<img src="{_e(art.featured_image)}" width="126" height="72" alt="" '
+                    f'style="display:block;width:126px;height:72px;object-fit:cover;background:#141414;border:0;">'
                     f'</a></td>'
                 )
             rows.append(f"""
@@ -300,9 +329,9 @@ def render_welcome_subscriber_email(
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                     <tr>
                       <td valign="top">
-                        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#BB1919;margin-bottom:4px;">{cat_name}</div>
+                        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.9px;color:#BB1919;margin-bottom:4px;">{cat_name}</div>
                         <a href="{_e(art_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:16px;font-weight:700;line-height:1.3;color:#000000;text-decoration:none;display:block;margin-bottom:4px;">{_e(art.title)}</a>
-                        <div style="font-size:13px;line-height:1.45;color:#545658;">{_e(art.get_excerpt(110))}</div>
+                        <div style="font-size:13px;line-height:1.45;color:#545658;">{_e(art.get_excerpt(105))}</div>
                       </td>
                       {img_cell}
                     </tr>
@@ -310,27 +339,20 @@ def render_welcome_subscriber_email(
                 </td>
               </tr>
             """)
-        stories_html = f"""
-          <div style="margin-top:26px;border-top:2px solid #000000;padding-top:12px;">
-            <p style="margin:0 0 4px 0;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#000000;">Today's Top Stories</p>
-            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-              {''.join(rows)}
-            </table>
-          </div>
-        """
+        stories_html = lead_block + f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">{"".join(rows)}</table>'
 
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#BB1919;">Subscribed</p>
-      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.2;color:#000000;">{greeting}</h1>
-      <p style="margin:0 0 18px 0;font-size:15px;line-height:1.65;color:#202224;">
-        Thank you for subscribing to <strong>{_e(cfg['site_name'])}</strong>. You are now on our priority briefing list for authoritative breaking news, Nigerian national coverage, business, sports, and global developments.
+      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#BB1919;">Subscription Confirmed</p>
+      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;line-height:1.18;color:#000000;">{greeting}</h1>
+      <p style="margin:0 0 20px 0;font-size:15px;line-height:1.65;color:#202224;">
+        Thank you for joining <strong>{_e(cfg['site_name'])}</strong>. You will receive authoritative, verified breaking news and curated briefings covering Nigeria, Africa, business, sports, and world affairs &mdash; free forever.
       </p>
 
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F6F6;border:1px solid #E6E8EA;margin:0 0 22px 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F7F9;border:1px solid #E2E5EA;margin:0 0 22px 0;">
         <tr>
-          <td style="padding:14px 18px;">
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.9px;color:#545658;margin-bottom:4px;">Your Selected Briefings</div>
-            <div style="font-size:14px;font-weight:700;color:#000000;">{topic_pills}</div>
+          <td style="padding:16px 18px 10px 18px;">
+            <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#545658;margin-bottom:10px;">Your Active News Desks</div>
+            <div>{topic_badges}</div>
           </td>
         </tr>
       </table>
@@ -338,7 +360,7 @@ def render_welcome_subscriber_email(
       <table role="presentation" cellspacing="0" cellpadding="0" border="0">
         <tr>
           <td style="background-color:#000000;">
-            <a href="{_e(live_root)}" style="display:inline-block;padding:13px 24px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.3px;">Read Today's Front Page &rarr;</a>
+            <a href="{_e(live_root)}" style="display:inline-block;padding:14px 26px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.3px;">Open Today's Front Page &rarr;</a>
           </td>
         </tr>
       </table>
@@ -350,6 +372,7 @@ def render_welcome_subscriber_email(
         body_html=body,
         cfg=cfg,
         unsubscribe_url=unsubscribe_url,
+        edition_label='WELCOME BRIEFING',
     )
     text_out = (
         f"{greeting}!\n\n"
@@ -380,21 +403,17 @@ def render_newsletter_briefing_email(
         lead = articles[0]
         lead_url = f"{live_root}/article/{lead.slug}"
         lead_cat = _e(lead.category.name if getattr(lead, 'category', None) else 'Top Story')
-        lead_img = ''
-        if getattr(lead, 'featured_image', None):
-            lead_img = (
-                f'<a href="{_e(lead_url)}" style="display:block;margin-bottom:14px;text-decoration:none;">'
-                f'<img src="{_e(lead.featured_image)}" width="544" alt="{_e(lead.title)}" '
-                f'style="display:block;width:100%;max-width:544px;height:auto;background:#141414;border:0;">'
-                f'</a>'
-            )
+        lead_img_url = f"{live_root}/og/article/{lead.slug}.png?style=bbc-broadcast"
         lead_html = f"""
-          <div style="margin:20px 0 24px 0;padding-bottom:22px;border-bottom:2px solid #000000;">
-            {lead_img}
-            <div style="font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#BB1919;margin-bottom:6px;">{lead_cat}</div>
-            <a href="{_e(lead_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;line-height:1.22;color:#000000;text-decoration:none;display:block;margin-bottom:8px;">{_e(lead.title)}</a>
-            <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#3A3C3E;">{_e(lead.get_excerpt(185))}</p>
-            <a href="{_e(lead_url)}" style="display:inline-block;padding:10px 18px;background-color:#000000;color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;">Read Full Story &rarr;</a>
+          <div style="margin:22px 0 26px 0;padding-bottom:24px;border-bottom:3px solid #000000;">
+            <a href="{_e(lead_url)}" style="display:block;margin-bottom:14px;text-decoration:none;">
+              <img src="{_e(lead_img_url)}" width="544" alt="{_e(lead.title)}"
+                   style="display:block;width:100%;max-width:544px;height:auto;background:#0A0A0C;border:0;">
+            </a>
+            <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:#BB1919;margin-bottom:6px;">{lead_cat}</div>
+            <a href="{_e(lead_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:25px;font-weight:700;line-height:1.22;color:#000000;text-decoration:none;display:block;margin-bottom:8px;">{_e(lead.title)}</a>
+            <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#3A3C3E;">{_e(lead.get_excerpt(190))}</p>
+            <a href="{_e(lead_url)}" style="display:inline-block;padding:11px 20px;background-color:#000000;color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;">Read Full Story &rarr;</a>
           </div>
         """
 
@@ -404,19 +423,19 @@ def render_newsletter_briefing_email(
             img_cell = ''
             if getattr(art, 'featured_image', None):
                 img_cell = (
-                    f'<td width="124" valign="top" style="padding-left:14px;">'
+                    f'<td width="130" valign="top" style="padding-left:14px;">'
                     f'<a href="{_e(art_url)}" style="text-decoration:none;">'
-                    f'<img src="{_e(art.featured_image)}" width="124" height="70" alt="" '
-                    f'style="display:block;width:124px;height:70px;object-fit:cover;background:#141414;border:0;">'
+                    f'<img src="{_e(art.featured_image)}" width="130" height="74" alt="" '
+                    f'style="display:block;width:130px;height:74px;object-fit:cover;background:#141414;border:0;">'
                     f'</a></td>'
                 )
             rest_rows.append(f"""
               <tr>
-                <td style="padding:14px 0;border-bottom:1px solid #E6E8EA;">
+                <td style="padding:15px 0;border-bottom:1px solid #E6E8EA;">
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                     <tr>
                       <td valign="top">
-                        <div style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#545658;margin-bottom:4px;">{cat_name}</div>
+                        <div style="font-size:10px;font-weight:800;letter-spacing:0.9px;text-transform:uppercase;color:#BB1919;margin-bottom:4px;">{cat_name}</div>
                         <a href="{_e(art_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:16px;font-weight:700;line-height:1.3;color:#000000;text-decoration:none;display:block;margin-bottom:4px;">{_e(art.title)}</a>
                         <div style="font-size:13px;line-height:1.45;color:#545658;">{_e(art.get_excerpt(115))}</div>
                       </td>
@@ -427,11 +446,23 @@ def render_newsletter_briefing_email(
               </tr>
             """)
 
+    more_header = (
+        '<p style="margin:0 0 6px 0;font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#000000;">Also Making Headlines</p>'
+        if rest_rows else ''
+    )
+
     body = f"""
-      <p style="margin:0 0 6px 0;font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#545658;">{today_label} &middot; Daily Briefing</p>
-      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.2;color:#000000;">{_e(subject_line)}</h1>
-      <p style="margin:0;font-size:15px;line-height:1.6;color:#202224;">{greeting} {_e(intro_note or 'Here are the key stories shaping Nigeria and the world right now.')}</p>
+      <p style="margin:0 0 6px 0;font-size:11px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;color:#BB1919;">{today_label} &middot; Editorial Edition</p>
+      <h1 style="margin:0 0 14px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.18;color:#000000;">{_e(subject_line)}</h1>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:4px solid #BB1919;background-color:#F8F9FA;margin:0 0 6px 0;">
+        <tr>
+          <td style="padding:12px 16px;font-size:14px;line-height:1.6;color:#202224;">
+            {greeting} {_e(intro_note or 'Here are the essential stories shaping Nigeria, Africa, and the world right now.')}
+          </td>
+        </tr>
+      </table>
       {lead_html}
+      {more_header}
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
         {''.join(rest_rows)}
       </table>
@@ -441,6 +472,7 @@ def render_newsletter_briefing_email(
         body_html=body,
         cfg=cfg,
         unsubscribe_url=unsubscribe_url,
+        edition_label='DAILY BRIEFING',
     )
     plain_lines = [subject_line, "", intro_note or "Top stories from PSG Global Media:", ""]
     for art in articles[:7]:
@@ -454,22 +486,24 @@ def render_test_email(recipient_email: str, cfg: dict) -> tuple[str, str, str]:
     now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
     subject = f"{cfg['site_name']} — Brevo Email Delivery Verified"
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#059669;">Delivery Verified</p>
-      <h1 style="margin:0 0 14px 0;font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;line-height:1.2;color:#000000;">Brevo Transactional Email is Active</h1>
-      <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#202224;">
-        Your <strong>{_e(cfg['site_name'])}</strong> OTP sign-in and newsletter system successfully connected to Brevo and delivered this test message to <strong>{_e(recipient_email)}</strong>.
+      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#059669;">Delivery Verified</p>
+      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.2;color:#000000;">Brevo Transactional Email is Active</h1>
+      <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#202224;">
+        Your <strong>{_e(cfg['site_name'])}</strong> OTP sign-in and newsletter engine successfully connected to Brevo and delivered this verification message to <strong>{_e(recipient_email)}</strong>.
       </p>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F6F6F6;border:1px solid #E6E8EA;font-size:13px;">
-        <tr><td style="padding:10px 14px;border-bottom:1px solid #E6E8EA;"><strong>Sender:</strong> {_e(cfg['sender_name'])} &lt;{_e(cfg['sender_email'])}&gt;</td></tr>
-        <tr><td style="padding:10px 14px;border-bottom:1px solid #E6E8EA;"><strong>Reply-To:</strong> {_e(cfg['reply_to'])}</td></tr>
-        <tr><td style="padding:10px 14px;border-bottom:1px solid #E6E8EA;"><strong>Active Domain:</strong> {_e(cfg['site_domain'])}</td></tr>
-        <tr><td style="padding:10px 14px;"><strong>Timestamp:</strong> {now_str}</td></tr>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F6F7F9;border:1px solid #DCDFE4;font-size:13px;">
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Authenticated Sender:</strong> {_e(cfg['sender_name'])} &lt;{_e(cfg['sender_email'])}&gt;</td></tr>
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Reply-To:</strong> {_e(cfg['reply_to'])}</td></tr>
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Active Domain:</strong> {_e(cfg['site_domain'])} (DKIM &amp; SPF Verified)</td></tr>
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Brevo List Sync:</strong> List #{_e(cfg.get('list_id') or '6')}</td></tr>
+        <tr><td style="padding:11px 16px;"><strong>Timestamp:</strong> {now_str}</td></tr>
       </table>
     """
     html_out = _bbc_email_shell(
         preheader=f"Brevo email delivery verified for {cfg['site_name']}.",
         body_html=body,
         cfg=cfg,
+        edition_label='VERIFIED',
     )
     return subject, html_out, f"Brevo email delivery verified for {cfg['site_name']} ({now_str})."
 

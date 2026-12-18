@@ -3,6 +3,48 @@
 
 {% block title %}{{ category.name }}{% endblock %}
 
+{% block seo %}
+{%- set _cat_desc = category.description or ('Latest verified ' ~ category.name ~ ' breaking news, analysis, and live coverage from ' ~ site_name ~ '.') -%}
+{%- set _cat_og = site_url ~ url_for('main.og_category_image', slug=category.slug) -%}
+<meta name="description" content="{{ _cat_desc }}">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta property="og:site_name" content="{{ site_name }}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ category.name }} News | {{ site_name }}">
+<meta property="og:description" content="{{ _cat_desc }}">
+<meta property="og:url" content="{{ site_url }}{{ request.path }}">
+<meta property="og:image" content="{{ _cat_og }}">
+<meta property="og:image:secure_url" content="{{ _cat_og }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ category.name }} News | {{ site_name }}">
+<meta name="twitter:description" content="{{ _cat_desc }}">
+<meta name="twitter:image" content="{{ _cat_og }}">
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": {{ (category.name ~ ' News') | tojson }},
+    "description": {{ _cat_desc | tojson }},
+    "url": {{ (site_url ~ request.path) | tojson }},
+    "isPartOf": {"@type": "WebSite", "name": {{ site_name | tojson }}, "url": {{ site_url | tojson }}}
+}
+</script>
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}},
+        {"@type": "ListItem", "position": 2, "name": {{ category.name | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}
+    ]
+}
+</script>
+{% endblock %}
+
 {% block content %}
 <div class="bbc-sec-page">
 

@@ -76,11 +76,12 @@ def _optimize_image(file_bytes, original_ext, max_width=1600):
         return buf.getvalue(), 'image/webp', 'webp', width, height
 
 
-def upload_to_r2(file_storage, folder='news', max_width=1600):
+def upload_to_r2(file_storage, folder='news', max_width=1600, watermark=None):
     """Upload a Werkzeug FileStorage object to Cloudflare R2.
 
-    Falls back cleanly to local /uploads/ storage when R2 is not configured
-    (e.g. local development or automated tests).
+    Automatically stamps the `[P][S][G] NEWS` broadcast cover onto news/article/media
+    images (leaving avatars and ad banners untouched unless explicitly requested).
+    Falls back cleanly to local /uploads/ storage when R2 is not configured.
     """
     raw_name = secure_filename(file_storage.filename or 'upload')
     _, raw_ext = os.path.splitext(raw_name)
@@ -95,6 +96,16 @@ def upload_to_r2(file_storage, folder='news', max_width=1600):
 
     is_image = ext in {'png', 'jpg', 'jpeg', 'gif', 'webp'}
     if is_image:
+        folder_root = (folder or '').strip('/').split('/')[0].lower()
+        should_watermark = watermark if watermark is not None else (folder_root in {'news', 'articles', 'ai-news', 'media'})
+        if should_watermark and ext != 'gif':
+            try:
+                from app.utils.og_image import apply_psg_cover_watermark
+                data = apply_psg_cover_watermark(data, label='NEWS')
+                ext = 'jpg'
+                content_type = 'image/jpeg'
+            except Exception:
+                pass
         try:
             data, content_type, ext, width, height = _optimize_image(data, ext, max_width=max_width)
         except Exception:

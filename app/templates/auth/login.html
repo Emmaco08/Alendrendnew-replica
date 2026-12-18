@@ -6,13 +6,31 @@
 <div class="bbc-auth-screen">
     <div class="bbc-auth-container">
 
-        <!-- Left / Center BBC Account Column -->
+        <!-- Left BBC Account Panel -->
         <div class="bbc-auth-panel">
-            <div class="bbc-auth-logo">
-                {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) }}
+            <!-- BBC Account Top Lockup + Mode Tabs -->
+            <div class="bbc-auth-toprow">
+                <div class="bbc-auth-logo">
+                    {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
+                </div>
+                <nav class="bbc-auth-tabs" aria-label="Account mode">
+                    <a href="{{ url_for('auth.login', next=next_url) }}" class="bbc-auth-tab {% if mode != 'register' %}is-active{% endif %}">Sign in</a>
+                    <a href="{{ url_for('auth.register', next=next_url) }}" class="bbc-auth-tab {% if mode == 'register' %}is-active{% endif %}">Register</a>
+                </nav>
             </div>
 
-            <!-- STEP 1: EMAIL & GOOGLE (PASSWORDLESS BBC ACCOUNT EXPERIENCE) -->
+            <!-- Animated 2-Step BBC Progress Rail -->
+            <div class="bbc-step-rail" aria-live="polite">
+                <div class="bbc-step-meta">
+                    <span id="bbc-step-label">Step 1 of 2 &middot; Enter your email</span>
+                    <span class="bbc-step-badge">Passwordless</span>
+                </div>
+                <div class="bbc-step-track">
+                    <div class="bbc-step-fill" id="bbc-step-fill" style="width: 50%;"></div>
+                </div>
+            </div>
+
+            <!-- STEP 1: GOOGLE + EMAIL OTP -->
             <div id="otp-step-email">
                 <h1 class="bbc-auth-title">
                     {% if mode == 'register' %}
@@ -23,24 +41,24 @@
                 </h1>
                 <p class="bbc-auth-lead">
                     {% if mode == 'register' %}
-                    Enter your email to get a 6-digit verification code &mdash; no password needed.
+                    Join with Google or enter your email for an instant 6-digit code &mdash; no password needed.
                     {% else %}
-                    Enter your email address and we'll send you a one-time 6-digit sign-in code.
+                    Continue with Google or enter your email and we'll send a one-time 6-digit verification code.
                     {% endif %}
                 </p>
 
-                <!-- Official Google Sign-In Button -->
                 {% if google_oauth_enabled %}
                 <a href="{{ url_for('auth.google_login', next=next_url) }}" class="bbc-google-btn">
-                    <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
                         <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                         <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
                         <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
                     </svg>
                     <span>Continue with Google</span>
+                    <svg class="bbc-btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </a>
-                <div class="bbc-auth-sep"><span>or continue with email</span></div>
+                <div class="bbc-auth-sep"><span>or continue with email code</span></div>
                 {% endif %}
 
                 <div id="otp-error-box" class="bbc-auth-alert bbc-auth-alert--error" hidden role="alert"></div>
@@ -49,13 +67,19 @@
                     {% if mode == 'register' %}
                     <div class="bbc-field">
                         <label for="otp-first-name">First name <span class="bbc-field-opt">(optional)</span></label>
-                        <input type="text" id="otp-first-name" name="first_name" autocomplete="given-name" placeholder="e.g. Chidinma">
+                        <div class="bbc-input-shell">
+                            <input type="text" id="otp-first-name" name="first_name" autocomplete="given-name" placeholder="e.g. Chidinma">
+                            <span class="bbc-input-bar" aria-hidden="true"></span>
+                        </div>
                     </div>
                     {% endif %}
 
                     <div class="bbc-field">
                         <label for="otp-email">Email address</label>
-                        <input type="email" id="otp-email" name="email" required autofocus autocomplete="email" placeholder="name@example.com">
+                        <div class="bbc-input-shell">
+                            <input type="email" id="otp-email" name="email" required autofocus autocomplete="email" placeholder="name@example.com">
+                            <span class="bbc-input-bar" aria-hidden="true"></span>
+                        </div>
                     </div>
 
                     <label class="bbc-check-row">
@@ -64,8 +88,9 @@
                     </label>
 
                     <button type="submit" class="bbc-auth-primary-btn" id="otp-send-btn">
-                        <span>Continue</span>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        <span class="bbc-btn-spinner" aria-hidden="true"></span>
+                        <span class="bbc-btn-label">Continue with Email Code</span>
+                        <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                     </button>
                 </form>
 
@@ -75,8 +100,8 @@
                     <span>Already have an account?</span>
                     <a href="{{ url_for('auth.login', next=next_url) }}">Sign in</a>
                     {% else %}
-                    <span>Don't have a {{ site_name }} account?</span>
-                    <a href="{{ url_for('auth.register', next=next_url) }}">Register now</a>
+                    <span>New to {{ site_name }}?</span>
+                    <a href="{{ url_for('auth.register', next=next_url) }}">Register for free</a>
                     {% endif %}
                 </div>
 
@@ -88,7 +113,10 @@
                         <input type="hidden" name="next" value="{{ next_url or '' }}">
                         <div class="bbc-field">
                             <label for="staff-email">Staff email</label>
-                            <input type="email" id="staff-email" name="email" required autocomplete="email" placeholder="psgglobalworldltd@gmail.com">
+                            <div class="bbc-input-shell">
+                                <input type="email" id="staff-email" name="email" required autocomplete="email" placeholder="psgglobalworldltd@gmail.com">
+                                <span class="bbc-input-bar" aria-hidden="true"></span>
+                            </div>
                         </div>
                         <div class="bbc-field">
                             <label for="staff-password">Password</label>
@@ -108,12 +136,12 @@
             <div id="otp-step-verify" hidden>
                 <button type="button" class="bbc-auth-back" id="otp-back-btn">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-                    <span>Change email</span>
+                    <span>Change email address</span>
                 </button>
 
-                <h1 class="bbc-auth-title">Check your email</h1>
+                <h1 class="bbc-auth-title">Check your inbox</h1>
                 <p class="bbc-auth-lead">
-                    We sent a 6-digit verification code to <strong id="otp-sent-to"></strong>. Enter it below to sign in instantly.
+                    We sent a 6-digit security code to <strong id="otp-sent-to"></strong>. Enter or paste the code below to sign in instantly.
                 </p>
 
                 <div id="otp-verify-error" class="bbc-auth-alert bbc-auth-alert--error" hidden role="alert"></div>
@@ -127,6 +155,7 @@
                                pattern="[0-9]*"
                                maxlength="1"
                                class="bbc-otp-digit"
+                               style="--i: {{ i }};"
                                autocomplete="{% if loop.first %}one-time-code{% else %}off{% endif %}"
                                aria-label="Digit {{ loop.index }} of 6"
                                data-idx="{{ i }}">
@@ -134,38 +163,63 @@
                     </div>
 
                     <button type="submit" class="bbc-auth-primary-btn" id="otp-verify-btn">
-                        <span>Verify &amp; Sign In</span>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        <span class="bbc-btn-spinner" aria-hidden="true"></span>
+                        <span class="bbc-btn-label">Verify &amp; Sign In</span>
+                        <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                     </button>
                 </form>
 
                 <div class="bbc-otp-resend-row">
                     <span id="otp-timer-text">You can request a new code in <strong>40s</strong></span>
-                    <button type="button" id="otp-resend-btn" class="bbc-link-btn" hidden>Resend code</button>
+                    <button type="button" id="otp-resend-btn" class="bbc-link-btn" hidden>Resend verification code</button>
                 </div>
             </div>
 
+            <!-- STEP 3: ANIMATED VERIFIED SUCCESS STATE -->
+            <div id="otp-step-success" class="bbc-auth-success" hidden>
+                <div class="bbc-success-ring" aria-hidden="true">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square">
+                        <polyline class="bbc-check-path" points="4 12.5 9.5 18 20 6.5"/>
+                    </svg>
+                </div>
+                <h2 class="bbc-auth-title" style="margin-bottom:0.4rem;">Verified &amp; signed in</h2>
+                <p class="bbc-auth-lead" style="margin-bottom:0;">Taking you to {{ site_name }} now&hellip;</p>
+            </div>
         </div>
 
-        <!-- Right Editorial Brand Column (Matches BBC international split sign-in on desktop) -->
-        <aside class="bbc-auth-aside" aria-label="Benefits of a PSG account">
+        <!-- Right Editorial BBC Showcase Column -->
+        <aside class="bbc-auth-aside" aria-label="Benefits of a PSG Global Media account">
             <div class="bbc-auth-aside-inner">
                 <div class="bbc-auth-aside-eyebrow">Independent Journalism</div>
-                <h2 class="bbc-auth-aside-title">Follow the stories that matter across Nigeria, Africa &amp; the world.</h2>
+                <h2 class="bbc-auth-aside-title">Follow the stories shaping Nigeria, Africa &amp; the world.</h2>
+
+                {% if showcase_story and showcase_story.featured_image %}
+                <a href="{{ url_for('main.article', slug=showcase_story.slug) }}" class="bbc-auth-dispatch">
+                    <div class="bbc-auth-dispatch-media">
+                        <img src="{{ showcase_story.featured_image }}" alt="{{ showcase_story.title }}" loading="eager">
+                    </div>
+                    <div class="bbc-auth-dispatch-body">
+                        <span class="bbc-auth-dispatch-cat">{{ showcase_story.category.name if showcase_story.category else 'Top Story' }}</span>
+                        <span class="bbc-auth-dispatch-title">{{ showcase_story.title }}</span>
+                    </div>
+                </a>
+                {% endif %}
+
                 <ul class="bbc-auth-benefits">
-                    <li>
-                        <strong>One-click passwordless access</strong>
-                        <span>Sign in securely in seconds with a 6-digit email code or your Google account.</span>
+                    <li style="--b:0;">
+                        <strong>Instant passwordless access</strong>
+                        <span>Sign in securely in seconds with Google or a 6-digit email verification code.</span>
                     </li>
-                    <li>
-                        <strong>Save stories &amp; join the conversation</strong>
+                    <li style="--b:1;">
+                        <strong>Save stories &amp; join discussions</strong>
                         <span>Bookmark investigations for later reading and comment across every news desk.</span>
                     </li>
-                    <li>
-                        <strong>Morning &amp; Breaking Briefings</strong>
-                        <span>Receive concise, verified summaries straight to your inbox &mdash; unsubscribe anytime.</span>
+                    <li style="--b:2;">
+                        <strong>Curated Morning &amp; Breaking Briefings</strong>
+                        <span>Concise, verified updates straight to your inbox &mdash; unsubscribe with one click.</span>
                     </li>
                 </ul>
+
                 <p class="bbc-auth-aside-legal">
                     By continuing, you agree to {{ site_name }}'s <a href="{{ url_for('main.terms_of_service') }}">Terms of Use</a> and <a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a>.
                 </p>
@@ -187,6 +241,10 @@
 
     const stepEmail = document.getElementById('otp-step-email');
     const stepVerify = document.getElementById('otp-step-verify');
+    const stepSuccess = document.getElementById('otp-step-success');
+    const stepLabel = document.getElementById('bbc-step-label');
+    const stepFill = document.getElementById('bbc-step-fill');
+
     const sendForm = document.getElementById('otp-send-form');
     const verifyForm = document.getElementById('otp-verify-form');
     const emailInput = document.getElementById('otp-email');
@@ -212,6 +270,44 @@
         el.hidden = !msg;
     }
 
+    function shake(el) {
+        if (!el) return;
+        el.classList.remove('bbc-shake');
+        void el.offsetWidth;
+        el.classList.add('bbc-shake');
+    }
+
+    function setBtnLoading(btn, loading, labelText) {
+        if (!btn) return;
+        btn.disabled = loading;
+        btn.classList.toggle('is-loading', loading);
+        const lbl = btn.querySelector('.bbc-btn-label');
+        if (lbl && labelText) lbl.textContent = labelText;
+    }
+
+    function setStepUI(step) {
+        if (step === 1) {
+            stepEmail.hidden = false;
+            stepVerify.hidden = true;
+            stepSuccess.hidden = true;
+            stepLabel.textContent = 'Step 1 of 2 · Enter your email';
+            stepFill.style.width = '50%';
+        } else if (step === 2) {
+            stepEmail.hidden = true;
+            stepVerify.hidden = false;
+            stepSuccess.hidden = true;
+            stepLabel.textContent = 'Step 2 of 2 · Enter 6-digit code';
+            stepFill.style.width = '100%';
+        } else if (step === 3) {
+            stepEmail.hidden = true;
+            stepVerify.hidden = true;
+            stepSuccess.hidden = false;
+            stepLabel.textContent = 'Verified · Signing you in';
+            stepFill.style.width = '100%';
+            stepFill.classList.add('is-done');
+        }
+    }
+
     function startCooldown(sec) {
         if (countdownTimer) clearInterval(countdownTimer);
         let left = sec || 40;
@@ -234,6 +330,7 @@
         const email = (isResend ? activeEmail : (emailInput.value || '')).trim().toLowerCase();
         if (!email || !email.includes('@')) {
             showBox(errBox, 'Please enter a valid email address.');
+            shake(emailInput);
             emailInput.focus();
             return;
         }
@@ -241,139 +338,171 @@
         showBox(verifyErr, '');
         showBox(verifyInfo, '');
 
-        const btn = isResend ? resendBtn : sendBtn;
-        btn.disabled = true;
-        if (!isResend) sendBtn.querySelector('span').textContent = 'Sending code...';
+        if (isResend) {
+            resendBtn.disabled = true;
+        } else {
+            setBtnLoading(sendBtn, true, 'Sending verification code...');
+        }
 
         try {
             const res = await fetch(SEND_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
                 body: JSON.stringify({
-                    email,
-                    first_name: nameInput ? nameInput.value.trim() : '',
+                    email: email,
+                    first_name: nameInput ? (nameInput.value || '').trim() : '',
                     purpose: AUTH_MODE,
-                    subscribe: subInput ? subInput.checked : false,
+                    subscribe: subInput ? !!subInput.checked : false,
                 }),
             });
             const data = await res.json();
             if (!res.ok || !data.ok) {
-                showBox(isResend ? verifyErr : errBox, data.error || 'Could not send code.');
-            } else {
-                activeEmail = data.email || email;
-                sentToEl.textContent = activeEmail;
-                stepEmail.hidden = true;
-                stepVerify.hidden = false;
-                digits.forEach(d => { d.value = ''; });
-                setTimeout(() => digits[0].focus(), 40);
-                startCooldown(data.cooldown_sec || 40);
-                if (isResend) showBox(verifyInfo, 'A fresh 6-digit code has been sent to your email.');
+                const msg = data.error || 'Could not send verification code. Please try again.';
+                showBox(isResend ? verifyErr : errBox, msg);
+                shake(isResend ? document.getElementById('otp-boxes') : emailInput);
+                return;
             }
+
+            activeEmail = data.email || email;
+            sentToEl.textContent = activeEmail;
+            setStepUI(2);
+            digits.forEach(d => { d.value = ''; d.classList.remove('is-filled'); });
+            setTimeout(() => digits[0] && digits[0].focus(), 80);
+            startCooldown(data.cooldown_sec || 40);
+            if (isResend) showBox(verifyInfo, 'A fresh 6-digit verification code has been sent.');
         } catch (err) {
-            showBox(isResend ? verifyErr : errBox, 'Network error. Please check your connection and try again.');
+            showBox(isResend ? verifyErr : errBox, 'Connection error. Please check your internet and try again.');
         } finally {
-            btn.disabled = false;
-            if (!isResend) sendBtn.querySelector('span').textContent = 'Continue';
+            if (isResend) {
+                resendBtn.disabled = false;
+            } else {
+                setBtnLoading(sendBtn, false, 'Continue with Email Code');
+            }
         }
     }
 
-    async function submitVerify() {
-        const code = digits.map(d => d.value.trim()).join('');
+    async function submitCode() {
+        const code = digits.map(d => (d.value || '').trim()).join('');
         if (code.length !== 6) {
             showBox(verifyErr, 'Please enter all 6 digits from your email.');
+            shake(document.getElementById('otp-boxes'));
+            const firstEmpty = digits.find(d => !d.value) || digits[0];
+            if (firstEmpty) firstEmpty.focus();
             return;
         }
         showBox(verifyErr, '');
-        verifyBtn.disabled = true;
-        verifyBtn.querySelector('span').textContent = 'Verifying...';
+        setBtnLoading(verifyBtn, true, 'Verifying code...');
 
         try {
             const res = await fetch(VERIFY_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
-                body: JSON.stringify({ email: activeEmail, code, next: NEXT_URL }),
+                body: JSON.stringify({
+                    email: activeEmail,
+                    code: code,
+                    next: NEXT_URL,
+                }),
             });
             const data = await res.json();
             if (!res.ok || !data.ok) {
-                showBox(verifyErr, data.error || 'Invalid code. Please try again.');
-                verifyBtn.disabled = false;
-                verifyBtn.querySelector('span').textContent = 'Verify & Sign In';
-                digits[0].focus();
-            } else {
-                try { if (subInput && subInput.checked) localStorage.setItem('psg_subscribed', '1'); } catch (e) {}
-                window.location.href = data.redirect_url || '/';
+                showBox(verifyErr, data.error || 'Incorrect code. Please try again.');
+                shake(document.getElementById('otp-boxes'));
+                setBtnLoading(verifyBtn, false, 'Verify & Sign In');
+                return;
             }
+            setStepUI(3);
+            setTimeout(() => {
+                window.location.href = data.redirect || '/';
+            }, 520);
         } catch (err) {
-            showBox(verifyErr, 'Network error while verifying code. Please try again.');
-            verifyBtn.disabled = false;
-            verifyBtn.querySelector('span').textContent = 'Verify & Sign In';
+            showBox(verifyErr, 'Network error while verifying. Please try again.');
+            setBtnLoading(verifyBtn, false, 'Verify & Sign In');
         }
     }
 
     if (sendForm) {
-        sendForm.addEventListener('submit', (e) => { e.preventDefault(); requestCode(false); });
+        sendForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            requestCode(false);
+        });
     }
     if (verifyForm) {
-        verifyForm.addEventListener('submit', (e) => { e.preventDefault(); submitVerify(); });
+        verifyForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitCode();
+        });
     }
     if (backBtn) {
         backBtn.addEventListener('click', () => {
-            stepVerify.hidden = true;
-            stepEmail.hidden = false;
-            showBox(verifyErr, '');
-            showBox(verifyInfo, '');
-            emailInput.focus();
+            setStepUI(1);
+            if (emailInput) emailInput.focus();
         });
     }
     if (resendBtn) {
         resendBtn.addEventListener('click', () => requestCode(true));
     }
 
-    // 6-box smart OTP input handling (auto-advance, backspace, paste all 6 digits, auto-submit)
+    // Tactile 6-digit input navigation & instant paste support
     digits.forEach((input, idx) => {
-        input.addEventListener('input', (e) => {
+        input.addEventListener('input', () => {
             const clean = (input.value || '').replace(/\D/g, '');
             if (clean.length > 1) {
                 clean.slice(0, 6).split('').forEach((ch, offset) => {
-                    if (digits[offset]) digits[offset].value = ch;
+                    if (digits[offset]) {
+                        digits[offset].value = ch;
+                        digits[offset].classList.add('is-filled');
+                    }
                 });
-                const nextFocus = Math.min(clean.length, 5);
-                digits[nextFocus].focus();
-                if (clean.length >= 6) submitVerify();
+                const nextFocus = digits[Math.min(clean.length, 5)];
+                if (nextFocus) nextFocus.focus();
+                if (clean.length >= 6) submitCode();
                 return;
             }
             input.value = clean;
+            input.classList.toggle('is-filled', clean.length === 1);
             if (clean && idx < 5) digits[idx + 1].focus();
-            if (digits.every(d => d.value.length === 1)) submitVerify();
+            if (digits.every(d => d.value.length === 1)) submitCode();
         });
 
         input.addEventListener('keydown', (e) => {
             if (e.key === 'Backspace' && !input.value && idx > 0) {
-                digits[idx - 1].focus();
                 digits[idx - 1].value = '';
+                digits[idx - 1].classList.remove('is-filled');
+                digits[idx - 1].focus();
+            } else if (e.key === 'ArrowLeft' && idx > 0) {
+                digits[idx - 1].focus();
+            } else if (e.key === 'ArrowRight' && idx < 5) {
+                digits[idx + 1].focus();
             }
         });
 
         input.addEventListener('paste', (e) => {
-            const pasted = (e.clipboardData || window.clipboardData).getData('text') || '';
-            const nums = pasted.replace(/\D/g, '').slice(0, 6);
-            if (!nums) return;
-            e.preventDefault();
-            nums.split('').forEach((ch, offset) => { if (digits[offset]) digits[offset].value = ch; });
-            digits[Math.min(nums.length, 5)].focus();
-            if (nums.length === 6) submitVerify();
+            const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+            const nums = text.replace(/\D/g, '').slice(0, 6);
+            if (nums.length >= 2) {
+                e.preventDefault();
+                nums.split('').forEach((ch, offset) => {
+                    if (digits[offset]) {
+                        digits[offset].value = ch;
+                        digits[offset].classList.add('is-filled');
+                    }
+                });
+                if (nums.length === 6) submitCode();
+                else if (digits[nums.length]) digits[nums.length].focus();
+            }
         });
     });
 
-    // Staff password show/hide toggle
+    // Staff password Show/Hide toggle
     document.querySelectorAll('.bbc-pw-toggle').forEach(btn => {
         btn.addEventListener('click', () => {
-            const inp = document.getElementById(btn.dataset.pwTarget);
-            if (!inp) return;
-            const show = inp.type === 'password';
-            inp.type = show ? 'text' : 'password';
-            const lbl = btn.querySelector('.bbc-pw-text');
-            if (lbl) lbl.textContent = show ? 'Hide' : 'Show';
+            const target = document.getElementById(btn.dataset.pwTarget);
+            if (!target) return;
+            const show = target.type === 'password';
+            target.type = show ? 'text' : 'password';
+            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            const txt = btn.querySelector('.bbc-pw-text');
+            if (txt) txt.textContent = show ? 'Hide' : 'Show';
         });
     });
 })();

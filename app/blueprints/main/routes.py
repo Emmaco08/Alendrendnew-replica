@@ -709,7 +709,7 @@ def unsubscribe(token):
 
 @main_bp.route('/og/article/<slug>.png')
 def og_article_image(slug):
-    """Dynamic multi-style 1200x630 PNG OpenGraph social card for any article."""
+    """Dynamic 6-style 1200x630 PNG OpenGraph social card for any article."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -727,10 +727,47 @@ def og_article_image(slug):
         domain=domain,
         style=style,
         article_id=article.id,
+        is_breaking=bool(article.is_breaking),
     )
     resp = make_response(png_bytes)
     resp.headers['Content-Type'] = 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'
+    return resp
+
+
+@main_bp.route('/og/category/<slug>.png')
+def og_category_image(slug):
+    """Dynamic 1200x630 PNG OpenGraph social card for any category/news desk."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.og_image import render_article_og_card
+
+    cat = Category.query.filter_by(slug=slug).first_or_404()
+    settings = SiteSetting.get_all()
+    domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+    lead = (
+        Article.query.filter_by(status='published', category_id=cat.id)
+        .order_by(Article.published_at.desc())
+        .first()
+    )
+    if not lead:
+        lead = Article.query.filter_by(status='published').order_by(Article.published_at.desc()).first()
+    style = (request.args.get('style') or settings.get('og_card_style') or 'tilted-light').strip().lower()
+    if style == 'auto':
+        style = 'tilted-light' if cat.id % 2 == 0 else 'cyber-dark'
+
+    png_bytes = render_article_og_card(
+        title=f'{cat.name} News & Analysis — {settings.get("site_name", "PSG Global Media")}',
+        excerpt=cat.description or f'Latest verified {cat.name.lower()} breaking news and in-depth dispatches.',
+        category_name=cat.name,
+        image_url=lead.featured_image if lead else None,
+        domain=domain,
+        style=style,
+        article_id=cat.id,
+    )
+    resp = make_response(png_bytes)
+    resp.headers['Content-Type'] = 'image/png'
+    resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
     return resp
 
 
@@ -750,9 +787,9 @@ def og_site_image():
         .order_by(Article.is_featured.desc(), Article.published_at.desc())
         .first()
     )
-    style = (request.args.get('style') or settings.get('og_card_style') or 'broadcast-dark').strip().lower()
+    style = (request.args.get('style') or settings.get('og_card_style') or 'cyber-dark').strip().lower()
     if style == 'auto':
-        style = 'broadcast-dark'
+        style = 'cyber-dark'
 
     png_bytes = render_article_og_card(
         title=f'{site_name} — {tagline}',

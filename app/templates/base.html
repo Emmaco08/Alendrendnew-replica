@@ -34,6 +34,37 @@
     <meta name="twitter:image:src" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
     <meta name="twitter:image" content="{{ site_url }}{{ url_for('main.og_site_image') }}">
     <meta name="twitter:image:alt" content="{{ site_name }}">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "NewsMediaOrganization",
+        "name": {{ site_name | tojson }},
+        "url": {{ site_url | tojson }},
+        "logo": {
+            "@type": "ImageObject",
+            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }}
+        },
+        "contactPoint": {
+            "@type": "ContactPoint",
+            "telephone": {{ site_phone_primary | tojson }},
+            "email": {{ site_email | tojson }},
+            "contactType": "editorial"
+        }
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": {{ site_name | tojson }},
+        "url": {{ site_url | tojson }},
+        "potentialAction": {
+            "@type": "SearchAction",
+            "target": {{ (site_url ~ '/search?q={search_term_string}') | tojson }},
+            "query-input": "required name=search_term_string"
+        }
+    }
+    </script>
     {% endblock %}
 
     <title>{% block title %}{{ site_name }}{% endblock %} | {{ site_name }}</title>
@@ -57,7 +88,7 @@
     <!-- Stylesheets -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}?v=16">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css') }}?v=17">
 
     {% if google_analytics_id %}
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ google_analytics_id }}"></script>
