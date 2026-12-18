@@ -181,6 +181,7 @@
                         {% if not draft.featured_image %}Missing photo<br>{% elif not draft.featured_image_alt %}Missing alt text<br>{% endif %}
                         {% if not draft.category_id %}Choose a desk<br>{% endif %}
                         {% if not draft.ai_summary %}Add summary<br>{% endif %}
+                        {% if log.message and log.message.startswith('For review:') %}{{ log.message }}<br>{% endif %}
                         Verify facts and attribution
                     </td>
                     <td data-label="Actions"><a class="nr-btn" href="{{ url_for('admin.edit_article', article_id=draft.id) }}">Review draft</a></td>
@@ -633,6 +634,7 @@ function appendMissionCard(art) {
             </div>
             <div style="font-size:0.9rem;font-weight:600;color:#FFFFFF;line-height:1.3;">${esc(art.title)}</div>
             <div style="font-size:0.74rem;color:#a2a2a2;margin-top:0.15rem;">${esc(art.placement_reason)}</div>
+            ${art.review_note ? `<div style="font-size:0.74rem;margin-top:0.2rem;">For review: ${esc(art.review_note)}</div>` : ''}
         </div>
         <div style="display:flex;gap:0.35rem;">
             <a href="${esc(art.url)}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm" style="background:#FFFFFF;color:#0e0e0e;border-color:#FFFFFF;">View</a>
@@ -645,7 +647,7 @@ function appendMissionCard(art) {
         queue.querySelector('td[colspan]')?.parentElement.remove();
         const tr = document.createElement('tr');
         tr.innerHTML = `<td data-label="Story"><strong>${esc(art.title)}</strong></td>
-          <td data-label="Source">${esc(art.source)}</td><td data-label="Checks">Verify facts and attribution</td>
+          <td data-label="Source">${esc(art.source)}</td><td data-label="Checks">${art.review_note ? esc(art.review_note) : "Verify facts and attribution"}</td>
           <td data-label="Actions"><a class="nr-btn" href="${esc(art.edit_url)}">Review draft</a></td>`;
         queue.prepend(tr);
         document.querySelector('[data-tab=review]').textContent = 'Review (' + queue.rows.length + ')';

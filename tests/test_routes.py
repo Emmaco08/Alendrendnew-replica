@@ -194,10 +194,10 @@ def test_automatic_ai_cover_mirror_uses_clean_photo_and_keeps_linked_credit(clie
     monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test-key')
     monkeypatch.setattr(ai, '_http_get', lambda *args, **kwargs: (raw_photo.getvalue(), 'image/jpeg'))
     monkeypatch.setattr(ai, 'extract_story_details', lambda url: {
-        'url': url, 'title': 'Community update', 'text': 'Community update ' * 30, 'image_url': photo_url,
+        'url': url, 'title': 'Community update', 'text': SOURCE_BODY, 'image_url': photo_url,
     })
     monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
-        {'title': 'Community update', 'blocks': [{'type': 'paragraph', 'content': 'Public meeting announced'}]}, 'test-model'
+        {'title': 'Community update', 'blocks': _well_formed_ai_blocks()}, 'test-model'
     ))
     with app.app_context():
         SiteSetting.set_many({'ai_mirror_images_r2': '1'})
@@ -276,13 +276,38 @@ def test_registration_requires_verified_opt_in(client, monkeypatch, subscribe):
     assert subscriptions == ([email] if subscribe else [])
 
 
+SOURCE_BODY = "\n\n".join([
+    ("The municipal office released the consultation calendar after meeting with neighborhood leaders. "
+     "Residents can review the documents in the public reading room and send written comments. "
+     "Officials will publish a revised plan after the comment period concludes. Community delegates will also attend a follow-up meeting."),
+    ("The planning team proposed a flood response network near the coastal road, where storms regularly obstruct access. "
+     "Staff described the construction sequence and the temporary transport changes needed before the work. The public report describes "
+     "how the district will keep its main bus routes available during the project."),
+    ("The committee will examine responses and decide whether the proposal needs changes. Its decision will follow an open session. "
+     "Local transport operators asked for advance notice because changes can affect regular passengers who rely on morning connections.")
+])
+
+DRAFT_TEXTS = [
+    "The city put its plans out for feedback following discussions with community representatives. The public can see those proposals at the reading room.",
+    "Coastal flooding motivated the proposed response network. Storms can block the area's road, disrupting the routes people normally use.",
+    "The proposal sets out how the work would be staged and how travelers would get around while construction is underway.",
+    "Transport providers want early notice of any disruption. They say a change can make a difference for passengers who depend on early connections.",
+    "The council's panel will discuss the responses at a public meeting before deciding whether it should alter the proposal.",
+    "Staff plan to share an updated version once the consultation closes. Until then, residents can submit their views in writing.",
+]
+
+
+def _well_formed_ai_blocks():
+    return [{'type': 'paragraph', 'content': text} for text in DRAFT_TEXTS]
+
+
 def test_editor_can_hold_ai_story_for_review(app, monkeypatch):
     from app.utils import ai_newsroom as ai
 
     monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
-    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': 'Report ' * 25})
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': SOURCE_BODY})
     monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
-        {'title': 'Report ready for review', 'blocks': [{'type': 'paragraph', 'content': 'Test'}]},
+        {'title': 'Report ready for review', 'blocks': _well_formed_ai_blocks()},
         'test-model'
     ))
     with app.app_context():
@@ -515,9 +540,9 @@ def test_ai_review_queue_and_duplicate_guard(client, app, monkeypatch):
     with app.app_context():
         SiteSetting.set_many({'ai_nvidia_api_key': 'local-override-test', 'ai_auto_publish': '1'})
     monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
-    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': 'Report ' * 25})
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': SOURCE_BODY})
     monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
-        {'title': 'Regional update', 'blocks': [{'type': 'paragraph', 'content': 'Local agreements'}]}, 'test-model'
+        {'title': 'Regional update', 'blocks': _well_formed_ai_blocks()}, 'test-model'
     ))
     payload = {'url': 'https://example.org/regional'}
     response = client.post('/admin/ai-newsroom/write-url', json=payload)
@@ -526,7 +551,7 @@ def test_ai_review_queue_and_duplicate_guard(client, app, monkeypatch):
     page = client.get('/admin/ai-newsroom')
     assert b'Review draft' in page.data and b'local-override-test' not in page.data
     with app.app_context():
-        assert 'Local agreements' in Article.query.filter_by(title='Regional update').one().searchable_text
+        assert DRAFT_TEXTS[0] in Article.query.filter_by(title='Regional update').one().searchable_text
 
 
 def test_safe_auth_redirects_and_private_responses(client):
@@ -623,10 +648,10 @@ def test_ai_desk_generation_persists_corrected_headline(client, app, monkeypatch
     sign_in(client)
     monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
     monkeypatch.setattr(ai, 'extract_story_details', lambda url: {
-        'url': url, 'title': 'BBC reports on iPhone rollout', 'text': 'Wire report. ' * 12,
+        'url': url, 'title': 'BBC reports on iPhone rollout', 'text': SOURCE_BODY,
     })
     monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
-        {'title': 'bbc reviews iphone rollout', 'blocks': [{'content': 'Report text'}]}, 'test-model'
+        {'title': 'bbc reviews iphone rollout', 'blocks': _well_formed_ai_blocks()}, 'test-model'
     ))
     res = client.post('/admin/ai-newsroom/write-url', json={
         'url': 'https://example.org/rollout', 'draft_only': draft_only,
@@ -657,10 +682,10 @@ def test_ai_desk_automatic_run_saves_sentence_case(client, app, monkeypatch):
         {'url': url, 'title': 'New alert issued for Lagos'}
     ])
     monkeypatch.setattr(ai, 'extract_story_details', lambda url, **kw: {
-        'url': url, 'title': kw['fallback_title'], 'text': 'Weather report. ' * 10,
+        'url': url, 'title': kw['fallback_title'], 'text': SOURCE_BODY,
     })
     monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: (
-        {'title': 'flood warnings issued for lagos', 'blocks': [{'content': 'Test report'}]}, 'test-model'
+        {'title': 'flood warnings issued for lagos', 'blocks': _well_formed_ai_blocks()}, 'test-model'
     ))
     sign_in(client)
     result = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id})
@@ -668,3 +693,220 @@ def test_ai_desk_automatic_run_saves_sentence_case(client, app, monkeypatch):
     assert result.json['created_count'] == 1
     assert result.json['articles'][0]['title'] == 'Flood warnings issued for Lagos'
     assert b'Flood warnings issued for Lagos' in client.get('/admin/ai-newsroom').data
+
+
+def test_source_extraction_uses_later_paragraphs_and_genuine_quotes(monkeypatch):
+    from app.utils import ai_newsroom as ai
+
+    body = ''.join(
+        f'<p>Detail {i} provides a separate dated development from the reporting team and matters to the affected neighborhood.</p>'
+        for i in range(1, 36)
+    )
+    html = (
+        '<main><article><p>This is a short teaser for a different article entirely.</p></article>'
+        '<article><nav><p>Hidden navigation does not belong in the story prose.</p></nav>'
+        + body
+        + '<p>“We will keep the route open for everyone,” Ada Okafor said.</p>'
+        '<aside><p>Non-reporting sidebar prose should not become source material.</p></aside>'
+        '<p hidden>The hidden section should never be passed to the provider.</p>'
+        '<div class="paywall-content"><p>This blocked content is not visible to the reader.</p></div></article></main>'
+    )
+    monkeypatch.setattr(ai, '_http_get', lambda *a, **kw: (html.encode(), 'text/html'))
+    story = ai.extract_story_details('https://example.org/report')
+    assert all(fragment not in story['text'] for fragment in ('teaser', 'navigation', 'sidebar', 'hidden', 'blocked'))
+    assert 'Detail 35' in story['text']
+    assert story['quote_evidence'] == [
+        {'quote_id': 1, 'text': 'We will keep the route open for everyone,', 'attribution': 'Ada Okafor'}
+    ]
+
+
+def test_model_request_budgets_expanded_report_and_recovers_from_truncation(monkeypatch):
+    from app.utils import ai_newsroom as ai
+    import json
+
+    payloads = []
+    class Reply(io.BytesIO):
+        pass
+
+    def mock_open(req, timeout):
+        payloads.append(json.loads(req.data))
+        response = {'choices': [{'finish_reason': 'length'}]} if len(payloads) == 1 else {
+            'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps({
+                'title': 'City consultation opens', 'blocks': _well_formed_ai_blocks(),
+            })}}]
+        }
+        return Reply(json.dumps(response).encode())
+
+    monkeypatch.setattr(ai.urllib.request, 'urlopen', mock_open)
+    story = {
+        'url': 'https://example.org/full', 'title': 'Consultation plan',
+        'text': SOURCE_BODY * 5 + '\nLate material is retained.',
+        'quote_evidence': [],
+    }
+    ctx = {'categories': [], 'current_hero': [], 'current_breaking': []}
+    doc, model = ai._call_nvidia_rewrite(story, 'Example News', 'international', ctx, 'test', 'one-model', '', '')
+    assert doc['title'] == 'City consultation opens' and model != 'one-model'
+    assert len(payloads) == 2 and payloads[0]['max_tokens'] >= 3000
+    prompts = payloads[0]['messages']
+    assert '350–650 words' in prompts[0]['content']
+    assert 'omit quote blocks entirely' in prompts[0]['content']
+    assert 'Late material is retained' in prompts[1]['content']
+
+
+@pytest.mark.parametrize('automatic', [True, False])
+def test_ai_desk_holds_inadequate_draft_and_checks_quote_evidence(client, app, monkeypatch, automatic):
+    from app.models.ai_news import AISource
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai
+
+    sign_in(client)
+    with app.app_context():
+        AISource.ensure_defaults(sync_missing=False)
+        source_id = AISource.query.filter_by(is_active=True).first().id
+        SiteSetting.set_many({'ai_nvidia_api_key': 'test', 'ai_auto_publish': '1'})
+    url = 'https://example.org/deep'
+    quote = 'The road will stay open during construction.'
+    monkeypatch.setattr(ai, 'extract_story_details', lambda *a, **kw: {
+        'url': url, 'title': 'Road work update', 'text': SOURCE_BODY + '\n\n' + quote,
+        'quote_evidence': [{'quote_id': 1, 'text': quote, 'attribution': 'Ada Okafor'}],
+    })
+    monkeypatch.setattr(ai, 'discover_source_items', lambda *a, **kw: [{'url': url, 'title': 'Road work update'}])
+    doc = {
+        'title': 'City holds public consultation', 'importance_score': 95, 'placement': 'breaking',
+        'blocks': [
+            {'type': 'paragraph', 'content': DRAFT_TEXTS[0]},
+            {'type': 'paragraph', 'content': DRAFT_TEXTS[0]},
+            {'type': 'quote', 'text': 'No direct quotes were provided', 'attribution': 'N/A'},
+            {'type': 'pullquote', 'content': 'Invented quote'},
+            {'type': 'quote', 'quote_id': 33, 'text': 'Invented quote'},
+            {'type': 'quote', 'quote_id': 1, 'text': 'Invented quote', 'attribution': 'False name'},
+            {'type': 'quote', 'quote_id': 1},
+            {'type': 'paragraph', 'content': 'An unnamed person said “This was just made up for the test.”'},
+        ],
+    }
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: (doc, 'test-model'))
+    if automatic:
+        res = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id, 'draft_only': False})
+        info = res.json['articles'][0]
+    else:
+        res = client.post('/admin/ai-newsroom/write-url', json={'url': url, 'draft_only': False})
+        info = res.json['article']
+    assert res.status_code == 200 and info['status'] == 'draft'
+    assert 'too short' in info['review_note'] and 'Unverified direct quotes' in info['review_note']
+    with app.app_context():
+        article = db.session.get(Article, info['id'])
+        assert article.published_at is None and not article.is_breaking
+        quotes = [b for b in article.content_blocks if b['type'] != 'paragraph']
+        assert quotes == [{'type': 'quote', 'text': quote, 'attribution': 'Ada Okafor'}]
+        assert article.searchable_text.count(DRAFT_TEXTS[0]) == 1
+        assert 'made up' not in article.searchable_text
+    assert b'too short' in client.get('/admin/ai-newsroom').data
+
+
+def test_ai_desk_rejects_feed_excerpt_and_does_not_call_model(client, app, monkeypatch):
+    from app.models.ai_news import AISource
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai
+
+    sign_in(client)
+    with app.app_context():
+        AISource.ensure_defaults(sync_missing=False)
+        source_id = AISource.query.filter_by(is_active=True).first().id
+        SiteSetting.set_many({'ai_nvidia_api_key': 'test'})
+    url = 'https://example.org/only-teaser'
+    monkeypatch.setattr(ai, '_http_get', lambda *a, **kw: (b'<main><p>Sign in to read more.</p></main>', 'text/html'))
+    monkeypatch.setattr(ai, 'discover_source_items', lambda *a, **kw: [
+        {'url': url, 'title': 'Only a teaser', 'description': SOURCE_BODY},
+    ])
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: pytest.fail('Never call Nvidia for an excerpt'))
+    res = client.post('/admin/ai-newsroom/write-url', json={'url': url})
+    assert res.status_code == 400 and 'full article' in res.json['error']
+    res = client.post('/admin/ai-newsroom/run-step', json={'source_id': source_id, 'draft_only': False})
+    assert res.json['created_count'] == 0 and 'without enough' in res.json['errors'][0]
+    with app.app_context():
+        assert Article.query.count() == 1
+
+
+def test_published_legacy_quote_placeholders_hidden_in_html_and_api_without_db_changes(client, app):
+    with app.app_context():
+        story = db.session.get(Article, 1)
+        story.content_blocks = story.content_blocks + [
+            {'type': 'quote', 'text': 'No direct quotes were provided in the source text.', 'attribution': 'N/A'},
+            {'type': 'pullquote', 'content': 'N/A'},
+            {'type': 'quote', 'text': 'We are open to suggestions.', 'attribution': 'Ada Okafor'},
+        ]
+        db.session.commit()
+        slug = story.slug
+
+    page = client.get('/article/' + slug)
+    assert page.status_code == 200
+    assert b'We are open to suggestions.' in page.data
+    assert b'No direct quotes were provided' not in page.data and b'<p>N/A</p>' not in page.data
+    api = client.get('/api/v1/articles/' + slug).json
+    assert len(api['content_blocks']) == 4
+    with app.app_context():
+        assert len(db.session.get(Article, 1).content_blocks) == 6
+
+
+def test_source_overlap_and_unsupported_figures_trigger_editor_review():
+    from app.utils.story_quality import prepare_ai_blocks
+
+    detail = {'title': 'Public consultation', 'text': SOURCE_BODY}
+    doc = {
+        'title': 'City pledges 900,000 for review',
+        'blocks': _well_formed_ai_blocks() + [{'type': 'paragraph', 'content': SOURCE_BODY.split('\n\n')[0]}],
+    }
+    blocks, note = prepare_ai_blocks(detail, doc)
+    assert len(blocks) == len(DRAFT_TEXTS)
+    assert 'figures' in note and 'closely matches' in note
+
+
+def test_ai_desk_publishes_substantial_story_with_no_quote_when_source_has_none(client, app, monkeypatch):
+    from app.models.setting import SiteSetting
+    from app.utils import ai_newsroom as ai
+
+    extra_source = [
+        "The engineering group mapped a temporary path for people walking to the nearby market during repairs. The project drawings preserve "
+        "an entrance on the east side and include signs at the junction. Vendors will receive written instructions before each stage of the "
+        "work begins. Street businesses near the entrance objected to shutting both sides of the road at once, which prompted the latest design.",
+        "The official documents also describe drainage on the approach to the coastal route. Crews will inspect the existing channels before "
+        "sealing the surface. Water from the road will pass through collection points and inspectors will monitor those points for blockages "
+        "during the rainy season. These operational checks are distinct from the committee's review of the public plans for construction access.",
+        "The city will set up a service desk at the market to receive questions about access. Printed maps will be available there, an "
+        "option for people unable to use the online materials. The information desk will also share changes to bus stops while the construction "
+        "teams are working nearby. The plan does not yet give an opening date for the information service or specify who will staff it.",
+        "A separate review will consider how emergency crews can reach the area. Planners will ask the fire service and ambulance operators "
+        "to review the proposed traffic layout. Changes may be introduced before the contractors start. The review comes after local "
+        "business owners asked the council to make sure its arrangements apply during overnight work as well as during the day.",
+        "The report describes a follow-up inspection after the roadway has reopened to verify drainage and pedestrian access. The transport "
+        "department expects the findings to identify any remaining barriers. Staff will bring the assessment to a later committee session "
+        "and put its record alongside the project documents so residents can compare implementation with what was proposed during the consultation.",
+    ]
+    full = SOURCE_BODY + '\n\n' + '\n\n'.join(extra_source)
+    new_details = [
+        "In its latest design, the city kept an eastern entrance open to market visitors while crews repair the surrounding streets. A pedestrian diversion should help shoppers reach it. Shopkeepers had objected to a proposal that would have closed access from both sides, and vendors are to receive updates as the changes take effect.",
+        "Part of the project addresses water that collects around the road. The drawings show collection points for runoff. The city will examine the channels before repaving, then watch for blocked drains during the rainy period. Those tasks are separate from the committee's decision on how the public will get around the site.",
+        "The council expects to provide printed maps at a market help desk for people who cannot see information online. Visitors would also be able to learn whether their bus stop has moved. The report stops short of naming the desk staff or saying when that service would start.",
+        "Firefighters and ambulance operators will be asked whether they could reach the neighborhood under the revised street plan. Businesses wanted the arrangements to work during nighttime repairs as well. Feedback from the emergency services could change the layout before construction teams arrive on site.",
+        "Once traffic can use the road again, transport staff will inspect the drainage and find out whether pedestrians can use the new access routes. Their assessment will go to the committee later and will be filed with the plans, giving residents a way to compare the result with the city's commitments.",
+    ]
+    with app.app_context():
+        SiteSetting.set_many({'ai_nvidia_api_key': 'test', 'ai_auto_publish': '1'})
+    monkeypatch.setattr(ai, '_http_get', lambda *a, **kw: (
+        ('<article>' + ''.join(f'<p>{p}</p>' for p in full.split('\n\n')) + '</article>').encode(), 'text/html'
+    ))
+    doc = {'title': 'city sets out work plan', 'blocks': _well_formed_ai_blocks() + [
+        {'type': 'paragraph', 'content': t} for t in new_details
+    ] + [{'type': 'quote', 'quote_id': 1}, {'type': 'pullquote', 'content': 'N/A'}]}
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *a: (doc, 'test-model'))
+    sign_in(client)
+    res = client.post('/admin/ai-newsroom/write-url', json={'url': 'https://example.org/long', 'draft_only': False})
+    assert res.status_code == 200, res.json
+    record = res.json['article']
+    assert record['status'] == 'published' and not record['review_note']
+    public = client.get(record['url']).data
+    assert b'market help desk' in public and b'bbc-quote' not in public
+    with app.app_context():
+        article = db.session.get(Article, record['id'])
+        assert len(article.searchable_text.split()) >= 350
+        assert not any(b['type'] in {'quote', 'pullquote'} for b in article.content_blocks)
