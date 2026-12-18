@@ -22,7 +22,7 @@
                         <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-bbc-side-link">
                             <div class="ed-bbc-side-media">
                                 {% if story.featured_image %}
-                                <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
+                                <img src="{{ story.featured_image }}" data-psg-cover="{{ story.featured_image|cover_image_badge }}" alt="{{ story.featured_image_alt or story.title }}" loading="eager">
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
@@ -50,7 +50,7 @@
                         <a href="{{ url_for('main.article', slug=lead.slug) }}" class="ed-lead-link">
                             <div class="ed-lead-media">
                                 {% if lead.featured_image %}
-                                <img src="{{ lead.featured_image }}"
+                                <img src="{{ lead.featured_image }}" data-psg-cover="{{ lead.featured_image|cover_image_badge }}"
                                      alt="{{ lead.featured_image_alt or lead.title }}"
                                      class="ed-lead-img"
                                      fetchpriority="high">
@@ -85,7 +85,7 @@
                                 <a href="{{ url_for('main.article', slug=rel.slug) }}" class="ed-lead-related-link">
                                     <span class="ed-mini-thumb">
                                         {% if rel.featured_image %}
-                                        <img src="{{ rel.featured_image }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
+                                        <img src="{{ rel.featured_image }}" data-psg-cover="{{ rel.featured_image|cover_image_badge }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
                                         {% else %}
                                         <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
                                         {% endif %}
@@ -130,7 +130,7 @@
                                     </div>
                                     <div class="ed-wire-thumb">
                                         {% if story.featured_image %}
-                                        <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                                        <img src="{{ story.featured_image }}" data-psg-cover="{{ story.featured_image|cover_image_badge }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
                                         {% else %}
                                         <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
                                         {% endif %}
@@ -159,7 +159,7 @@
                                     </div>
                                     <div class="ed-ranked-thumb">
                                         {% if story.featured_image %}
-                                        <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                                        <img src="{{ story.featured_image }}" data-psg-cover="{{ story.featured_image|cover_image_badge }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
                                         {% else %}
                                         <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
                                         {% endif %}
@@ -193,7 +193,7 @@
                     <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-card-link">
                         <div class="ed-only-media">
                             {% if story.featured_image %}
-                            <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                            <img src="{{ story.featured_image }}" data-psg-cover="{{ story.featured_image|cover_image_badge }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}
@@ -234,7 +234,7 @@
                     <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-card-link">
                         <div class="ed-card-media">
                             {% if article.featured_image %}
-                            <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                            <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}
@@ -278,7 +278,7 @@
                     <a href="{{ url_for('main.article', slug=spot_lead.slug) }}" class="ed-spot-lead-link">
                         <div class="ed-spot-lead-media">
                             {% if spot_lead.featured_image %}
-                            <img src="{{ spot_lead.featured_image }}" alt="{{ spot_lead.featured_image_alt or spot_lead.title }}" loading="lazy">
+                            <img src="{{ spot_lead.featured_image }}" data-psg-cover="{{ spot_lead.featured_image|cover_image_badge }}" alt="{{ spot_lead.featured_image_alt or spot_lead.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}
@@ -304,7 +304,7 @@
                         <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-spot-row-link">
                             <div class="ed-spot-row-media">
                                 {% if article.featured_image %}
-                                <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
@@ -353,7 +353,7 @@
                         <a href="{{ url_for('main.article', slug=first_art.slug) }}" class="ed-card-link">
                             <div class="ed-card-media">
                                 {% if first_art.featured_image %}
-                                <img src="{{ first_art.featured_image }}" alt="{{ first_art.featured_image_alt or first_art.title }}" loading="lazy">
+                                <img src="{{ first_art.featured_image }}" data-psg-cover="{{ first_art.featured_image|cover_image_badge }}" alt="{{ first_art.featured_image_alt or first_art.title }}" loading="lazy">
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
@@ -378,7 +378,7 @@
                                 </span>
                                 <span class="ed-matrix-mini-thumb">
                                     {% if article.featured_image %}
-                                    <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                    <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
                                     {% else %}
                                     <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
                                     {% endif %}
@@ -412,7 +412,7 @@
                     <a href="{{ url_for('main.article', slug=desk_lead.slug) }}" class="ed-card-link">
                         <div class="ed-split-lead-media">
                             {% if desk_lead.featured_image %}
-                            <img src="{{ desk_lead.featured_image }}" alt="{{ desk_lead.featured_image_alt or desk_lead.title }}" loading="lazy">
+                            <img src="{{ desk_lead.featured_image }}" data-psg-cover="{{ desk_lead.featured_image|cover_image_badge }}" alt="{{ desk_lead.featured_image_alt or desk_lead.title }}" loading="lazy">
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}
@@ -435,7 +435,7 @@
                         <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-compact-link">
                             <div class="ed-compact-media">
                                 {% if article.featured_image %}
-                                <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
@@ -478,7 +478,7 @@
                         <a href="{{ url_for('main.article', slug=first_art.slug) }}" class="ed-card-link">
                             {% if first_art.featured_image %}
                             <div class="ed-card-media">
-                                <img src="{{ first_art.featured_image }}" alt="{{ first_art.featured_image_alt or first_art.title }}" loading="lazy">
+                                <img src="{{ first_art.featured_image }}" data-psg-cover="{{ first_art.featured_image|cover_image_badge }}" alt="{{ first_art.featured_image_alt or first_art.title }}" loading="lazy">
                             </div>
                             {% endif %}
                             <div class="ed-card-body">
@@ -500,7 +500,7 @@
                                 </span>
                                 <span class="ed-matrix-mini-thumb">
                                     {% if article.featured_image %}
-                                    <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                    <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
                                     {% else %}
                                     <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
                                     {% endif %}

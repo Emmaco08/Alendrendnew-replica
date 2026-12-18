@@ -285,8 +285,27 @@ def article(slug):
             .first()
         )
 
+    # AI Desk already records the original reporting link. Only use it for the
+    # matching credit; editors may have replaced the photo or its attribution.
+    photo_credit_url = None
+    if article.featured_image and article.featured_image_credit:
+        from urllib.parse import urlsplit
+        from app.models.ai_news import AIRunLog
+
+        source = (AIRunLog.query.filter_by(
+            article_id=article.id, source_name=article.featured_image_credit
+        ).order_by(AIRunLog.id.desc()).first())
+        if source and source.source_url:
+            try:
+                parsed = urlsplit(source.source_url)
+                if parsed.scheme in ('http', 'https') and parsed.hostname and not parsed.username and not parsed.password:
+                    photo_credit_url = source.source_url
+            except ValueError:
+                pass
+
     return render_template(
         'article.html',
+        photo_credit_url=photo_credit_url,
         article=article,
         related=related,
         most_read=most_read,
