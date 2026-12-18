@@ -4,27 +4,52 @@ from app.extensions import db
 
 class Advertisement(db.Model):
     __tablename__ = 'advertisements'
-    
+
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(255), nullable=False)
-    image_url = db.Column(db.String(500), nullable=False)
-    link_url = db.Column(db.String(500), nullable=False)
+    ad_type = db.Column(db.String(20), nullable=False, default='image')  # image | html
+    image_url = db.Column(db.String(500), nullable=False, default='')
+    mobile_image_url = db.Column(db.String(500), nullable=True)
+    html_code = db.Column(db.Text, nullable=True)
+    link_url = db.Column(db.String(500), nullable=False, default='')
     position = db.Column(db.String(50), nullable=False, default='header')
     # Positions: header, sidebar, between_sections, article_bottom, article_inline
     is_active = db.Column(db.Boolean, default=True)
     priority = db.Column(db.Integer, default=0)
     views = db.Column(db.Integer, default=0)
     clicks = db.Column(db.Integer, default=0)
+    starts_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    ends_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime(timezone=True), onupdate=lambda: datetime.now(timezone.utc))
-    
+
     category_id = db.Column(db.Integer, db.ForeignKey('categories.id'), nullable=True)
-    
+
+    @property
+    def ctr(self):
+        v = self.views or 0
+        c = self.clicks or 0
+        return round((c / v) * 100, 2) if v > 0 else 0.0
+
+    def is_live_now(self, now=None):
+        if not self.is_active:
+            return False
+        now = now or datetime.now(timezone.utc)
+        if self.starts_at:
+            s = self.starts_at if self.starts_at.tzinfo else self.starts_at.replace(tzinfo=timezone.utc)
+            if now < s:
+                return False
+        if self.ends_at:
+            e = self.ends_at if self.ends_at.tzinfo else self.ends_at.replace(tzinfo=timezone.utc)
+            if now > e:
+                return False
+        return True
+
     def increment_views(self):
         self.views = (self.views or 0) + 1
-    
+
     def increment_clicks(self):
         self.clicks = (self.clicks or 0) + 1
-    
+
     def __repr__(self):
         return f'<Ad {self.title}>'

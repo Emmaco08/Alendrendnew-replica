@@ -220,11 +220,17 @@
             <figure class="bbc-inline-figure">
                 <div class="story-video-wrapper">
                     {% if 'watch?v=' in block.url %}
-                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen></iframe>
+                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen loading="lazy"></iframe>
                     {% elif 'youtu.be/' in block.url %}
-                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen></iframe>
-                    {% elif 'embed/' in block.url %}
-                    <iframe src="{{ block.url }}" allowfullscreen></iframe>
+                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen loading="lazy"></iframe>
+                    {% elif 'embed/' in block.url or 'player.vimeo.com' in block.url %}
+                    <iframe src="{{ block.url }}" allowfullscreen loading="lazy"></iframe>
+                    {% elif block.url.lower().endswith(('.mp4', '.webm')) or '.mp4?' in block.url.lower() %}
+                    <video controls playsinline preload="metadata" style="width:100%;height:100%;background:#000;">
+                        <source src="{{ block.url }}" type="video/mp4">
+                    </video>
+                    {% else %}
+                    <a href="{{ block.url }}" target="_blank" rel="noopener" class="bbc-btn-solid" style="margin:1.5rem;">Watch Video Report ↗</a>
                     {% endif %}
                 </div>
                 {% if block.caption %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}
@@ -257,14 +263,21 @@
             <div class="bbc-article-body">
             {% endif %}
 
-            {# Exact BBC Inline Chester Related Box after 4th block #}
+            {# Exact BBC Inline Related Box with Thumbnail after 4th block #}
             {% if loop.index == 4 and not related_inserted and related %}
             {% set related_inserted = true %}
             {% set rel = related[0] %}
             <aside class="bbc-inline-related" aria-label="Related story">
                 <span class="bbc-inline-related-label">Related</span>
-                <a href="{{ url_for('main.article', slug=rel.slug) }}" class="bbc-inline-related-link">
-                    <span>{{ rel.title }}</span>
+                <a href="{{ url_for('main.article', slug=rel.slug) }}" class="bbc-inline-related-link bbc-inline-related-link--media">
+                    <span class="bbc-inline-related-thumb">
+                        {% if rel.featured_image %}
+                        <img src="{{ rel.featured_image }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
+                        {% else %}
+                        <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                        {% endif %}
+                    </span>
+                    <span class="bbc-inline-related-title">{{ rel.title }}</span>
                     <span aria-hidden="true">&rsaquo;</span>
                 </a>
             </aside>
@@ -366,6 +379,13 @@
                 <div class="bbc-related-3">
                     {% for item in desk_latest[:3] %}
                     <a href="{{ url_for('main.article', slug=item.slug) }}" class="bbc-related-card">
+                        <div class="bbc-related-card-media">
+                            {% if item.featured_image %}
+                            <img src="{{ item.featured_image }}" alt="{{ item.featured_image_alt or item.title }}" loading="lazy">
+                            {% else %}
+                            <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
+                            {% endif %}
+                        </div>
                         <h3 class="bbc-related-card-title">{{ item.title }}</h3>
                         <span class="ed-meta-time">{{ item.published_at|timeago }}{% if item.category %} | {{ item.category.name }}{% endif %}</span>
                     </a>
@@ -556,10 +576,11 @@ function postComment() {
 function openAuthModal(mode) {
     const modal = document.getElementById('auth-modal');
     const content = document.getElementById('auth-modal-content');
+    const csrfInput = `<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">`;
     if (mode === 'login') {
-        content.innerHTML = `<h2 class="modal-title">Sign in</h2><p class="modal-subtitle">Continue to {{ site_name }}</p><form method="POST" action="{{ url_for('auth.login') }}" class="modal-form"><input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password" required class="modal-input"><button type="submit" class="modal-submit">Sign In</button></form><p class="modal-switch">New here? <a href="#" onclick="event.preventDefault(); openAuthModal('register');">Register</a></p>`;
+        content.innerHTML = `<h2 class="modal-title">Sign in</h2><p class="modal-subtitle">Continue to {{ site_name }}</p><form method="POST" action="{{ url_for('auth.login') }}" class="modal-form">${csrfInput}<input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password" required class="modal-input"><button type="submit" class="modal-submit">Sign In</button></form><p class="modal-switch">New here? <a href="#" onclick="event.preventDefault(); openAuthModal('register');">Register</a></p>`;
     } else {
-        content.innerHTML = `<h2 class="modal-title">Register</h2><p class="modal-subtitle">Create a free {{ site_name }} account</p><form method="POST" action="{{ url_for('auth.register') }}" class="modal-form"><input type="text" name="name" placeholder="Full Name" required class="modal-input"><input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password (8+ characters)" required minlength="8" class="modal-input"><input type="password" name="confirm_password" placeholder="Confirm Password" required class="modal-input"><button type="submit" class="modal-submit">Register</button></form><p class="modal-switch">Already registered? <a href="#" onclick="event.preventDefault(); openAuthModal('login');">Sign In</a></p>`;
+        content.innerHTML = `<h2 class="modal-title">Register</h2><p class="modal-subtitle">Create a free {{ site_name }} account</p><form method="POST" action="{{ url_for('auth.register') }}" class="modal-form">${csrfInput}<input type="text" name="name" placeholder="Full Name" required class="modal-input"><input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password (8+ characters)" required minlength="8" class="modal-input"><input type="password" name="confirm_password" placeholder="Confirm Password" required class="modal-input"><button type="submit" class="modal-submit">Register</button></form><p class="modal-switch">Already registered? <a href="#" onclick="event.preventDefault(); openAuthModal('login');">Sign In</a></p>`;
     }
     modal.classList.add('active');
 }

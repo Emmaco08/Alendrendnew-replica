@@ -1,0 +1,305 @@
+{% extends 'admin/base_admin.html' %}
+
+{% block title %}Automated AI News Desk{% endblock %}
+{% block page_title %}Automated AI News Desk (NVIDIA NIM){% endblock %}
+
+{% block topbar_actions %}
+<form method="POST" action="{{ url_for('admin.ai_newsroom_run') }}" style="display:inline;" id="topbar-ai-run-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="nr-btn nr-btn--sm nr-btn--primary" id="topbar-ai-run-btn">⚡ Fetch &amp; Write News Now</button>
+</form>
+{% endblock %}
+
+{% block content %}
+
+<!-- Command Hero Banner -->
+<div class="nr-settings-banner">
+    <div>
+        <div class="nr-settings-banner-kicker">NVIDIA NIM Automated Journalism Engine</div>
+        <h2 class="nr-settings-banner-title">Auto-Fetch &amp; Write Breaking News From Permitted Sources</h2>
+        <p class="nr-settings-banner-sub">
+            Pulls latest headlines, full text, high-res photos (mirrored to Cloudflare R2), and embedded videos from your permitted websites — starting with <strong>BBC News</strong> by default — and writes fresh BBC-grade articles on your schedule or in 1 click.
+        </p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:0.5rem;align-items:flex-end;">
+        <div class="nr-settings-domain-pill">
+            <span>NVIDIA API Status</span>
+            <strong>{% if has_nvidia_key %}Connected ✓ ({{ settings.ai_nvidia_model }}){% else %}Awaiting API Key{% endif %}</strong>
+        </div>
+        <form method="POST" action="{{ url_for('admin.ai_newsroom_run') }}" style="display:flex;gap:0.45rem;align-items:center;" onsubmit="this.querySelector('button').textContent='Fetching & Writing...'; this.querySelector('button').disabled=true;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select name="max_articles" class="nr-select" style="background:#141414;color:#FFF;border-color:#4A4D50;height:36px;">
+                <option value="1">1 Story</option>
+                <option value="2" selected>2 Stories</option>
+                <option value="3">3 Stories</option>
+            </select>
+            <button type="submit" class="nr-btn" style="background:#FFFFFF;color:#000000;border-color:#FFFFFF;font-weight:800;">⚡ Fetch &amp; Write Now</button>
+        </form>
+    </div>
+</div>
+
+<!-- KPI Summary -->
+<div class="nr-kpi-grid" style="margin-bottom: 1.35rem;">
+    <div class="nr-kpi">
+        <div class="nr-kpi-label">Automation Status</div>
+        <div class="nr-kpi-val">{% if settings.ai_enabled == '1' %}ACTIVE{% else %}MANUAL{% endif %}</div>
+        <div class="nr-kpi-sub">Every {{ settings.ai_interval_minutes }} min ({{ (settings.ai_interval_minutes|int / 60)|round(1) }} hr)</div>
+    </div>
+    <div class="nr-kpi">
+        <div class="nr-kpi-label">Permitted Sources</div>
+        <div class="nr-kpi-val">{{ sources | selectattr('is_active') | list | length }} / {{ sources|length }}</div>
+        <div class="nr-kpi-sub">BBC News pre-enabled + custom sites</div>
+    </div>
+    <div class="nr-kpi">
+        <div class="nr-kpi-label">AI Stories Written</div>
+        <div class="nr-kpi-val">{{ total_generated }}</div>
+        <div class="nr-kpi-sub">Duplicate-protected history</div>
+    </div>
+    <div class="nr-kpi">
+        <div class="nr-kpi-label">Last Auto Run</div>
+        <div class="nr-kpi-val" style="font-size:1.05rem;">{{ settings.ai_last_auto_run_at[:16].replace('T', ' ') if settings.ai_last_auto_run_at else 'Not yet run' }}</div>
+        <div class="nr-kpi-sub">Cron endpoint: <code>/api/cron/ai-news</code></div>
+    </div>
+</div>
+
+<!-- 2-Column Configuration & Permitted Sources -->
+<div class="nr-dash-grid" style="margin-bottom:1.35rem;">
+
+    <!-- Left: Automation Schedule & NVIDIA Model Controls -->
+    <section class="nr-card">
+        <div class="nr-card-head">
+            <h2>Automation Schedule &amp; NVIDIA Engine</h2>
+            <form method="POST" action="{{ url_for('admin.ai_newsroom_test_nvidia') }}" style="display:inline;" onsubmit="this.querySelector('button').textContent='Benchmarking...'; this.querySelector('button').disabled=true;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="nr-btn nr-btn--sm nr-btn--dark">Test &amp; Pick Fastest Model</button>
+            </form>
+        </div>
+        <div class="nr-card-body">
+            <form method="POST" action="{{ url_for('admin.ai_newsroom') }}" style="display:flex;flex-direction:column;gap:1rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="nr-switch-grid">
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Enable Scheduled Automation</div>
+                            <div class="nr-switch-desc">Automatically fetch &amp; write news on your chosen schedule below.</div>
+                        </div>
+                        <input type="checkbox" name="ai_enabled" {% if settings.ai_enabled == '1' %}checked{% endif %}>
+                    </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Publish Live Immediately</div>
+                            <div class="nr-switch-desc">Uncheck to save AI stories as Drafts for human editor review first.</div>
+                        </div>
+                        <input type="checkbox" name="ai_auto_publish" {% if settings.ai_auto_publish == '1' %}checked{% endif %}>
+                    </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Mirror Images to Cloudflare R2</div>
+                            <div class="nr-switch-desc">Downloads &amp; converts source photos to fast WebP on your own R2 CDN.</div>
+                        </div>
+                        <input type="checkbox" name="ai_mirror_images_r2" {% if settings.ai_mirror_images_r2 == '1' %}checked{% endif %}>
+                    </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Extract &amp; Embed Source Videos</div>
+                            <div class="nr-switch-desc">Captures embedded YouTube / Vimeo / MP4 video reports when available.</div>
+                        </div>
+                        <input type="checkbox" name="ai_include_video" {% if settings.ai_include_video == '1' %}checked{% endif %}>
+                    </label>
+                </div>
+
+                <div class="nr-form-grid">
+                    <div class="nr-field">
+                        <label class="nr-label" for="ai_interval_preset">Automation Interval</label>
+                        <select id="ai_interval_preset" class="nr-select" onchange="if(this.value!=='custom'){document.getElementById('ai_interval_minutes').value=this.value;}">
+                            <option value="30" {% if settings.ai_interval_minutes == '30' %}selected{% endif %}>Every 30 Minutes</option>
+                            <option value="60" {% if settings.ai_interval_minutes == '60' %}selected{% endif %}>Every 1 Hour (Recommended)</option>
+                            <option value="120" {% if settings.ai_interval_minutes == '120' %}selected{% endif %}>Every 2 Hours</option>
+                            <option value="180" {% if settings.ai_interval_minutes == '180' %}selected{% endif %}>Every 3 Hours</option>
+                            <option value="360" {% if settings.ai_interval_minutes == '360' %}selected{% endif %}>Every 6 Hours</option>
+                            <option value="720" {% if settings.ai_interval_minutes == '720' %}selected{% endif %}>Every 12 Hours</option>
+                            <option value="1440" {% if settings.ai_interval_minutes == '1440' %}selected{% endif %}>Once Daily (24 Hours)</option>
+                            <option value="custom" {% if settings.ai_interval_minutes not in ['30','60','120','180','360','720','1440'] %}selected{% endif %}>Custom Minutes</option>
+                        </select>
+                    </div>
+                    <div class="nr-field">
+                        <label class="nr-label" for="ai_interval_minutes">Exact Interval (Minutes)</label>
+                        <input type="number" id="ai_interval_minutes" name="ai_interval_minutes" class="nr-input" min="15" max="10080" value="{{ settings.ai_interval_minutes or '60' }}">
+                    </div>
+                    <div class="nr-field">
+                        <label class="nr-label" for="ai_articles_per_run">Stories Per Run (1–5)</label>
+                        <input type="number" id="ai_articles_per_run" name="ai_articles_per_run" class="nr-input" min="1" max="5" value="{{ settings.ai_articles_per_run or '2' }}">
+                    </div>
+                    <div class="nr-field">
+                        <label class="nr-label" for="ai_nvidia_model">NVIDIA NIM Model</label>
+                        <select id="ai_nvidia_model" name="ai_nvidia_model" class="nr-select">
+                            {% for m in recommended_models %}
+                            <option value="{{ m }}" {% if settings.ai_nvidia_model == m %}selected{% endif %}>{{ m }}</option>
+                            {% endfor %}
+                            {% if settings.ai_nvidia_model and settings.ai_nvidia_model not in recommended_models %}
+                            <option value="{{ settings.ai_nvidia_model }}" selected>{{ settings.ai_nvidia_model }}</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div class="nr-field nr-field--full">
+                        <label class="nr-label" for="ai_nvidia_api_key">NVIDIA API Key Override (Optional — uses Vercel <code>NVIDIA_API_KEY</code> env var if blank)</label>
+                        <input type="password" id="ai_nvidia_api_key" name="ai_nvidia_api_key" class="nr-input" value="{{ settings.ai_nvidia_api_key }}" placeholder="{% if env_has_key %}Using secure Vercel NVIDIA_API_KEY ✓ (leave blank or paste new key to override){% else %}nvapi-...{% endif %}" autocomplete="off">
+                    </div>
+                    <div class="nr-field nr-field--full">
+                        <label class="nr-label" for="ai_tone">Editorial Style &amp; Voice Prompt</label>
+                        <input type="text" id="ai_tone" name="ai_tone" class="nr-input" value="{{ settings.ai_tone }}">
+                    </div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;">
+                    <button type="submit" class="nr-btn nr-btn--primary">Save AI News Desk Settings</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Right: Add Permitted Website / RSS Feed -->
+    <section class="nr-card">
+        <div class="nr-card-head">
+            <h2>Add Permitted Source Website</h2>
+        </div>
+        <div class="nr-card-body">
+            <form method="POST" action="{{ url_for('admin.ai_source_add') }}" style="display:flex;flex-direction:column;gap:0.85rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label class="nr-label" for="src_name">Source Name *</label>
+                    <input type="text" id="src_name" name="name" class="nr-input" style="width:100%;" placeholder="e.g. BBC Sport / Channels TV / Reuters" required>
+                </div>
+                <div>
+                    <label class="nr-label" for="src_url">Permitted Website or RSS Feed URL *</label>
+                    <input type="url" id="src_url" name="url" class="nr-input" style="width:100%;" placeholder="https://www.bbc.com/sport or https://.../rss.xml" required>
+                    <span class="nr-help">Accepts any website homepage, section URL, or RSS/Atom feed — auto-discovers headlines, images &amp; videos.</span>
+                </div>
+                <div>
+                    <label class="nr-label" for="src_cat">Default News Desk (Fallback)</label>
+                    <select id="src_cat" name="category_slug" class="nr-select" style="width:100%;">
+                        <option value="">Auto-classify by AI</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat.slug }}">{{ cat.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="nr-btn nr-btn--primary">+ Add Permitted Source</button>
+            </form>
+
+            <hr style="border:none;border-top:1px solid var(--nr-border);margin:1.25rem 0;">
+            <div style="font-size:0.78rem;color:var(--nr-ink-muted);line-height:1.5;">
+                <strong>Scheduler Endpoint:</strong><br>
+                <code>{{ request.url_root.rstrip('/') }}/api/cron/ai-news</code><br>
+                Automatically checks your enabled status &amp; interval (1 hr, 2 hr, etc.) so news only publishes at the exact pace you set.
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- Permitted Sources List -->
+<section class="nr-card" style="margin-bottom:1.35rem;">
+    <div class="nr-card-head">
+        <h2>Permitted News Sources ({{ sources|length }})</h2>
+        <span class="nr-muted-note">BBC News is pre-loaded by default</span>
+    </div>
+    <div class="nr-table-wrap">
+        <table class="nr-table nr-table--responsive">
+            <thead>
+                <tr>
+                    <th>Source Name &amp; URL</th>
+                    <th>Desk</th>
+                    <th>Generated</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for src in sources %}
+                <tr>
+                    <td data-label="Story">
+                        <div style="font-weight:700;">{{ src.name }}</div>
+                        <div style="font-size:0.74rem;color:var(--nr-ink-muted);word-break:break-all;">{{ src.url }}</div>
+                    </td>
+                    <td data-label="Desk"><span class="nr-badge nr-badge--draft">{{ src.category_slug or 'Auto' }}</span></td>
+                    <td data-label="Generated" style="font-weight:700;">{{ src.articles_generated or 0 }}</td>
+                    <td data-label="Status">
+                        {% if src.is_active %}
+                        <span class="nr-badge nr-badge--published">Active</span>
+                        {% else %}
+                        <span class="nr-badge nr-badge--draft">Paused</span>
+                        {% endif %}
+                    </td>
+                    <td data-label="Actions" style="text-align:right;white-space:nowrap;">
+                        <form method="POST" action="{{ url_for('admin.ai_newsroom_run') }}" style="display:inline;" onsubmit="this.querySelector('button').textContent='Working...'; this.querySelector('button').disabled=true;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="source_id" value="{{ src.id }}">
+                            <input type="hidden" name="max_articles" value="1">
+                            <button type="submit" class="nr-btn nr-btn--sm nr-btn--primary">⚡ Fetch 1</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin.ai_source_toggle', source_id=src.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="nr-btn nr-btn--sm">{% if src.is_active %}Pause{% else %}Enable{% endif %}</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin.ai_source_delete', source_id=src.id) }}" style="display:inline;" onsubmit="return confirm('Remove this source?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- Live AI Generation Logs -->
+<section class="nr-card">
+    <div class="nr-card-head">
+        <h2>Recent AI Newsroom Activity</h2>
+    </div>
+    <div class="nr-table-wrap">
+        <table class="nr-table nr-table--responsive">
+            <thead>
+                <tr>
+                    <th>Story / Message</th>
+                    <th>Source &amp; Model</th>
+                    <th>Media</th>
+                    <th>Status</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in recent_logs %}
+                <tr>
+                    <td data-label="Story">
+                        {% if log.article_id %}
+                        <a href="{{ url_for('admin.edit_article', article_id=log.article_id) }}" style="font-family:var(--font-serif);font-weight:700;color:#000;text-decoration:none;">{{ log.article_title }}</a>
+                        {% else %}
+                        <span style="font-size:0.84rem;color:var(--nr-ink-secondary);">{{ log.message or log.source_url }}</span>
+                        {% endif %}
+                    </td>
+                    <td data-label="Source">
+                        <div style="font-weight:700;font-size:0.8rem;">{{ log.source_name }}</div>
+                        <div style="font-size:0.72rem;color:var(--nr-ink-muted);">{{ log.model_used or '—' }}</div>
+                    </td>
+                    <td data-label="Media"><span class="nr-badge nr-badge--draft">{{ log.media_found or 'text' }}</span></td>
+                    <td data-label="Status">
+                        <span class="nr-badge nr-badge--{% if log.status == 'published' %}published{% elif log.status == 'error' %}breaking{% else %}draft{% endif %}">{{ log.status }}</span>
+                    </td>
+                    <td data-label="Time" style="font-size:0.76rem;color:var(--nr-ink-muted);">{{ log.created_at|timeago }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" style="text-align:center;padding:2rem;color:var(--nr-ink-muted);">No AI articles generated yet. Click <strong>⚡ Fetch &amp; Write News Now</strong> above to test!</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

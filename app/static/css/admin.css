@@ -28,8 +28,8 @@
     --nr-blue-soft: #E6E8EA;
     --nr-sidebar-w: 248px;
     --nr-topbar-h: 58px;
-    --font-sans: 'IBM Plex Sans', Helvetica, Arial, sans-serif;
-    --font-serif: 'Newsreader', Georgia, serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+    --font-serif: 'Noto Serif', Georgia, serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

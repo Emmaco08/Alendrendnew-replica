@@ -34,8 +34,8 @@
     --psg-border: #E6E8EA;
     --psg-border-strong: #B8BCBF;
 
-    --font-sans: 'IBM Plex Sans', Helvetica, Arial, sans-serif;
-    --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+    --font-serif: 'Noto Serif', Georgia, 'Times New Roman', serif;
 
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -3119,6 +3119,402 @@ html[data-theme="dark"] .bbc-drawer-search input { background: #161616; color: #
 html[data-theme="dark"] .bbc-drawer-search button { background: #FFFFFF; color: #000000; }
 html[data-theme="dark"] .story-comment-form textarea { background: #161616; color: #FFFFFF; border-color: #4A4D50; }
 html[data-theme="dark"] .story-comment-submit { background: #FFFFFF; color: #000000; }
+
+/* ==========================================================================
+   V11 POLISH: CRISP BBC NOTO SERIF WEIGHTS, UNIVERSAL STORY THUMBNAILS,
+   TOUCH-SAFE HEADER ICON & MONOCHROME BBC AUTH SCREENS
+   ========================================================================== */
+
+/* Crisp BBC Reith Serif balance — eliminate heavy 800 weight blobs */
+.ed-lead-headline,
+.ed-bbc-side-headline,
+.ed-card-headline,
+.ed-only-headline,
+.ed-spot-lead-headline,
+.ed-spot-row-headline,
+.ed-matrix-headline,
+.ed-split-lead-headline,
+.ed-compact-headline,
+.bbc-article-headline,
+.bbc-related-card-title,
+.bbc-liverpool-text h3 {
+    font-weight: 700;
+    letter-spacing: -0.015em;
+}
+
+.ed-wire-headline,
+.ed-matrix-item-title,
+.ed-lead-related-title {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+/* Prevent sticky hover box on touch devices for header theme toggle */
+@media (hover: none) {
+    .bbc-theme-toggle:hover,
+    html[data-theme="dark"] .bbc-theme-toggle:hover {
+        background: transparent !important;
+        border-color: transparent !important;
+    }
+}
+
+/* Subtle Monochrome PSG Fallback Placeholder */
+.ed-media-placeholder--mini {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #1A1C1E 0%, #000000 100%);
+    position: relative;
+}
+.ed-media-placeholder--mini::after {
+    content: "PSG";
+    font-family: var(--font-sans);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+/* Breaking Ticker Thumbnail */
+.breaking-ticker-thumb {
+    display: inline-block;
+    width: 38px;
+    height: 24px;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.breaking-ticker-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Lead Related Headlines With Small Left Thumbnail */
+.ed-lead-related li a.ed-lead-related-link {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: 0.72rem;
+    align-items: center;
+    padding: 0.55rem 0;
+}
+.ed-mini-thumb {
+    display: block;
+    width: 68px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #141414;
+    flex-shrink: 0;
+}
+.ed-mini-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 320ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+    .ed-lead-related-link:hover .ed-mini-thumb img { transform: scale(1.05); }
+}
+
+/* Latest Wire & Most Read Right Rail With Crisp Right Thumbnail */
+.ed-wire-link--media {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 86px;
+    gap: 0.75rem;
+    align-items: start;
+}
+.ed-wire-content { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.ed-wire-thumb {
+    width: 86px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #141414;
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+.ed-wire-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 340ms var(--ease-out); }
+
+.ed-ranked-link--media {
+    display: grid !important;
+    grid-template-columns: 24px minmax(0, 1fr) 74px;
+    gap: 0.65rem;
+    align-items: start;
+}
+.ed-ranked-thumb {
+    width: 74px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #141414;
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+.ed-ranked-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 340ms var(--ease-out); }
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-wire-link--media:hover .ed-wire-thumb img,
+    .ed-ranked-link--media:hover .ed-ranked-thumb img { transform: scale(1.05); }
+}
+
+/* Category Matrix & More Coverage Secondary Items With Crisp Right Thumbnail */
+.ed-matrix-list li a.ed-matrix-item-link {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 68px;
+    gap: 0.65rem;
+    align-items: start;
+}
+.ed-matrix-item-body { display: flex; flex-direction: column; gap: 0.22rem; min-width: 0; }
+.ed-matrix-mini-thumb {
+    display: block;
+    width: 68px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #141414;
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+.ed-matrix-mini-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 320ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+    .ed-matrix-item-link:hover .ed-matrix-mini-thumb img { transform: scale(1.05); }
+}
+
+/* Article Inline Related & 3-Column Related Thumbnails */
+.bbc-inline-related-link--media {
+    display: grid !important;
+    grid-template-columns: 88px minmax(0, 1fr) auto;
+    gap: 0.85rem;
+    align-items: center;
+}
+.bbc-inline-related-thumb {
+    display: block;
+    width: 88px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #141414;
+}
+.bbc-inline-related-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.bbc-related-card-media {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #141414;
+    margin-bottom: 0.65rem;
+}
+.bbc-related-card-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 360ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+    .bbc-related-card:hover .bbc-related-card-media img { transform: scale(1.04); }
+}
+
+/* ==========================================================================
+   UPGRADED BBC MONOCHROME LOGIN & REGISTER SCREENS (With Show/Hide Password)
+   ========================================================================== */
+.bbc-auth-wrap {
+    padding: clamp(2rem, 5vw, 3.75rem) 1rem;
+    background: #F8F8F8;
+    min-height: calc(100vh - 200px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bbc-auth-card {
+    width: 100%;
+    max-width: 440px;
+    background: #FFFFFF;
+    border: 1px solid #E6E8EA;
+    border-top: 4px solid #000000;
+    border-radius: 0;
+    padding: clamp(1.75rem, 4vw, 2.5rem);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.04);
+}
+
+.bbc-auth-heading {
+    font-family: var(--font-serif);
+    font-size: 1.65rem;
+    font-weight: 700;
+    color: #000000;
+    text-align: center;
+    margin: 0.75rem 0 0.35rem;
+}
+
+.bbc-auth-sub {
+    font-size: 0.88rem;
+    color: #545658;
+    text-align: center;
+    margin: 0 0 1.6rem;
+}
+
+.bbc-auth-field label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #000000;
+    letter-spacing: 0.01em;
+}
+
+.bbc-auth-field input[type="email"],
+.bbc-auth-field input[type="text"],
+.bbc-auth-field input[type="password"] {
+    width: 100%;
+    height: 46px;
+    padding: 0 0.9rem;
+    border: 1.5px solid #B8BCBF;
+    border-radius: 0;
+    background: #FFFFFF;
+    color: #000000;
+    font-family: var(--font-sans);
+    font-size: 0.94rem;
+    transition: border-color 140ms ease;
+}
+
+.bbc-auth-field input:focus {
+    outline: none;
+    border-color: #000000;
+}
+
+.bbc-pw-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.bbc-pw-wrap input {
+    padding-right: 4.8rem !important;
+}
+
+.bbc-pw-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    height: 34px;
+    padding: 0 0.55rem;
+    background: #F6F6F6;
+    border: 1px solid #E6E8EA;
+    color: #000000;
+    font-family: var(--font-sans);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.bbc-pw-toggle:hover {
+    background: #000000;
+    color: #FFFFFF;
+    border-color: #000000;
+}
+
+.bbc-pw-toggle .pw-ico-hide { display: none; }
+.bbc-pw-toggle.is-visible .pw-ico-show { display: none; }
+.bbc-pw-toggle.is-visible .pw-ico-hide { display: block; }
+
+.bbc-capslock-warn {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #000000;
+    background: #F6F6F6;
+    border-left: 3px solid #000000;
+    padding: 0.32rem 0.6rem;
+    margin-top: 0.35rem;
+}
+
+.bbc-pw-strength {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+}
+
+.bbc-pw-meter {
+    flex: 1;
+    height: 4px;
+    background: #E6E8EA;
+    overflow: hidden;
+}
+
+.bbc-pw-meter-fill {
+    height: 100%;
+    width: 0%;
+    background: #000000;
+    transition: width 220ms var(--ease-out);
+}
+
+.bbc-pw-meter-label,
+.bbc-pw-match {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #545658;
+}
+
+.bbc-auth-link {
+    color: #000000 !important;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.bbc-auth-link--strong { font-weight: 700; }
+
+.bbc-auth-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: #202224;
+    cursor: pointer;
+}
+
+.bbc-auth-check input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: #000000;
+}
+
+.bbc-auth-submit {
+    width: 100%;
+    height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    background: #000000 !important;
+    color: #FFFFFF !important;
+    border: 1px solid #000000;
+    border-radius: 0 !important;
+    font-family: var(--font-sans);
+    font-size: 0.94rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease;
+}
+
+.bbc-auth-submit:hover { background: #2B2D30 !important; }
+.bbc-auth-submit:disabled { opacity: 0.65; cursor: wait; }
+
+.bbc-auth-foot {
+    margin-top: 1.5rem;
+    padding-top: 1.15rem;
+    border-top: 1px solid #E6E8EA;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    font-size: 0.86rem;
+    color: #545658;
+}
+
+html[data-theme="dark"] .bbc-auth-wrap { background: #0D0D0D; }
+html[data-theme="dark"] .bbc-auth-card { background: #161616; border-color: #2A2C2E; border-top-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-auth-heading,
+html[data-theme="dark"] .bbc-auth-field label,
+html[data-theme="dark"] .bbc-auth-link,
+html[data-theme="dark"] .bbc-auth-check { color: #FFFFFF !important; }
+html[data-theme="dark"] .bbc-auth-field input { background: #0D0D0D; color: #FFFFFF; border-color: #4A4D50; }
+html[data-theme="dark"] .bbc-auth-field input:focus { border-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-pw-toggle { background: #242628; border-color: #4A4D50; color: #FFFFFF; }
+html[data-theme="dark"] .bbc-pw-toggle:hover { background: #FFFFFF; color: #000000; }
+html[data-theme="dark"] .bbc-auth-submit { background: #FFFFFF !important; color: #000000 !important; border-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-auth-foot { border-top-color: #2A2C2E; color: #B0B4B8; }
+html[data-theme="dark"] .bbc-pw-meter-fill { background: #FFFFFF; }
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

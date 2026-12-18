@@ -3,53 +3,109 @@
 {% block title %}Sign In{% endblock %}
 
 {% block content %}
-<div class="auth-page-wrap">
-    <div class="auth-card-new">
+<div class="auth-page-wrap bbc-auth-wrap">
+    <div class="auth-card-new bbc-auth-card">
         <div class="auth-brand">
             {{ psg_logo(variant='light', size='md', show_motto=false) }}
         </div>
 
-        <h1 class="auth-heading">Welcome back</h1>
-        <p class="auth-subtitle">Sign in to your {{ site_name }} account</p>
+        <h1 class="auth-heading bbc-auth-heading">Sign in to {{ site_name }}</h1>
+        <p class="auth-subtitle bbc-auth-sub">Access saved stories, comments, and the Optimo Newsroom Studio.</p>
 
         {% if google_oauth_enabled %}
-        <a href="{{ url_for('auth.google_login') }}" class="auth-google-btn">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <a href="{{ url_for('auth.google_login') }}" class="auth-google-btn bbc-auth-google">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
                 <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                 <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
                 <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
             </svg>
-            Continue with Google
+            <span>Continue with Google</span>
         </a>
-        <div class="auth-divider"><span>or sign in with email</span></div>
+        <div class="auth-divider bbc-auth-divider"><span>or sign in with email</span></div>
         {% endif %}
 
-        <form method="POST" class="auth-form-new">
-            <div class="auth-field">
-                <label for="email">Email</label>
-                <input type="email" id="email" name="email" required autofocus placeholder="you@example.com">
+        <form method="POST" class="auth-form-new bbc-auth-form" id="psg-login-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="auth-field bbc-auth-field">
+                <label for="email">Email address</label>
+                <input type="email" id="email" name="email" required autofocus autocomplete="email" placeholder="you@example.com">
             </div>
 
-            <div class="auth-field">
+            <div class="auth-field bbc-auth-field">
                 <div class="auth-field-header">
                     <label for="password">Password</label>
-                    <a href="mailto:{{ site_email }}?subject=Password%20Reset%20Request" class="auth-forgot">Need help?</a>
+                    <a href="mailto:{{ site_email }}?subject=Password%20Reset%20Request" class="bbc-auth-link">Need help?</a>
                 </div>
-                <input type="password" id="password" name="password" required placeholder="••••••••">
+                <div class="bbc-pw-wrap">
+                    <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter your password">
+                    <button type="button" class="bbc-pw-toggle" data-pw-target="password" aria-label="Show password" aria-pressed="false">
+                        <svg class="pw-ico-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg class="pw-ico-hide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        <span class="bbc-pw-text">Show</span>
+                    </button>
+                </div>
+                <div class="bbc-capslock-warn" id="capslock-warn" hidden>Caps Lock is on</div>
             </div>
 
-            <label class="auth-checkbox">
-                <input type="checkbox" id="remember" name="remember">
-                <span>Remember me</span>
-            </label>
+            <div class="bbc-auth-row">
+                <label class="auth-checkbox bbc-auth-check">
+                    <input type="checkbox" id="remember" name="remember" checked>
+                    <span>Keep me signed in</span>
+                </label>
+            </div>
 
-            <button type="submit" class="auth-submit-btn">Sign In</button>
+            <button type="submit" class="auth-submit-btn bbc-auth-submit" id="login-submit-btn">
+                <span>Sign In</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
         </form>
 
-        <p class="auth-footer-text">
-            Don't have an account? <a href="{{ url_for('auth.register') }}">Create one</a>
-        </p>
+        <div class="bbc-auth-foot">
+            <span>New to {{ site_name }}?</span>
+            <a href="{{ url_for('auth.register') }}" class="bbc-auth-link bbc-auth-link--strong">Register now</a>
+        </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function() {
+    document.querySelectorAll('.bbc-pw-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = document.getElementById(btn.dataset.pwTarget);
+            if (!input) return;
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            btn.classList.toggle('is-visible', show);
+            btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            const lbl = btn.querySelector('.bbc-pw-text');
+            if (lbl) lbl.textContent = show ? 'Hide' : 'Show';
+            input.focus();
+        });
+    });
+    const pw = document.getElementById('password');
+    const warn = document.getElementById('capslock-warn');
+    if (pw && warn) {
+        const checkCaps = (e) => {
+            if (typeof e.getModifierState === 'function') {
+                warn.hidden = !e.getModifierState('CapsLock');
+            }
+        };
+        pw.addEventListener('keyup', checkCaps);
+        pw.addEventListener('keydown', checkCaps);
+    }
+    const form = document.getElementById('psg-login-form');
+    const submitBtn = document.getElementById('login-submit-btn');
+    if (form && submitBtn) {
+        form.addEventListener('submit', () => {
+            submitBtn.disabled = true;
+            submitBtn.querySelector('span').textContent = 'Signing in...';
+        });
+    }
+})();
+</script>
 {% endblock %}

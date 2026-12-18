@@ -7,10 +7,10 @@
     <title>{% block title %}Optimo Studio{% endblock %} | {{ site_name }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=4">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=4">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -57,6 +57,13 @@
                 <span class="nr-nav-badge nr-nav-badge--amber" title="Stories in editorial review">{{ admin_review_queue }}</span>
                 {% endif %}
             </a>
+
+            {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-nav-link {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <span>AI News Desk</span>
+            </a>
+            {% endif %}
 
             {% if current_user.role in ('admin', 'editor') %}
             <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-nav-link {% if request.endpoint == 'admin.frontpage_curator' %}is-active{% endif %}">
@@ -189,7 +196,12 @@
         <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
         <span>Write</span>
     </a>
-    {% if current_user.role in ('admin', 'editor') %}
+    {% if current_user.role == 'admin' %}
+    <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-dock-item {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
+        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+        <span>AI Desk</span>
+    </a>
+    {% elif current_user.role == 'editor' %}
     <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-dock-item {% if request.endpoint == 'admin.frontpage_curator' %}is-active{% endif %}">
         <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6z"/></svg>
         <span>Curator</span>

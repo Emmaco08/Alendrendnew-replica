@@ -506,4 +506,26 @@ document.addEventListener('DOMContentLoaded', function () {
             navigator.share({ title: document.title, url: window.location.href }).catch(() => {});
         });
     }
+
+    /* ---------- 12. Lightweight BBC Ad Impression Tracker ---------- */
+    const adSlides = document.querySelectorAll('.bbc-ad-slide.active[data-ad-id]');
+    if (adSlides.length > 0 && 'IntersectionObserver' in window) {
+        const seenAds = new Set();
+        const adIo = new IntersectionObserver((entries, obs) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                const adId = entry.target.getAttribute('data-ad-id');
+                if (adId && !seenAds.has(adId)) {
+                    seenAds.add(adId);
+                    obs.unobserve(entry.target);
+                    if (navigator.sendBeacon) {
+                        navigator.sendBeacon(`/api/ads/${encodeURIComponent(adId)}/impression`);
+                    } else {
+                        fetch(`/api/ads/${encodeURIComponent(adId)}/impression`, { method: 'POST', keepalive: true }).catch(() => {});
+                    }
+                }
+            });
+        }, { threshold: 0.35 });
+        adSlides.forEach((el) => adIo.observe(el));
+    }
 });

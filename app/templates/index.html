@@ -82,8 +82,14 @@
                         <ul class="ed-lead-related" aria-label="Related headlines">
                             {% for rel in lead_related %}
                             <li>
-                                <a href="{{ url_for('main.article', slug=rel.slug) }}">
-                                    <span class="ed-lead-bullet" aria-hidden="true"></span>
+                                <a href="{{ url_for('main.article', slug=rel.slug) }}" class="ed-lead-related-link">
+                                    <span class="ed-mini-thumb">
+                                        {% if rel.featured_image %}
+                                        <img src="{{ rel.featured_image }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
+                                        {% else %}
+                                        <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                                        {% endif %}
+                                    </span>
                                     <span class="ed-lead-related-title">{{ rel.title }}</span>
                                 </a>
                             </li>
@@ -93,7 +99,7 @@
                     </article>
                 </div>
 
-                <!-- RIGHT COLUMN (25%): BBC Text-First Headlines & Monochrome Most Read Tabs -->
+                <!-- RIGHT COLUMN (25%): BBC Headlines & Most Read Tabs — Every Story With Thumbnail -->
                 <aside class="ed-wire-rail" aria-label="Latest headlines and Most Read" data-reveal>
                     <div class="ed-rail-tabs" role="tablist">
                         <button type="button" class="ed-rail-tab is-active" role="tab" aria-selected="true" aria-controls="rail-latest" data-rail-tab="rail-latest">
@@ -108,16 +114,25 @@
                         <ol class="ed-wire-list">
                             {% for story in wire_stories %}
                             <li class="ed-wire-item">
-                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-wire-link">
-                                    <h3 class="ed-wire-headline">{{ story.title }}</h3>
-                                    {% if loop.index <= 2 %}
-                                    <p class="ed-wire-deck">{{ story.get_excerpt(95) | safe }}</p>
-                                    {% endif %}
-                                    <div class="ed-wire-meta">
-                                        <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
-                                        {% if story.category %}
-                                        <span class="ed-meta-sep">|</span>
-                                        <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-wire-link ed-wire-link--media">
+                                    <div class="ed-wire-content">
+                                        <h3 class="ed-wire-headline">{{ story.title }}</h3>
+                                        {% if loop.index <= 2 %}
+                                        <p class="ed-wire-deck">{{ story.get_excerpt(88) | safe }}</p>
+                                        {% endif %}
+                                        <div class="ed-wire-meta">
+                                            <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
+                                            {% if story.category %}
+                                            <span class="ed-meta-sep">|</span>
+                                            <span class="ed-meta-desk">{{ story.category.name }}</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div class="ed-wire-thumb">
+                                        {% if story.featured_image %}
+                                        <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                                        {% else %}
+                                        <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
                                         {% endif %}
                                     </div>
                                 </a>
@@ -130,7 +145,7 @@
                         <ol class="ed-ranked-list">
                             {% for story in most_read %}
                             <li class="ed-ranked-item">
-                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-ranked-link">
+                                <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-ranked-link ed-ranked-link--media">
                                     <span class="ed-rank-num">{{ loop.index }}</span>
                                     <div class="ed-ranked-body">
                                         <h3 class="ed-wire-headline">{{ story.title }}</h3>
@@ -141,6 +156,13 @@
                                             {% endif %}
                                             <span class="ed-meta-time">{{ story.published_at|timeago }}</span>
                                         </div>
+                                    </div>
+                                    <div class="ed-ranked-thumb">
+                                        {% if story.featured_image %}
+                                        <img src="{{ story.featured_image }}" alt="{{ story.featured_image_alt or story.title }}" loading="lazy">
+                                        {% else %}
+                                        <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
+                                        {% endif %}
                                     </div>
                                 </a>
                             </li>
@@ -383,9 +405,18 @@
                     <ul class="ed-matrix-list" role="list">
                         {% for article in section.articles[1:4] %}
                         <li>
-                            <a href="{{ url_for('main.article', slug=article.slug) }}">
-                                <span class="ed-matrix-item-title">{{ article.title }}</span>
-                                <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
+                            <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-matrix-item-link">
+                                <span class="ed-matrix-item-body">
+                                    <span class="ed-matrix-item-title">{{ article.title }}</span>
+                                    <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
+                                </span>
+                                <span class="ed-matrix-mini-thumb">
+                                    {% if article.featured_image %}
+                                    <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                    {% else %}
+                                    <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                                    {% endif %}
+                                </span>
                             </a>
                         </li>
                         {% endfor %}
@@ -496,9 +527,18 @@
                     <ul class="ed-matrix-list" role="list">
                         {% for article in section.articles[1:4] %}
                         <li>
-                            <a href="{{ url_for('main.article', slug=article.slug) }}">
-                                <span class="ed-matrix-item-title">{{ article.title }}</span>
-                                <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
+                            <a href="{{ url_for('main.article', slug=article.slug) }}" class="ed-matrix-item-link">
+                                <span class="ed-matrix-item-body">
+                                    <span class="ed-matrix-item-title">{{ article.title }}</span>
+                                    <span class="ed-meta-time">{{ article.published_at|timeago }}</span>
+                                </span>
+                                <span class="ed-matrix-mini-thumb">
+                                    {% if article.featured_image %}
+                                    <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
+                                    {% else %}
+                                    <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                                    {% endif %}
+                                </span>
                             </a>
                         </li>
                         {% endfor %}

@@ -56,6 +56,8 @@ def create_app(config_name=None):
         client_kwargs={'scope': 'openid email profile'},
     )
     csrf.exempt('app.blueprints.admin.routes.upload_media')
+    csrf.exempt('app.blueprints.api.routes.ad_impression')
+    csrf.exempt('app.blueprints.api.routes.cron_ai_news')
 
     # Configure login manager
     login_manager.init_app(app)
@@ -65,11 +67,27 @@ def create_app(config_name=None):
 
     # Import models so they're registered with SQLAlchemy
     with app.app_context():
-        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting
+        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news
         try:
             db.create_all()
+            # Safely add upgraded Advertisement columns on existing databases
+            from sqlalchemy import text, inspect
+            insp = inspect(db.engine)
+            if 'advertisements' in insp.get_table_names():
+                existing_cols = {c['name'] for c in insp.get_columns('advertisements')}
+                alter_map = {
+                    'ad_type': "VARCHAR(20) NOT NULL DEFAULT 'image'",
+                    'mobile_image_url': "VARCHAR(500)",
+                    'html_code': "TEXT",
+                    'starts_at': "TIMESTAMP",
+                    'ends_at': "TIMESTAMP",
+                }
+                for col_name, col_def in alter_map.items():
+                    if col_name not in existing_cols:
+                        db.session.execute(text(f"ALTER TABLE advertisements ADD COLUMN {col_name} {col_def}"))
+                db.session.commit()
         except Exception:
-            pass
+            db.session.rollback()
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -100,10 +118,12 @@ def create_app(config_name=None):
                 settings = SiteSetting.get_all()
                 if settings.get('ads_enabled', '1') != '1':
                     return []
-                return Advertisement.query.filter_by(
+                now = datetime.now(timezone.utc)
+                rows = Advertisement.query.filter_by(
                     position=position,
                     is_active=True
-                ).order_by(Advertisement.priority.desc()).limit(3).all()
+                ).order_by(Advertisement.priority.desc()).limit(6).all()
+                return [a for a in rows if a.is_live_now(now)][:3]
             except Exception:
                 return []
         return {'get_active_ads': get_active_ads}

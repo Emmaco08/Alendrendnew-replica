@@ -38,6 +38,18 @@ DEFAULT_SETTINGS = {
     'ads_txt_content': '# PSG Global Media (psgworldmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
     'google_analytics_id': '',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
+
+    # Automated AI News Desk (NVIDIA NIM + Permitted Sources)
+    'ai_enabled': '0',
+    'ai_interval_minutes': '60',
+    'ai_articles_per_run': '2',
+    'ai_auto_publish': '1',
+    'ai_mirror_images_r2': '1',
+    'ai_include_video': '1',
+    'ai_nvidia_model': 'meta/llama-3.3-70b-instruct',
+    'ai_nvidia_api_key': '',
+    'ai_last_auto_run_at': '',
+    'ai_tone': 'Authoritative BBC broadcast journalism — neutral, factual, concise, and globally accessible.',
 }
 
 

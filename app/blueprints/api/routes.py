@@ -267,3 +267,45 @@ def time_ago_str(dt):
     elif seconds < 604800:
         return f'{int(seconds // 86400)}d ago'
     return dt.strftime('%b %d')
+
+
+# --- Commercial Ad Impression Tracking ---
+
+@api_bp.route('/ads/<int:ad_id>/impression', methods=['POST'])
+def ad_impression(ad_id):
+    """Lightweight impression counter for BBC advertisement slots."""
+    from app.models.ad import Advertisement
+    ad = db.session.get(Advertisement, ad_id)
+    if not ad:
+        return ('', 204)
+    try:
+        ad.increment_views()
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return ('', 204)
+
+
+# --- Automated AI News Desk Cron Scheduler Endpoint ---
+
+@api_bp.route('/cron/ai-news', methods=['GET', 'POST'])
+def cron_ai_news():
+    """
+    Scheduled endpoint for Automated AI News Desk.
+    Obeys admin-configured ai_enabled and ai_interval_minutes.
+    Protected by CRON_SECRET if configured, or Vercel Cron user-agent / admin session.
+    """
+    import os
+    from app.utils.ai_newsroom import run_ai_news_cycle
+
+    expected_secret = (os.getenv('CRON_SECRET') or '').strip()
+    if expected_secret:
+        auth_header = request.headers.get('Authorization', '')
+        q_secret = request.args.get('secret', '')
+        is_admin = current_user.is_authenticated and current_user.role == 'admin'
+        if not is_admin and auth_header != f'Bearer {expected_secret}' and q_secret != expected_secret:
+            return jsonify({'ok': False, 'error': 'Unauthorized cron trigger'}), 401
+
+    force = request.args.get('force') == '1' and current_user.is_authenticated and current_user.role == 'admin'
+    result = run_ai_news_cycle(force=force)
+    return jsonify(result), 200 if result.get('ok') else 500

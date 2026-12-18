@@ -1,4 +1,4 @@
-<!-- BREAKING NEWS TICKER — Vertical Rotation -->
+<!-- BREAKING NEWS TICKER — Vertical Rotation With Story Thumbnail -->
 {% if breaking %}
 <div class="breaking-ticker" id="breaking-ticker">
     <div class="breaking-ticker-inner">
@@ -7,10 +7,18 @@
                 <span class="breaking-ticker-dot"></span>
                 Breaking
             </span>
+            <span class="breaking-ticker-thumb" id="breaking-thumb">
+                {% if breaking[0].featured_image %}
+                <img src="{{ breaking[0].featured_image }}" alt="" id="breaking-thumb-img">
+                {% else %}
+                <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                {% endif %}
+            </span>
             <div class="breaking-ticker-text-container">
                 {% for article in breaking %}
-                <span class="breaking-ticker-text {% if loop.first %}active{% endif %}" 
+                <span class="breaking-ticker-text {% if loop.first %}active{% endif %}"
                       data-url="{{ url_for('main.article', slug=article.slug) }}"
+                      data-img="{{ article.featured_image or '' }}"
                       data-index="{{ loop.index0 }}">
                     {{ article.title }}
                 </span>
@@ -43,8 +51,17 @@
     
     function updateLink(index) {
         const url = items[index].getAttribute('data-url');
+        const img = items[index].getAttribute('data-img');
         if (link && url) {
             link.href = url;
+        }
+        const thumbWrap = document.getElementById('breaking-thumb');
+        if (thumbWrap) {
+            if (img) {
+                thumbWrap.innerHTML = '<img src="' + img.replace(/"/g, '&quot;') + '" alt="" id="breaking-thumb-img">';
+            } else {
+                thumbWrap.innerHTML = '<span class="ed-media-placeholder ed-media-placeholder--mini"></span>';
+            }
         }
     }
     

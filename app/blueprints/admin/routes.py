@@ -939,32 +939,80 @@ def manage_ads():
     return render_template('admin/ads.html', ads=ads)
 
 
+def _parse_optional_dt(val: str):
+    val = (val or '').strip()
+    if not val:
+        return None
+    try:
+        dt = datetime.fromisoformat(val)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
 @admin_bp.route('/ads/add', methods=['POST'])
 @login_required
 @admin_required
 def add_ad():
     title = request.form.get('title', '').strip()
+    ad_type = request.form.get('ad_type', 'image').strip().lower()
+    if ad_type not in ('image', 'html'):
+        ad_type = 'image'
     image_url = request.form.get('image_url', '').strip()
+    mobile_image_url = request.form.get('mobile_image_url', '').strip() or None
+    html_code = request.form.get('html_code', '').strip() or None
     link_url = request.form.get('link_url', '').strip()
     position = request.form.get('position', 'header')
     priority = request.form.get('priority', 0, type=int)
+    starts_at = _parse_optional_dt(request.form.get('starts_at', ''))
+    ends_at = _parse_optional_dt(request.form.get('ends_at', ''))
 
-    if not title or not image_url or not link_url:
-        flash('Title, image, and link are required.', 'error')
+    if not title:
+        flash('Campaign title is required.', 'error')
+        return redirect(url_for('admin.manage_ads'))
+    if ad_type == 'image' and (not image_url or not link_url):
+        flash('Desktop banner image and destination link are required for Image Banners.', 'error')
+        return redirect(url_for('admin.manage_ads'))
+    if ad_type == 'html' and not html_code:
+        flash('HTML / AdSense code is required for HTML format ads.', 'error')
         return redirect(url_for('admin.manage_ads'))
 
     ad = Advertisement(
         title=title,
+        ad_type=ad_type,
         image_url=image_url,
+        mobile_image_url=mobile_image_url,
+        html_code=html_code,
         link_url=link_url,
         position=position,
         priority=priority,
+        starts_at=starts_at,
+        ends_at=ends_at,
         is_active=True
     )
     db.session.add(ad)
     db.session.commit()
 
-    flash(f'Ad "{title}" added!', 'success')
+    flash(f'Ad campaign "{title}" launched!', 'success')
+    return redirect(url_for('admin.manage_ads'))
+
+
+@admin_bp.route('/ads/<int:ad_id>/edit', methods=['POST'])
+@login_required
+@admin_required
+def edit_ad(ad_id):
+    ad = Advertisement.query.get_or_404(ad_id)
+    ad.title = request.form.get('title', ad.title).strip() or ad.title
+    ad_type = request.form.get('ad_type', ad.ad_type or 'image').strip().lower()
+    ad.ad_type = ad_type if ad_type in ('image', 'html') else 'image'
+    ad.position = request.form.get('position', ad.position).strip() or ad.position
+    ad.image_url = request.form.get('image_url', '').strip()
+    ad.mobile_image_url = request.form.get('mobile_image_url', '').strip() or None
+    ad.link_url = request.form.get('link_url', '').strip()
+    ad.html_code = request.form.get('html_code', '').strip() or None
+    ad.priority = request.form.get('priority', ad.priority or 0, type=int)
+    db.session.commit()
+    flash(f'Ad campaign "{ad.title}" updated!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
 
@@ -977,6 +1025,16 @@ def toggle_ad(ad_id):
     db.session.commit()
     status = 'activated' if ad.is_active else 'paused'
     flash(f'Ad "{ad.title}" {status}.', 'info')
+    return redirect(url_for('admin.manage_ads'))
+
+
+@admin_bp.route('/ads/activate-all', methods=['POST'])
+@login_required
+@admin_required
+def activate_all_ads():
+    count = Advertisement.query.filter_by(is_active=False).update({'is_active': True})
+    db.session.commit()
+    flash(f'{count} ad campaign(s) activated live!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
 
@@ -1222,3 +1280,156 @@ def export_articles_csv():
         mimetype='text/csv',
         headers={'Content-Disposition': 'attachment; filename=psg-global-media-stories.csv'},
     )
+
+
+# ===================================================================
+# AUTOMATED AI NEWS DESK (NVIDIA NIM + PERMITTED SOURCES LIKE BBC)
+# ===================================================================
+
+@admin_bp.route('/ai-newsroom', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def ai_newsroom():
+    """Manage automated AI journalist schedule, NVIDIA model, and permitted sources."""
+    import os
+    from app.models.setting import SiteSetting
+    from app.models.ai_news import AISource, AIRunLog
+    from app.utils.ai_newsroom import NVIDIA_RECOMMENDED_MODELS, get_nvidia_api_key
+
+    AISource.ensure_defaults()
+
+    if request.method == 'POST':
+        interval = max(15, min(10080, request.form.get('ai_interval_minutes', 60, type=int) or 60))
+        per_run = max(1, min(5, request.form.get('ai_articles_per_run', 2, type=int) or 2))
+        updates = {
+            'ai_enabled': '1' if request.form.get('ai_enabled') == 'on' else '0',
+            'ai_auto_publish': '1' if request.form.get('ai_auto_publish') == 'on' else '0',
+            'ai_mirror_images_r2': '1' if request.form.get('ai_mirror_images_r2') == 'on' else '0',
+            'ai_include_video': '1' if request.form.get('ai_include_video') == 'on' else '0',
+            'ai_interval_minutes': str(interval),
+            'ai_articles_per_run': str(per_run),
+            'ai_nvidia_model': request.form.get('ai_nvidia_model', NVIDIA_RECOMMENDED_MODELS[0]).strip(),
+            'ai_tone': request.form.get('ai_tone', '').strip(),
+        }
+        if 'ai_nvidia_api_key' in request.form:
+            updates['ai_nvidia_api_key'] = request.form.get('ai_nvidia_api_key', '').strip()
+        SiteSetting.set_many(updates)
+        log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, Enabled={updates["ai_enabled"]}')
+        flash('Automated AI News Desk settings saved!', 'success')
+        return redirect(url_for('admin.ai_newsroom'))
+
+    settings = SiteSetting.get_all()
+    sources = AISource.query.order_by(AISource.is_default.desc(), AISource.id.asc()).all()
+    recent_logs = AIRunLog.query.order_by(AIRunLog.created_at.desc()).limit(30).all()
+    total_generated = AIRunLog.query.filter(AIRunLog.status.in_(['published', 'draft'])).count()
+    categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
+
+    return render_template(
+        'admin/ai_newsroom.html',
+        settings=settings,
+        sources=sources,
+        recent_logs=recent_logs,
+        total_generated=total_generated,
+        categories=categories,
+        recommended_models=NVIDIA_RECOMMENDED_MODELS,
+        has_nvidia_key=bool(get_nvidia_api_key(settings)),
+        env_has_key=bool((os.getenv('NVIDIA_API_KEY') or '').strip()),
+    )
+
+
+@admin_bp.route('/ai-newsroom/run', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_run():
+    """On-demand 1-click button to fetch & write latest stories from permitted sources right now."""
+    from app.utils.ai_newsroom import run_ai_news_cycle
+
+    source_id = request.form.get('source_id', type=int)
+    max_articles = request.form.get('max_articles', 2, type=int) or 2
+    res = run_ai_news_cycle(source_id=source_id, max_articles=max_articles, author_user=current_user, force=True)
+    if res.get('created_count', 0) > 0:
+        titles = ', '.join(a['title'][:45] for a in res['articles'])
+        flash(f'AI News Desk generated {res["created_count"]} new story(s): {titles}', 'success')
+    elif res.get('error'):
+        flash(res['error'], 'error')
+    elif res.get('errors'):
+        flash(f'AI fetch encountered issues: {res["errors"][0]}', 'warning')
+    else:
+        flash('All latest stories from your permitted sources are already published (no duplicates created).', 'info')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/test-nvidia', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_test_nvidia():
+    """Benchmark NVIDIA NIM models and automatically select the fastest available model."""
+    from app.models.setting import SiteSetting
+    from app.utils.ai_newsroom import get_nvidia_api_key, test_nvidia_models
+
+    settings = SiteSetting.get_all()
+    api_key = get_nvidia_api_key(settings)
+    if not api_key:
+        flash('Please configure your NVIDIA API Key first.', 'error')
+        return redirect(url_for('admin.ai_newsroom'))
+
+    bench = test_nvidia_models(api_key)
+    if bench.get('ok') and bench.get('best_model'):
+        SiteSetting.set_many({'ai_nvidia_model': bench['best_model']})
+        flash(f'NVIDIA API verified! Selected fastest model: {bench["best_model"]} ({bench["best_latency_ms"]} ms).', 'success')
+    else:
+        flash('Could not connect to NVIDIA NIM models. Please verify your API key.', 'error')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/sources/add', methods=['POST'])
+@login_required
+@admin_required
+def ai_source_add():
+    """Add a new permitted news website or RSS/Atom feed."""
+    from app.models.ai_news import AISource
+
+    name = request.form.get('name', '').strip()
+    url = request.form.get('url', '').strip()
+    category_slug = request.form.get('category_slug', '').strip() or None
+
+    if not name or not url:
+        flash('Source name and URL are required.', 'error')
+        return redirect(url_for('admin.ai_newsroom'))
+    if not url.startswith(('http://', 'https://')):
+        url = 'https://' + url
+    if AISource.query.filter_by(url=url).first():
+        flash('This source URL is already in your permitted list.', 'warning')
+        return redirect(url_for('admin.ai_newsroom'))
+
+    db.session.add(AISource(name=name, url=url, category_slug=category_slug, is_active=True, is_default=False))
+    db.session.commit()
+    flash(f'Added permitted source "{name}"!', 'success')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/sources/<int:source_id>/toggle', methods=['POST'])
+@login_required
+@admin_required
+def ai_source_toggle(source_id):
+    from app.models.ai_news import AISource
+
+    src = AISource.query.get_or_404(source_id)
+    src.is_active = not src.is_active
+    db.session.commit()
+    flash(f'Source "{src.name}" {"enabled" if src.is_active else "paused"}.', 'info')
+    return redirect(url_for('admin.ai_newsroom'))
+
+
+@admin_bp.route('/ai-newsroom/sources/<int:source_id>/delete', methods=['POST'])
+@login_required
+@admin_required
+def ai_source_delete(source_id):
+    from app.models.ai_news import AISource
+
+    src = AISource.query.get_or_404(source_id)
+    name = src.name
+    db.session.delete(src)
+    db.session.commit()
+    flash(f'Removed source "{name}".', 'info')
+    return redirect(url_for('admin.ai_newsroom'))

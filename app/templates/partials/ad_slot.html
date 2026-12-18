@@ -1,6 +1,6 @@
 {# Exact BBC-Style Monochrome Advertisement Band Component.
-   position: 'header' | 'between_sections' | 'article_inline' | 'article_bottom' | 'sidebar'
-   slot_id: unique DOM id for rotator #}
+   Supports Image Banners (Desktop + Optional Mobile Banner) and HTML / AdSense Embeds.
+   Tracks views via lightweight beacon and clicks via /admin/ads/<id>/click. #}
 {% macro bbc_ad_slot(position, slot_id) %}
 {% set slot_ads = get_active_ads(position) %}
 {% if slot_ads %}
@@ -12,12 +12,28 @@
         <div class="ad-wrapper bbc-ad-wrapper" id="{{ slot_id }}">
             <div class="ad-slides-container bbc-ad-slides">
                 {% for ad in slot_ads %}
-                <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
-                   target="_blank" rel="nofollow sponsored"
-                   class="ad-slide-link bbc-ad-slide {% if loop.first %}active{% endif %}"
-                   data-index="{{ loop.index0 }}">
-                    <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
-                </a>
+                    {% if ad.ad_type == 'html' and ad.html_code %}
+                    <div class="ad-slide-link bbc-ad-slide bbc-ad-slide--html {% if loop.first %}active{% endif %}"
+                         data-index="{{ loop.index0 }}"
+                         data-ad-id="{{ ad.id }}">
+                        {{ ad.html_code | safe }}
+                    </div>
+                    {% else %}
+                    <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
+                       target="_blank" rel="nofollow sponsored"
+                       class="ad-slide-link bbc-ad-slide {% if loop.first %}active{% endif %}"
+                       data-index="{{ loop.index0 }}"
+                       data-ad-id="{{ ad.id }}">
+                        {% if ad.mobile_image_url %}
+                        <picture>
+                            <source media="(max-width: 719px)" srcset="{{ ad.mobile_image_url }}">
+                            <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
+                        </picture>
+                        {% else %}
+                        <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
+                        {% endif %}
+                    </a>
+                    {% endif %}
                 {% endfor %}
             </div>
             {% if slot_ads|length > 1 %}
