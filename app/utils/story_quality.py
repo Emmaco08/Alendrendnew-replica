@@ -8,7 +8,7 @@ import re
 
 MAX_SOURCE_CHARS = 18_000
 MAX_SOURCE_PARAGRAPHS = 42
-MIN_SOURCE_WORDS = 80
+MIN_SOURCE_WORDS = 140
 MIN_SOURCE_PARAGRAPHS = 2
 
 _WORD = re.compile(r"[\w]+(?:['’.-][\w]+)*", re.UNICODE)
@@ -215,11 +215,25 @@ def has_enough_source(detail):
 
 def editorial_depth(detail):
     words = source_word_count(detail)
-    if words >= 475:
-        return '350–650 words across 8–14 distinct paragraphs', 240, 6
+    if words >= 650:
+        return '500–750 words across 10–15 distinct paragraphs', 400, 8
+    if words >= 400:
+        return '350–550 words across 8–12 distinct paragraphs', 300, 7
     if words >= 220:
-        return '200–400 words across 6–10 distinct paragraphs', 140, 4
-    return 'a short, precise brief; no padding', 70, 3
+        return '240–350 words across 6–9 distinct paragraphs', 185, 5
+    return 'a concise 140–220 word story with at least five distinct paragraphs', 115, 4
+
+
+def depth_gap(detail, clean_blocks):
+    _, word_floor, paragraph_floor = editorial_depth(detail)
+    paragraphs = [_words(_plain(b.get('content'))) for b in clean_blocks if b['type'] == 'paragraph']
+    words = sum(map(len, paragraphs))
+    substantial = sum(len(p) >= 12 for p in paragraphs)
+    if words >= word_floor and substantial >= paragraph_floor:
+        return ''
+    return (f'The body has {words} words and {substantial} substantial paragraphs; '
+            f'this source requires at least {word_floor} body words and {paragraph_floor} distinct '
+            'paragraphs of at least 12 words each, excluding headlines, quotes and credits.')
 
 
 def _shingles(words, n):
@@ -306,9 +320,8 @@ def prepare_ai_blocks(detail, ai_doc):
 
     if not paragraphs or sum(map(len, paragraphs)) < 12:
         raise EditorialReviewRequired('AI Desk did not produce enough usable original reporting. Open a fuller source or write the story in the editor.')
-    _, word_floor, paragraph_floor = editorial_depth(detail)
     if source_word_count(detail) < 150:
         warnings.append('Source is brief; verify details or add more source material.')
-    if sum(map(len, paragraphs)) < word_floor or sum(len(p) >= 10 for p in paragraphs) < paragraph_floor:
-        warnings.append('The draft is too short for the available source; add supported details before publishing.')
+    if depth_gap(detail, clean):
+        warnings.append('The draft is too short for the available source.')
     return clean, ' '.join(dict.fromkeys(warnings))
