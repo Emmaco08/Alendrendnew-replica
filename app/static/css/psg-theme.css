@@ -3552,7 +3552,7 @@ html[data-theme="dark"] .bbc-pw-meter-fill { background: #FFFFFF; }
 
 .bbc-drawer {
     position: fixed;
-    top: 54px;
+    top: var(--bbc-drawer-top, 54px);
     left: 0;
     right: 0;
     bottom: 0;
@@ -3562,7 +3562,7 @@ html[data-theme="dark"] .bbc-pw-meter-fill { background: #FFFFFF; }
 }
 
 @media (min-width: 1024px) {
-    .bbc-drawer { top: 80px; }
+    .bbc-drawer { top: var(--bbc-drawer-top, 124px); }
 }
 
 .bbc-drawer.is-open {

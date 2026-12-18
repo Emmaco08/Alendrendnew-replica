@@ -71,6 +71,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function setDrawerOpen(open) {
         if (!mobileDrawer) return;
+        if (open && siteHeader) {
+            const rect = siteHeader.getBoundingClientRect();
+            const topPx = Math.max(54, Math.round(rect.bottom));
+            mobileDrawer.style.setProperty('--bbc-drawer-top', topPx + 'px');
+        }
         mobileDrawer.classList.toggle('is-open', open);
         mobileDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
         if (mobileMenuBtn) {
