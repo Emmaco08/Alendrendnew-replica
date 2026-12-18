@@ -30,7 +30,7 @@
 
 <div class="nr-card">
     <div class="nr-table-wrap">
-        <table class="nr-table">
+        <table class="nr-table nr-table--responsive">
             <thead>
                 <tr>
                     <th>User</th>
@@ -43,9 +43,9 @@
             <tbody>
                 {% for u in users.items %}
                 <tr>
-                    <td>
+                    <td data-label="Story">
                         <div style="display:flex;align-items:center;gap:0.7rem;">
-                            <div class="nr-user-avatar" style="width:32px;height:32px;font-size:0.78rem;background:#0D0E12;">
+                            <div class="nr-user-avatar nr-user-avatar--light" style="width:34px;height:34px;font-size:0.78rem;">
                                 {% if u.avatar %}
                                 <img src="{{ u.avatar }}" alt="{{ u.name }}">
                                 {% else %}
@@ -53,16 +53,16 @@
                                 {% endif %}
                             </div>
                             <div>
-                                <div style="font-weight:700;">{{ u.name }} {% if u.id == current_user.id %}<span style="font-size:0.7rem;color:var(--nr-crimson);">(You)</span>{% endif %}</div>
+                                <div style="font-weight:600;color:var(--nr-ink);">{{ u.name }} {% if u.id == current_user.id %}<span class="nr-badge nr-badge--info" style="margin-left:0.25rem;">You</span>{% endif %}</div>
                                 <div style="font-size:0.75rem;color:var(--nr-ink-muted);">{{ u.email }}</div>
                             </div>
                         </div>
                     </td>
-                    <td>
+                    <td data-label="Role">
                         {% if u.id != current_user.id %}
                         <form method="POST" action="{{ url_for('admin.update_user_role', user_id=u.id) }}" style="display:inline-flex;align-items:center;gap:0.35rem;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <select name="role" class="nr-select" style="padding:0.28rem 0.5rem;font-size:0.78rem;" onchange="this.form.submit()">
+                            <select name="role" class="nr-select" style="height:30px;padding:0 0.55rem;font-size:0.78rem;" onchange="this.form.submit()">
                                 {% for r in ('admin', 'editor', 'author', 'reporter', 'reader') %}
                                 <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r|title }}</option>
                                 {% endfor %}
@@ -72,9 +72,9 @@
                         <span class="nr-badge nr-badge--{{ u.role }}">{{ u.role }}</span>
                         {% endif %}
                     </td>
-                    <td style="font-variant-numeric:tabular-nums;font-weight:700;">{{ u.total_articles_count }}</td>
-                    <td style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);">{{ u.created_at|timeago }}</td>
-                    <td style="text-align:right;white-space:nowrap;">
+                    <td data-label="Stories" style="font-variant-numeric:tabular-nums;font-weight:600;">{{ u.total_articles_count }}</td>
+                    <td data-label="Joined" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);">{{ u.created_at|timeago }}</td>
+                    <td data-label="Manage" style="text-align:right;white-space:nowrap;">
                         {% if u.id != current_user.id %}
                         <button type="button" class="nr-btn nr-btn--sm nr-btn--danger"
                                 data-delete-url="{{ url_for('admin.delete_user', user_id=u.id) }}"

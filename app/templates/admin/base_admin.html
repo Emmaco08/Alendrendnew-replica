@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#000000">
-    <title>{% block title %}Optimo Studio{% endblock %} | {{ site_name }}</title>
+    <meta name="theme-color" content="#0C0E12">
+    <title>{% block title %}Editorial Studio{% endblock %} · {{ site_name }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=4">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=4">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=5">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=5">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -19,81 +19,82 @@
     <!-- Mobile Sidebar Backdrop -->
     <div class="nr-sidebar-backdrop" id="nr-sidebar-backdrop"></div>
 
-    <!-- Left Obsidian Newsroom Sidebar -->
+    <!-- Left Obsidian Studio Sidebar -->
     <aside class="nr-sidebar" id="nr-sidebar" aria-label="Newsroom navigation">
         <div class="nr-sidebar-head">
             <a href="{{ url_for('admin.dashboard') }}" class="nr-brand">
                 <span class="nr-brand-tiles" aria-hidden="true">
-                    <span class="nr-tile nr-tile--w">P</span>
-                    <span class="nr-tile nr-tile--w">S</span>
-                    <span class="nr-tile nr-tile--w">G</span>
+                    <span class="nr-tile">P</span>
+                    <span class="nr-tile">S</span>
+                    <span class="nr-tile">G</span>
                 </span>
                 <span class="nr-brand-text">
-                    <span class="nr-brand-name">Global Media</span>
-                    <span class="nr-brand-sub">Optimo Studio</span>
+                    <span class="nr-brand-name">PSG Global Media</span>
+                    <span class="nr-brand-sub">Editorial Studio</span>
                 </span>
             </a>
         </div>
 
         <div class="nr-sidebar-cta-wrap">
             <a href="{{ url_for('admin.new_article') }}" class="nr-write-btn">
-                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                <span>Write New Story</span>
+                <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                <span>New Story</span>
             </a>
         </div>
 
         <nav class="nr-nav">
-            <div class="nr-nav-group">Editorial Desk</div>
+            <div class="nr-nav-group">Editorial</div>
 
             <a href="{{ url_for('admin.dashboard') }}" class="nr-nav-link {% if request.endpoint == 'admin.dashboard' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
-                <span>Dashboard</span>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span>Overview</span>
             </a>
 
             <a href="{{ url_for('admin.articles') }}" class="nr-nav-link {% if request.endpoint in ('admin.articles', 'admin.new_article', 'admin.edit_article') %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
-                <span>All Stories</span>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
+                <span>Stories</span>
                 {% if admin_review_queue %}
-                <span class="nr-nav-badge nr-nav-badge--amber" title="Stories in editorial review">{{ admin_review_queue }}</span>
+                <span class="nr-nav-badge nr-nav-badge--amber" title="Awaiting review">{{ admin_review_queue }}</span>
                 {% endif %}
             </a>
 
             {% if current_user.role == 'admin' %}
             <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-nav-link {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                <span>AI News Desk</span>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <span>AI Newsroom</span>
+                <span class="nr-nav-badge nr-nav-badge--ai">AI</span>
             </a>
             {% endif %}
 
             {% if current_user.role in ('admin', 'editor') %}
             <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-nav-link {% if request.endpoint == 'admin.frontpage_curator' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
-                <span>Front-Page Curator</span>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h6a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5zM15 14a1 1 0 011-1h3a1 1 0 011 1v5a1 1 0 01-1 1h-3a1 1 0 01-1-1v-5z"/></svg>
+                <span>Front Page</span>
             </a>
 
             <a href="{{ url_for('admin.analytics') }}" class="nr-nav-link {% if request.endpoint == 'admin.analytics' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5"/></svg>
                 <span>Analytics</span>
             </a>
             {% endif %}
 
             <a href="{{ url_for('admin.media_library') }}" class="nr-nav-link {% if request.endpoint == 'admin.media_library' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                <span>Media Library (R2)</span>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/></svg>
+                <span>Media Library</span>
             </a>
 
             {% if current_user.role == 'admin' %}
             <a href="{{ url_for('admin.manage_categories') }}" class="nr-nav-link {% if request.endpoint == 'admin.manage_categories' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>
                 <span>News Desks</span>
             </a>
             {% endif %}
 
             {% if current_user.role in ('admin', 'editor') %}
-            <div class="nr-nav-group">Audience &amp; Control</div>
+            <div class="nr-nav-group">Audience &amp; Revenue</div>
 
             <a href="{{ url_for('admin.comments') }}" class="nr-nav-link {% if request.endpoint == 'admin.comments' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h4m-6 5l-3 2V6a2 2 0 012-2h14a2 2 0 012 2v9a2 2 0 01-2 2H9l-3 2z"/></svg>
                 <span>Comments</span>
                 {% if admin_pending_comments %}
                 <span class="nr-nav-badge">{{ admin_pending_comments }}</span>
@@ -103,17 +104,17 @@
 
             {% if current_user.role == 'admin' %}
             <a href="{{ url_for('admin.manage_ads') }}" class="nr-nav-link {% if request.endpoint == 'admin.manage_ads' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
                 <span>Advertisements</span>
             </a>
 
             <a href="{{ url_for('admin.users') }}" class="nr-nav-link {% if request.endpoint == 'admin.users' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path stroke-linecap="round" stroke-linejoin="round" d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
                 <span>Team &amp; Users</span>
             </a>
 
             <a href="{{ url_for('admin.site_settings') }}" class="nr-nav-link {% if request.endpoint == 'admin.site_settings' %}is-active{% endif %}">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
                 <span>Site Settings</span>
             </a>
             {% endif %}
@@ -121,8 +122,11 @@
 
         <div class="nr-sidebar-foot">
             <a href="{{ url_for('main.index') }}" target="_blank" rel="noopener" class="nr-live-link">
-                <span>View Live ({{ site_domain }})</span>
-                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                <span style="display:inline-flex;align-items:center;gap:0.48rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    <span class="nr-live-dot" aria-hidden="true"></span>
+                    <span>{{ site_domain }}</span>
+                </span>
+                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
             </a>
             <div class="nr-user-box">
                 <div class="nr-user-avatar">
@@ -137,7 +141,7 @@
                     <div class="nr-user-role">{{ current_user.get_role_display() }}</div>
                 </div>
                 <a href="{{ url_for('auth.logout') }}" class="nr-logout-btn" title="Sign out" aria-label="Sign out">
-                    <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
                 </a>
             </div>
         </div>
@@ -147,16 +151,17 @@
     <div class="nr-main">
         <header class="nr-topbar">
             <div class="nr-topbar-left">
-                <button type="button" class="nr-menu-toggle" id="nr-menu-toggle" aria-label="Toggle menu">
-                    <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                <button type="button" class="nr-menu-toggle" id="nr-menu-toggle" aria-label="Toggle navigation">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
-                <h1 class="nr-page-title">{% block page_title %}Newsroom Studio{% endblock %}</h1>
+                <h1 class="nr-page-title">{% block page_title %}Editorial Studio{% endblock %}</h1>
             </div>
 
             <div class="nr-topbar-right">
                 <form action="{{ url_for('admin.articles') }}" method="GET" class="nr-quick-search">
-                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                    <input type="search" name="search" placeholder="Find story headline..." value="{{ request.args.get('search', '') }}">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35"/></svg>
+                    <input type="search" id="nr-global-search" name="search" placeholder="Search stories..." value="{{ request.args.get('search', '') }}">
+                    <span class="nr-kbd">/</span>
                 </form>
                 {% block topbar_actions %}{% endblock %}
             </div>
@@ -182,44 +187,36 @@
     </div>
 </div>
 
-<!-- Mobile-First Admin Bottom Tab Bar (< 1024px) -->
-<nav class="nr-mobile-dock" aria-label="Mobile newsroom navigation">
+<!-- Mobile Bottom Navigation (< 1024px) -->
+<nav class="nr-mobile-dock" aria-label="Mobile navigation">
     <a href="{{ url_for('admin.dashboard') }}" class="nr-dock-item {% if request.endpoint == 'admin.dashboard' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span>Home</span>
     </a>
     <a href="{{ url_for('admin.articles') }}" class="nr-dock-item {% if request.endpoint == 'admin.articles' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2"/></svg>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2"/></svg>
         <span>Stories</span>
     </a>
     <a href="{{ url_for('admin.new_article') }}" class="nr-dock-item nr-dock-item--cta {% if request.endpoint == 'admin.new_article' %}is-active{% endif %}">
-        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
         <span>Write</span>
     </a>
     {% if current_user.role == 'admin' %}
     <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-dock-item {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
         <span>AI Desk</span>
     </a>
-    {% elif current_user.role == 'editor' %}
-    <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-dock-item {% if request.endpoint == 'admin.frontpage_curator' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6z"/></svg>
-        <span>Curator</span>
-    </a>
-    {% else %}
-    <a href="{{ url_for('admin.media_library') }}" class="nr-dock-item {% if request.endpoint == 'admin.media_library' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14"/></svg>
-        <span>Media</span>
-    </a>
-    {% endif %}
-    {% if current_user.role == 'admin' %}
     <a href="{{ url_for('admin.site_settings') }}" class="nr-dock-item {% if request.endpoint == 'admin.site_settings' %}is-active{% endif %}">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9"/></svg>
         <span>Settings</span>
     </a>
     {% else %}
+    <a href="{{ url_for('admin.frontpage_curator') if current_user.role == 'editor' else url_for('admin.media_library') }}" class="nr-dock-item">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6z"/></svg>
+        <span>{{ 'Curator' if current_user.role == 'editor' else 'Media' }}</span>
+    </a>
     <button type="button" class="nr-dock-item" onclick="document.getElementById('nr-menu-toggle').click()">
-        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
         <span>Menu</span>
     </button>
     {% endif %}
@@ -230,6 +227,8 @@
     const sidebar = document.getElementById('nr-sidebar');
     const backdrop = document.getElementById('nr-sidebar-backdrop');
     const toggle = document.getElementById('nr-menu-toggle');
+    const searchInput = document.getElementById('nr-global-search');
+
     function setOpen(open) {
         if (!sidebar || !backdrop) return;
         sidebar.classList.toggle('is-open', open);
@@ -237,9 +236,15 @@
     }
     if (toggle) toggle.addEventListener('click', () => setOpen(!sidebar.classList.contains('is-open')));
     if (backdrop) backdrop.addEventListener('click', () => setOpen(false));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
 
-    // Auto-dismiss flashes
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setOpen(false);
+        if (e.key === '/' && searchInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
+            e.preventDefault();
+            searchInput.focus();
+        }
+    });
+
     setTimeout(() => {
         document.querySelectorAll('.nr-flash').forEach(el => {
             el.style.opacity = '0';
@@ -248,7 +253,6 @@
         });
     }, 4500);
 
-    // Lightweight newsroom toast
     window.nrToast = function (msg, type) {
         let stack = document.querySelector('.nr-flash-stack');
         if (!stack) {
@@ -260,7 +264,7 @@
         el.className = 'nr-flash' + (type ? ' nr-flash--' + type : '');
         el.textContent = msg;
         stack.appendChild(el);
-        setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 200ms'; setTimeout(() => el.remove(), 220); }, 2800);
+        setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 200ms'; setTimeout(() => el.remove(), 220); }, 3000);
     };
 })();
 </script>

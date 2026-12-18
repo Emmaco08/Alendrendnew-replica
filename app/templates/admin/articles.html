@@ -104,22 +104,22 @@
                         <td data-label="Story" style="max-width:440px;">
                             <div style="display:flex;align-items:center;gap:0.75rem;">
                                 {% if art.featured_image %}
-                                <img src="{{ art.featured_image }}" alt="" style="width:62px;height:40px;object-fit:cover;border-radius:2px;flex-shrink:0;background:#141414;" loading="lazy">
+                                <img src="{{ art.featured_image }}" alt="" class="nr-table-thumb" loading="lazy">
                                 {% endif %}
                                 <div style="min-width:0;">
-                                    <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" style="font-weight:700;color:var(--nr-ink);text-decoration:none;display:block;line-height:1.3;">
-                                        {% if art.is_breaking %}<span class="nr-badge nr-badge--breaking" style="margin-right:0.3rem;">Breaking</span>{% endif %}
+                                    <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" style="font-weight:600;color:var(--nr-ink);text-decoration:none;display:block;line-height:1.35;">
+                                        {% if art.is_breaking %}<span class="nr-badge nr-badge--breaking" style="margin-right:0.35rem;">Breaking</span>{% endif %}
                                         {{ art.title }}
                                     </a>
-                                    <div style="font-size:0.74rem;color:var(--nr-ink-muted);margin-top:0.15rem;">
-                                        By {{ art.author.name if art.author else 'Staff' }}
-                                        {% if art.is_featured %} &middot; <strong style="color:var(--nr-ink);">Hero Featured</strong>{% endif %}
-                                        {% if art.is_editors_pick %} &middot; <strong style="color:var(--nr-crimson);">Spotlight</strong>{% endif %}
+                                    <div style="font-size:0.74rem;color:var(--nr-ink-muted);margin-top:0.2rem;display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+                                        <span>By {{ art.author.name if art.author else 'Staff' }}</span>
+                                        {% if art.is_featured %}<span class="nr-badge nr-badge--hero" style="padding:0.06rem 0.42rem;font-size:0.66rem;">Hero</span>{% endif %}
+                                        {% if art.is_editors_pick %}<span class="nr-badge nr-badge--spotlight" style="padding:0.06rem 0.42rem;font-size:0.66rem;">Spotlight</span>{% endif %}
                                     </div>
                                 </div>
                             </div>
                         </td>
-                        <td data-label="Desk">{{ art.category.name if art.category else '—' }}</td>
+                        <td data-label="Desk"><span class="nr-badge nr-badge--draft">{{ art.category.name if art.category else 'General' }}</span></td>
                         <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span></td>
                         <td data-label="Engagement" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
                             {{ st.get('views', 0) }} views &middot; {{ st.get('likes', 0) }} likes &middot; {{ st.get('comments', 0) }} cmts

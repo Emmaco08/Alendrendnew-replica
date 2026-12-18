@@ -19,7 +19,7 @@
 
 <div class="nr-card">
     <div class="nr-table-wrap">
-        <table class="nr-table">
+        <table class="nr-table nr-table--responsive">
             <thead>
                 <tr>
                     <th>Reader</th>
@@ -33,29 +33,29 @@
             <tbody>
                 {% for c in comments.items %}
                 <tr>
-                    <td style="white-space:nowrap;">
-                        <div style="font-weight:700;">{{ c.user.name if c.user else 'Reader' }}</div>
+                    <td data-label="Story" style="white-space:nowrap;">
+                        <div style="font-weight:600;color:var(--nr-ink);">{{ c.user.name if c.user else 'Reader' }}</div>
                         <div style="font-size:0.74rem;color:var(--nr-ink-muted);">{{ c.user.email if c.user else '' }}</div>
                     </td>
-                    <td style="max-width:400px;line-height:1.5;">{{ c.body }}</td>
-                    <td style="max-width:240px;">
+                    <td data-label="Comment" style="max-width:400px;line-height:1.5;">{{ c.body }}</td>
+                    <td data-label="Article" style="max-width:240px;">
                         {% if c.article %}
                         <a href="{{ url_for('main.article', slug=c.article.slug) }}" target="_blank" rel="noopener" style="color:var(--nr-ink);font-weight:600;text-decoration:none;">
                             {{ c.article.title }}
                         </a>
                         {% else %}
-                        <span style="color:var(--nr-ink-muted);">—</span>
+                        <span style="color:var(--nr-ink-muted);">&mdash;</span>
                         {% endif %}
                     </td>
-                    <td>
+                    <td data-label="Status">
                         {% if c.is_approved %}
                         <span class="nr-badge nr-badge--published">Approved</span>
                         {% else %}
                         <span class="nr-badge nr-badge--review">Pending</span>
                         {% endif %}
                     </td>
-                    <td style="white-space:nowrap;color:var(--nr-ink-muted);font-size:0.78rem;">{{ c.created_at|timeago }}</td>
-                    <td style="text-align:right;white-space:nowrap;">
+                    <td data-label="Posted" style="white-space:nowrap;color:var(--nr-ink-muted);font-size:0.78rem;">{{ c.created_at|timeago }}</td>
+                    <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                         {% if not c.is_approved %}
                         <form method="POST" action="{{ url_for('admin.approve_comment', comment_id=c.id) }}" style="display:inline;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

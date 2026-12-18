@@ -11,23 +11,22 @@
 {% block content %}
 <div class="nr-settings-banner">
     <div>
-        <div class="nr-settings-banner-kicker">BBC Optimo Control Center</div>
         <h2 class="nr-settings-banner-title">Domain, Social Channels &amp; Broadcast Controls</h2>
         <p class="nr-settings-banner-sub">Every field below updates the live public website immediately — header, footer, contact desk, OpenGraph tags, <code>robots.txt</code>, <code>sitemap.xml</code>, and <code>ads.txt</code>.</p>
     </div>
     <div class="nr-settings-domain-pill">
         <span>Active Domain</span>
-        <strong>{{ settings.custom_domain or 'psgworldmedia.com.ng' }}</strong>
+        <strong><span class="nr-live-dot" aria-hidden="true"></span> {{ settings.custom_domain or 'psgworldmedia.com.ng' }}</strong>
     </div>
 </div>
 
 <form method="POST" action="{{ url_for('admin.site_settings') }}" id="site-settings-form" class="nr-settings-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <!-- 1. BRAND & DOMAIN -->
+    <!-- Brand & Domain -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>1. Brand Identity &amp; Custom Domain</h2>
+            <h2>Brand Identity &amp; Custom Domain</h2>
             <span class="nr-badge nr-badge--published">psgworldmedia.com.ng Ready</span>
         </div>
         <div class="nr-card-body nr-form-grid">
@@ -64,10 +63,10 @@
         </div>
     </section>
 
-    <!-- 2. NEWSROOM & COMMERCIAL CONTACTS -->
+    <!-- Newsroom & Commercial Contacts -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>2. Newsroom &amp; Commercial Contact Desk</h2>
+            <h2>Newsroom &amp; Commercial Contact Desk</h2>
             <span class="nr-muted-note">Updates Footer, Drawer, Contact &amp; Advertise Pages</span>
         </div>
         <div class="nr-card-body nr-form-grid">
@@ -94,10 +93,10 @@
         </div>
     </section>
 
-    <!-- 3. SOCIAL MEDIA LINKS (100% ADMIN-AMENDABLE) -->
+    <!-- Social Media Channels -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>3. Social Media Channels</h2>
+            <h2>Social Media Channels</h2>
             <span class="nr-muted-note">Leave any channel blank to hide its icon automatically</span>
         </div>
         <div class="nr-card-body nr-form-grid">
@@ -136,10 +135,10 @@
         </div>
     </section>
 
-    <!-- 4. BROADCAST ALERT & BEYOND-BBC FEATURE SWITCHES -->
+    <!-- Broadcast Alert & Reader Feature Switches -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>4. Broadcast Alert &amp; Reader Feature Switches</h2>
+            <h2>Broadcast Alert &amp; Reader Feature Switches</h2>
         </div>
         <div class="nr-card-body">
             <div class="nr-form-grid" style="margin-bottom: 1.25rem;">
@@ -165,7 +164,7 @@
                 <label class="nr-switch-card">
                     <div>
                         <div class="nr-switch-title">Monochrome Dark / Light Toggle</div>
-                        <div class="nr-switch-desc">Allows readers to switch between crisp BBC Light and pure Obsidian Dark monochrome themes.</div>
+                        <div class="nr-switch-desc">Allows readers to switch between crisp Light and pure Obsidian Dark monochrome themes.</div>
                     </div>
                     <input type="checkbox" name="enable_dark_mode" {% if settings.enable_dark_mode == '1' %}checked{% endif %}>
                 </label>
@@ -181,7 +180,7 @@
                 <label class="nr-switch-card">
                     <div>
                         <div class="nr-switch-title">Global Advertisements Master Switch</div>
-                        <div class="nr-switch-desc">Instantly enables or pauses all BBC-style advertisement bands across the website.</div>
+                        <div class="nr-switch-desc">Instantly enables or pauses all advertisement bands across the website.</div>
                     </div>
                     <input type="checkbox" name="ads_enabled" {% if settings.ads_enabled == '1' %}checked{% endif %}>
                 </label>
@@ -189,10 +188,10 @@
         </div>
     </section>
 
-    <!-- 5. MONETIZATION (ADS.TXT) & ANALYTICS -->
+    <!-- Monetization & Analytics -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>5. Monetization (<code>/ads.txt</code>) &amp; Analytics</h2>
+            <h2>Monetization (<code>/ads.txt</code>) &amp; Analytics</h2>
         </div>
         <div class="nr-card-body nr-form-grid">
             <div class="nr-field">
