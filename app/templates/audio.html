@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Audio | Listen to the latest headlines{% endblock %}
+{% block content %}
+<section class="psg-container audio-library">
+    <h1>Audio</h1>
+    <p>Listen to the latest headlines with your device’s reading voice. Choose a story or play the full briefing.</p>
+    {% include 'partials/briefing.html' %}
+    <ol>
+        {% for item in audio_briefing %}
+        <li>
+            <button type="button" data-track="{{ loop.index0 }}" aria-pressed="false" aria-describedby="headline-{{ loop.index }}">Play</button>
+            <div>
+                <small>{{ item.category }}</small>
+                <h2 id="headline-{{ loop.index }}"><a href="{{ url_for('main.article', slug=item.slug) }}">{{ item.title }}</a></h2>
+                <p>{{ item.summary }}</p>
+            </div>
+        </li>
+        {% else %}
+        <li>Headlines will appear here when stories are published.</li>
+        {% endfor %}
+    </ol>
+</section>
+{% endblock %}

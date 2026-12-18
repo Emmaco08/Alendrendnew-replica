@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 286 58" width="286" height="58" role="img" aria-label="PSG NEWS">
-  <!-- Solid high-contrast broadcast backing plate cleanly covers any upstream bottom-left logo -->
-  <rect x="0" y="0" width="286" height="58" fill="#0A0A0C" fill-opacity="0.94"/>
-  <!-- BBC editorial red left accent hairline -->
-  <rect x="0" y="0" width="6" height="58" fill="#BB1919"/>
+  <!-- Solid high-contrast broadcast backing plate -->
+  <rect x="0" y="0" width="286" height="58" fill="#080808" fill-opacity="0.94"/>
   <!-- Three crisp BBC-exact white squares [P][S][G] -->
   <rect x="16" y="10" width="38" height="38" fill="#FFFFFF"/>
   <rect x="60" y="10" width="38" height="38" fill="#FFFFFF"/>

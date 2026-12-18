@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="robots" content="noindex,nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0C0E12">
     <title>{% block title %}Editorial Studio{% endblock %} · {{ site_name }}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=5">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=5">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=6">
     {% block extra_head %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css') }}">
 </head>
 <body>
 
@@ -61,8 +61,8 @@
             {% if current_user.is_admin %}
             <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-nav-link {% if request.endpoint == 'admin.ai_newsroom' %}is-active{% endif %}">
                 <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                <span>AI Newsroom</span>
-                <span class="nr-nav-badge nr-nav-badge--ai">AI</span>
+                <span>AI desk</span>
+
             </a>
             {% endif %}
 
@@ -274,5 +274,22 @@
 })();
 </script>
 {% block extra_scripts %}{% endblock %}
+<script>
+document.querySelectorAll('input[data-filter]').forEach(field => {
+    const rows = document.querySelectorAll(field.dataset.filter + ' tr');
+    const message = document.createElement('span');
+    message.role = 'status';
+    field.after(message);
+    field.oninput = () => {
+        const term = field.value.trim().toLowerCase();
+        let count = 0;
+        for (const row of rows) {
+            row.hidden = !row.textContent.toLowerCase().includes(term);
+            if (!row.hidden) count++;
+        }
+        message.textContent = term ? count + ' matches' : '';
+    };
+});
+</script>
 </body>
 </html>

@@ -39,8 +39,8 @@
 
             <!-- Center Brand: Pure Monochrome [P][S][G] 3-Square BBC Mark -->
             <div class="bbc-header-center">
-                <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="{{ site_name }} Home">
-                    {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=true) }}
+                <a href="{{ url_for('main.index') }}" class="psg-brand-link" aria-label="P S G Global Media Home">
+                    {{ psg_logo(variant='light', size='md', show_motto=false, show_wordmark=false) }}
                 </a>
             </div>
 
@@ -48,8 +48,8 @@
             <div class="bbc-header-right">
                 {% if enable_dark_mode %}
                 <button type="button" class="bbc-theme-toggle" id="psg-theme-toggle" aria-label="Toggle dark mode" title="Switch Light / Dark Monochrome Mode">
-                    <svg class="bbc-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-                    <svg class="bbc-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                    <svg class="bbc-icon-moon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.8 14A9.2 9.2 0 0 1 10 3.2 9.3 9.3 0 1 0 20.8 14Z"/><path d="m17 2 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg>
+                    <svg class="bbc-icon-sun" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
                 </button>
                 {% endif %}
 
@@ -125,6 +125,9 @@
             {% endfor %}
             {% endif %}
 
+            {% if enable_audio_briefing %}
+            <a class="bbc-nav-link {{ 'is-active' if request.endpoint == 'main.audio' }}" href="{{ url_for('main.audio') }}">Audio</a>
+            {% endif %}
             {% if categories|length > 10 %}
             <div class="psg-nav-more">
                 <button type="button" class="bbc-nav-link bbc-nav-more-btn" aria-haspopup="true">
@@ -145,7 +148,8 @@
 <!-- Exact BBC Left Slide-Out Accordion Menu Drawer (Opens below sticky masthead, 312px desktop / 100vw mobile) -->
 <div class="bbc-drawer" id="psg-mobile-drawer" aria-hidden="true">
     <div class="bbc-drawer-backdrop" id="mobile-drawer-backdrop"></div>
-    <aside class="bbc-drawer-panel" aria-label="Menu and search">
+    <aside class="bbc-drawer-panel" role="dialog" aria-modal="true" aria-label="Menu and search">
+        <button type="button" id="mobile-drawer-close" aria-label="Close navigation">×</button>
         <div class="bbc-drawer-body">
             <!-- Flush 44px BBC Search Bar at Top of Drawer -->
             <form action="{{ url_for('main.search') }}" method="GET" class="bbc-drawer-search" role="search">
@@ -218,6 +222,9 @@
                     </a>
                     {% endif %}
                 {% endfor %}
+                {% if enable_audio_briefing %}
+                <a class="bbc-drawer-link {{ 'is-active' if request.endpoint == 'main.audio' }}" href="{{ url_for('main.audio') }}">Audio</a>
+                {% endif %}
             </nav>
 
             <!-- BBC Bottom Utility Links (Matches BBC's Weather / Newsletters / Watch Live footer inside drawer) -->

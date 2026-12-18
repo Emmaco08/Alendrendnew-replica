@@ -86,181 +86,45 @@ def _bbc_email_shell(
     unsubscribe_url: str | None = None,
     edition_label: str = 'NEWSROOM',
 ) -> str:
-    """Bulletproof table-based BBC monochrome HTML email wrapper with @2x retina official PSG logo."""
-    site_name = _e(cfg['site_name'])
-    site_domain = _e(cfg['site_domain'])
-    site_url = _e(cfg['site_url'])
-    contact_email = _e(cfg['email'])
-    phone_primary = _e(cfg.get('phone_primary') or '+234 814 826 1585')
-    year = datetime.now(timezone.utc).year
-    today_str = datetime.now(timezone.utc).strftime('%A, %d %B %Y')
-    logo_url = f"{site_url}/static/images/email-logo-dark.png?v=2"
-
-    unsub_block = ''
+    security = edition_label == 'ACCOUNT SECURITY'
+    paper, ink, line = ('#121212', '#f5f5f5', '#525252') if security else ('#ffffff', '#181818', '#dedede')
+    site = _e(cfg['site_name'])
+    footer = ('You received this email because someone requested a verification code. '
+              'If this wasn’t you, ignore the email.') if security else _e(cfg['site_domain'])
     if unsubscribe_url:
-        unsub_block = (
-            f' &nbsp;&middot;&nbsp; '
-            f'<a href="{_e(unsubscribe_url)}" style="color:#545658;text-decoration:underline;">Unsubscribe</a>'
-        )
-
-    return f"""<!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="supported-color-schemes" content="light">
-  <title>{site_name}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#EEF0F3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#000000;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{_e(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
-
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#EEF0F3;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #D8DCE2;">
-
-          <!-- BBC Crimson Top Broadcast Hairline -->
-          <tr>
-            <td height="4" style="background-color:#BB1919;font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
-
-          <!-- Official Retina PSG Global Media Monochrome Masthead -->
-          <tr>
-            <td style="background-color:#000000;padding:20px 28px;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="left" valign="middle">
-                    <a href="{site_url}" style="text-decoration:none;display:inline-block;">
-                      <img src="{logo_url}" width="260" height="44" alt="PSG GLOBAL MEDIA" style="display:block;width:260px;max-width:100%;height:auto;border:0;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:900;letter-spacing:1.2px;">
-                    </a>
-                  </td>
-                  <td align="right" valign="middle">
-                    <span style="display:inline-block;padding:4px 9px;border:1px solid #3A3D42;background-color:#141518;color:#FFFFFF;font-size:10px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;">{_e(edition_label)}</span>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- BBC Desk Navigation & Live Date Strip -->
-          <tr>
-            <td style="background-color:#141517;padding:9px 28px;border-top:1px solid #23262B;border-bottom:1px solid #23262B;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="left" style="font-size:11px;font-weight:700;letter-spacing:0.7px;text-transform:uppercase;">
-                    <a href="{site_url}/category/news" style="color:#FFFFFF;text-decoration:none;margin-right:13px;">News</a>
-                    <a href="{site_url}/category/politics" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">Politics</a>
-                    <a href="{site_url}/category/business" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">Business</a>
-                    <a href="{site_url}/category/world" style="color:#C4C7CB;text-decoration:none;margin-right:13px;">World</a>
-                    <a href="{site_url}/category/sports" style="color:#C4C7CB;text-decoration:none;">Sports</a>
-                  </td>
-                  <td align="right" style="font-size:11px;font-weight:600;color:#9DA1A8;white-space:nowrap;">
-                    {today_str}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Main Email Content -->
-          <tr>
-            <td style="padding:34px 28px 30px 28px;background-color:#FFFFFF;">
-              {body_html}
-            </td>
-          </tr>
-
-          <!-- BBC Monochrome Editorial Footer -->
-          <tr>
-            <td style="padding:24px 28px;background-color:#F6F7F9;border-top:3px solid #000000;font-size:12px;line-height:1.65;color:#545658;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding-bottom:10px;border-bottom:1px solid #E2E5EA;">
-                    <span style="font-weight:800;color:#000000;font-size:13px;letter-spacing:0.2px;">{site_name}</span>
-                    <span style="color:#76797C;"> &mdash; Giving Voice to the People, Reporting the Truth.</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding-top:10px;">
-                    <a href="{site_url}" style="color:#000000;text-decoration:underline;font-weight:700;">Front Page</a>
-                    &nbsp;&middot;&nbsp;
-                    <a href="{site_url}/subscribe" style="color:#000000;text-decoration:underline;font-weight:600;">Briefings</a>
-                    &nbsp;&middot;&nbsp;
-                    <a href="{site_url}/about-us" style="color:#545658;text-decoration:underline;">About</a>
-                    &nbsp;&middot;&nbsp;
-                    <a href="mailto:{contact_email}" style="color:#545658;text-decoration:underline;">{contact_email}</a>
-                    {unsub_block}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding-top:6px;font-size:11px;color:#76797C;">
-                    Newsroom Hotline: {phone_primary} &nbsp;&middot;&nbsp; &copy; {year} {site_name} ({site_domain}). All rights reserved.
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>"""
+        footer += f' &middot; <a style="color:inherit" href="{_e(unsubscribe_url)}">Unsubscribe</a>'
+    return f"""<!doctype html>
+<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{site}</title></head>
+<body style="margin:0;background:{paper};color:{ink};font:16px/1.5 Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden">{_e(preheader)}</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="{paper}">
+<tr><td align="center" style="padding:36px 16px;color:{ink}">
+<div style="max-width:560px;margin:auto;text-align:left">
+<div style="text-align:center;margin:0 0 28px">
+<a href="{_e(cfg['site_url'])}" style="font:bold 22px Arial;color:{ink};text-decoration:none">{site}</a>
+<div style="font-size:11px;letter-spacing:2px;margin-top:6px">{_e(edition_label)}</div></div>
+{body_html}
+<p style="border-top:1px solid {line};margin-top:28px;padding-top:18px;font-size:14px;color:{'#bbbbbb' if security else '#535353'}">{footer}</p>
+</div></td></tr></table></body></html>"""
 
 
 def render_otp_email(code: str, first_name: str | None, cfg: dict, purpose: str = 'login') -> tuple[str, str, str]:
     """Build (subject, html_content, text_content) for a BBC-grade 6-digit passwordless OTP email."""
-    spaced = f"{code[:3]} {code[3:]}" if len(str(code)) == 6 else str(code)
-    greeting = f"Hello {_e(first_name)}," if first_name else "Hello,"
-    action_text = "confirm your new account on" if purpose == 'register' else "sign in securely to"
-    headline = "Confirm your email address" if purpose == 'register' else "Your sign-in verification code"
-    subject = f"{code} is your {cfg['site_name']} verification code"
-
-    digit_cells = []
-    for idx, ch in enumerate(str(code).strip()):
-        spacer = '<td width="8"></td>' if idx > 0 else ''
-        digit_cells.append(
-            f'{spacer}<td width="48" height="58" align="center" valign="middle" '
-            f'style="background-color:#FFFFFF;border:2px solid #000000;'
-            f'font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
-            f'font-size:30px;font-weight:800;color:#000000;line-height:58px;">{_e(ch)}</td>'
-        )
-
+    action_text = "confirm your new account on" if purpose == 'register' else "sign in to"
+    subject = f"Verify your identity with {cfg['site_name']}"
+    name = f",<br><strong>{_e(first_name)}</strong>" if first_name else ''
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#BB1919;">Passwordless Account Security</p>
-      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;line-height:1.2;color:#000000;">{headline}</h1>
-      <p style="margin:0 0 24px 0;font-size:15px;line-height:1.62;color:#202224;">
-        {greeting} enter this 6-digit security code on <strong>{_e(cfg['site_domain'])}</strong> to {action_text} <strong>{_e(cfg['site_name'])}</strong>.
-      </p>
-
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 10px 0;background-color:#F4F5F7;border:1px solid #DCDFE4;">
-        <tr>
-          <td align="center" style="padding:26px 12px 22px 12px;">
-            <table role="presentation" cellspacing="0" cellpadding="0" border="0">
-              <tr>{''.join(digit_cells)}</tr>
-            </table>
-            <p style="margin:14px 0 0 0;font-size:12px;font-weight:600;letter-spacing:0.6px;color:#545658;">
-              Quick copy code: <strong style="color:#000000;font-family:monospace;font-size:13px;">{_e(spaced)}</strong>
-            </p>
-          </td>
-        </tr>
-      </table>
-
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-left:4px solid #000000;background-color:#FAFAFA;margin:18px 0 22px 0;">
-        <tr>
-          <td style="padding:13px 16px;font-size:13px;line-height:1.55;color:#3A3C3E;">
-            <strong>Valid for 10 minutes.</strong> Never share this code with anyone. {_e(cfg['site_name'])} staff will never call or message you asking for a verification code.
-          </td>
-        </tr>
-      </table>
-
-      <p style="margin:0;font-size:13px;line-height:1.55;color:#545658;">
-        Didn't request this email? You can safely ignore it &mdash; no changes have been made to your account.
-      </p>
-    """
+    <h1 style="font-size:26px;line-height:1.25;font-weight:400;text-align:center">Please verify your identity{name}</h1>
+    <div style="border:1px solid #525252;border-radius:6px;padding:22px">
+      Use this code to {action_text} {_e(cfg['site_name'])}.
+      <p style="text-align:center;font:32px monospace;letter-spacing:5px;margin:24px 0">{_e(code)}</p>
+      <p>This code is valid for <strong>10 minutes</strong> and can only be used once.</p>
+      <strong>Don’t share this code with anyone.</strong> We’ll never ask for it by phone or email.
+      <p style="margin-bottom:0">Thanks,<br>The {_e(cfg['site_name'])} team</p>
+    </div>"""
     html_out = _bbc_email_shell(
-        preheader=f"Use code {code} to sign in to {cfg['site_name']} (expires in 10 minutes).",
+        preheader="Your one-time verification code expires in 10 minutes.",
         body_html=body,
         cfg=cfg,
         edition_label='ACCOUNT SECURITY',
@@ -486,7 +350,7 @@ def render_test_email(recipient_email: str, cfg: dict) -> tuple[str, str, str]:
     now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
     subject = f"{cfg['site_name']} — Brevo Email Delivery Verified"
     body = f"""
-      <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#059669;">Delivery Verified</p>
+      <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#20543a;">Delivery Verified</p>
       <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.2;color:#000000;">Brevo Transactional Email is Active</h1>
       <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#202224;">
         Your <strong>{_e(cfg['site_name'])}</strong> OTP sign-in and newsletter engine successfully connected to Brevo and delivered this verification message to <strong>{_e(recipient_email)}</strong>.
@@ -494,8 +358,8 @@ def render_test_email(recipient_email: str, cfg: dict) -> tuple[str, str, str]:
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F6F7F9;border:1px solid #DCDFE4;font-size:13px;">
         <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Authenticated Sender:</strong> {_e(cfg['sender_name'])} &lt;{_e(cfg['sender_email'])}&gt;</td></tr>
         <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Reply-To:</strong> {_e(cfg['reply_to'])}</td></tr>
-        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Active Domain:</strong> {_e(cfg['site_domain'])} (DKIM &amp; SPF Verified)</td></tr>
-        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Brevo List Sync:</strong> List #{_e(cfg.get('list_id') or '6')}</td></tr>
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Active Domain:</strong> {_e(cfg['site_domain'])}</td></tr>
+        <tr><td style="padding:11px 16px;border-bottom:1px solid #E2E5EA;"><strong>Brevo List Sync:</strong> {_e(cfg.get('list_id') or 'Not configured')}</td></tr>
         <tr><td style="padding:11px 16px;"><strong>Timestamp:</strong> {now_str}</td></tr>
       </table>
     """

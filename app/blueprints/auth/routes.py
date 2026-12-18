@@ -153,7 +153,6 @@ def login():
     if current_user.is_authenticated:
         return redirect(_default_post_login_url(current_user, request.args.get('next')))
 
-    showcase_story = _get_auth_showcase_story()
 
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
@@ -164,7 +163,7 @@ def login():
         if user and password and user.check_password(password):
             if not user.is_active:
                 flash('Your account has been deactivated.', 'error')
-                return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''), showcase_story=showcase_story)
+                return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
 
             login_user(user, remember=remember)
             user.last_login = datetime.now(timezone.utc)
@@ -173,7 +172,7 @@ def login():
 
         flash('Invalid email or password. Or use Email Verification Code above (no password needed).', 'error')
 
-    return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''), showcase_story=showcase_story)
+    return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
 
 
 @auth_bp.route('/register', methods=['GET', 'POST'])
@@ -182,7 +181,6 @@ def register():
     if current_user.is_authenticated:
         return redirect(url_for('main.index'))
 
-    showcase_story = _get_auth_showcase_story()
 
     # Keep backwards compatibility if a legacy form POSTs with password
     if request.method == 'POST' and request.form.get('password'):
@@ -191,7 +189,7 @@ def register():
         password = request.form.get('password', '')
         if not name or len(name) < 2 or not EMAIL_RE.match(email) or len(password) < 8:
             flash('Please provide a valid name, email, and 8+ character password — or use instant Email Code sign-up.', 'error')
-            return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''), showcase_story=showcase_story)
+            return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''))
         if User.query.filter_by(email=email).first():
             flash('An account with this email already exists. Sign in with your email code.', 'info')
             return redirect(url_for('auth.login'))
@@ -203,7 +201,7 @@ def register():
         flash(f'Welcome to {current_app.config.get("SITE_NAME", "PSG Global Media")}!', 'success')
         return redirect(url_for('main.index'))
 
-    return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''), showcase_story=showcase_story)
+    return render_template('auth/register.html', mode='register', next_url=request.args.get('next', ''))
 
 
 @auth_bp.route('/otp/send', methods=['POST'])
@@ -321,7 +319,7 @@ def verify_otp():
 
     login_user(user, remember=True)
 
-    # If opted into briefings (or brand new reader), subscribe & send welcome email
+    # If opted into briefings, subscribe & send welcome email
     if otp.subscribe_opt_in:
         settings = SiteSetting.get_all()
         _maybe_subscribe_and_welcome(email, user.name.split()[0], 'register' if is_new_user else 'login', settings)
@@ -455,8 +453,6 @@ def google_callback():
         db.session.add(user)
         db.session.commit()
         login_user(user, remember=True)
-        settings = SiteSetting.get_all()
-        _maybe_subscribe_and_welcome(email, name.split()[0], 'google', settings)
         site_name = current_app.config.get('SITE_NAME', 'PSG Global Media')
         flash(f'Welcome to {site_name}, {user.name}!', 'success')
 

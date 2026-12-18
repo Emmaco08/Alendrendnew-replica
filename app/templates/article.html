@@ -92,9 +92,6 @@
             {% if article.is_breaking %}
             <span class="ed-live-tag"><span class="bbc-live-ring"></span> Live</span>
             {% endif %}
-            {% if article.category %}
-            <a href="{{ url_for('main.category', slug=article.category.slug) }}" class="bbc-article-desk">{{ article.category.name }}</a>
-            {% endif %}
         </div>
 
         <h1 class="bbc-article-headline">{{ article.title }}</h1>
@@ -107,21 +104,14 @@
         <div class="bbc-article-meta-row">
             <div class="bbc-article-meta-left">
                 {% if article.published_at %}
-                <time class="bbc-article-time" datetime="{{ article.published_at.isoformat() }}">
-                    {{ article.published_at|timeago }} &middot; {{ article.published_at.strftime('%d %B %Y') }} &middot; {{ article.get_reading_time() }}
+                <time class="bbc-article-time" title="{{ article.published_at.strftime('%d %B %Y') }}" datetime="{{ article.published_at.isoformat() }}">
+                    {{ article.published_at|timeago }}
                 </time>
                 {% endif %}
                 <div class="bbc-article-byline-wrap">
-                    <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-byline-avatar" aria-label="{{ article.author.name }}">
-                        {% if article.author.avatar %}
-                        <img src="{{ article.author.avatar }}" alt="{{ article.author.name }}">
-                        {% else %}
-                        <span>{{ article.author.name[:1].upper() }}</span>
-                        {% endif %}
-                    </a>
                     <div class="bbc-article-byline">
-                        <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-article-author">By {{ article.author.name }}</a>
-                        <span class="bbc-article-role">{{ article.author.get_role_display() }}, {{ site_name }}</span>
+                        <a href="{{ url_for('main.author', user_id=article.author.id) }}" class="bbc-article-author">{{ article.author.name }}</a>
+                        <span class="bbc-article-role">{{ site_name }}{% if article.category %} · <a href="{{ url_for('main.category', slug=article.category.slug) }}">{{ article.category.name }}</a>{% endif %}</span>
                     </div>
                 </div>
             </div>
@@ -166,7 +156,7 @@
     <!-- 2. Exact BBC Breakout Wide Lead Media (932px centered, wider than 640px text) -->
     {% if article.featured_image %}
     <figure class="bbc-article-media">
-        <div class="bbc-article-media-frame">
+        <div class="bbc-article-media-frame lead-media">
             <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high">
             {% if article.featured_image_credit %}
             <span class="bbc-credit-pill">{{ article.featured_image_credit }}</span>
@@ -235,11 +225,11 @@
             <figure class="bbc-inline-figure">
                 <div class="story-video-wrapper">
                     {% if 'watch?v=' in block.url %}
-                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen loading="lazy"></iframe>
+                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen loading="lazy"></iframe>
                     {% elif 'youtu.be/' in block.url %}
-                    <iframe src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen loading="lazy"></iframe>
+                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen loading="lazy"></iframe>
                     {% elif 'embed/' in block.url or 'player.vimeo.com' in block.url %}
-                    <iframe src="{{ block.url }}" allowfullscreen loading="lazy"></iframe>
+                    <iframe title="Embedded video" src="{{ block.url }}" allowfullscreen loading="lazy"></iframe>
                     {% elif block.url.lower().endswith(('.mp4', '.webm')) or '.mp4?' in block.url.lower() %}
                     <video controls playsinline preload="metadata" style="width:100%;height:100%;background:#000;">
                         <source src="{{ block.url }}" type="video/mp4">
@@ -351,9 +341,9 @@
                 {% else %}
                 <div class="story-comment-login-prompt">
                     <p>Want to join the discussion?</p>
-                    <button type="button" onclick="openAuthModal('register')" class="story-comment-register-btn">Register</button>
+                    <button type="button" onclick="startAccount('register')" class="story-comment-register-btn">Register</button>
                     <span>or</span>
-                    <button type="button" onclick="openAuthModal('login')" class="story-comment-login-btn">Sign In</button>
+                    <button type="button" onclick="startAccount('login')" class="story-comment-login-btn">Sign In</button>
                 </div>
                 {% endif %}
             </div>
@@ -442,31 +432,29 @@
 
 </article>
 
-<!-- Auth Modal -->
-<div class="modal-overlay" id="auth-modal">
-    <div class="modal-box">
-        <button type="button" class="modal-close" onclick="closeAuthModal()" aria-label="Close">&times;</button>
-        <div id="auth-modal-content"></div>
-    </div>
-</div>
-
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+const articleCsrf = {{ csrf_token() | tojson }};
 const articleId = {{ article.id }};
 const articleTitleText = {{ article.title | tojson }};
 
 // Font Size Controls
 (function() {
-    const body = document.getElementById('story-body');
+    const bodies = document.querySelectorAll('.bbc-article-body');
     const btns = document.querySelectorAll('.story-font-btn');
-    if (!body || !btns.length) return;
+    if (!bodies.length || !btns.length) return;
     const saved = localStorage.getItem('psg_font_size') || 'md';
     function applySize(sz) {
-        body.classList.remove('story-body--sm', 'story-body--md', 'story-body--lg');
-        body.classList.add('story-body--' + sz);
-        btns.forEach(b => b.classList.toggle('is-active', b.dataset.fontSize === sz));
+        bodies.forEach(body => {
+            body.classList.remove('story-body--sm', 'story-body--md', 'story-body--lg');
+            body.classList.add('story-body--' + sz);
+        });
+        btns.forEach(b => {
+            b.classList.toggle('is-active', b.dataset.fontSize === sz);
+            b.setAttribute('aria-pressed', String(b.dataset.fontSize === sz));
+        });
     }
     applySize(saved);
     btns.forEach(b => b.addEventListener('click', () => {
@@ -478,10 +466,10 @@ const articleTitleText = {{ article.title | tojson }};
 
 function toggleLike() {
     {% if not current_user.is_authenticated %}
-    openAuthModal('register');
+    startAccount('register');
     return;
     {% endif %}
-    fetch(`/api/articles/${articleId}/like`, { method: 'POST' })
+    fetch(`/api/articles/${articleId}/like`, { method: 'POST', headers: {'X-CSRFToken': articleCsrf} })
         .then(r => { if (!r.ok) throw new Error(); return r.json(); })
         .then(data => {
             document.getElementById('like-count').textContent = data.count;
@@ -495,10 +483,10 @@ function toggleLike() {
 
 function toggleBookmark() {
     {% if not current_user.is_authenticated %}
-    openAuthModal('register');
+    startAccount('register');
     return;
     {% endif %}
-    fetch(`/api/articles/${articleId}/bookmark`, { method: 'POST' })
+    fetch(`/api/articles/${articleId}/bookmark`, { method: 'POST', headers: {'X-CSRFToken': articleCsrf} })
         .then(r => { if (!r.ok) throw new Error(); return r.json(); })
         .then(data => {
             const btn = document.getElementById('bookmark-btn');
@@ -573,35 +561,26 @@ function cancelCommentEdit(id) {
 function saveCommentEdit(id) {
     const body = document.getElementById('comment-edit-input-' + id).value.trim();
     if (!body || body.length < 3) { if (window.psgToast) window.psgToast('Comment must be at least 3 characters.'); return; }
-    fetch(`/api/comments/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({body}) })
+    fetch(`/api/comments/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json', 'X-CSRFToken': articleCsrf}, body: JSON.stringify({body}) })
         .then(r => r.json()).then(d => { if (d.success) loadComments(); });
 }
 function deleteComment(id) {
     if (!confirm('Delete this comment? This cannot be undone.')) return;
-    fetch(`/api/comments/${id}`, { method: 'DELETE' }).then(r => r.json()).then(d => { if (d.success) loadComments(); });
+    fetch(`/api/comments/${id}`, { method: 'DELETE', headers: {'X-CSRFToken': articleCsrf} }).then(r => r.json()).then(d => { if (d.success) loadComments(); });
 }
 function postComment() {
     const input = document.getElementById('comment-input');
     const body = input.value.trim();
     if (!body || body.length < 3) { if (window.psgToast) window.psgToast('Comment must be at least 3 characters.'); return; }
-    fetch(`/api/articles/${articleId}/comments`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({body}) })
+    fetch(`/api/articles/${articleId}/comments`, { method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': articleCsrf}, body: JSON.stringify({body}) })
         .then(r => r.json()).then(d => { if (!d.error) { input.value = ''; loadComments(); } else if (window.psgToast) window.psgToast(d.error); });
 }
 
-function openAuthModal(mode) {
-    const modal = document.getElementById('auth-modal');
-    const content = document.getElementById('auth-modal-content');
-    const csrfInput = `<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">`;
-    if (mode === 'login') {
-        content.innerHTML = `<h2 class="modal-title">Sign in</h2><p class="modal-subtitle">Continue to {{ site_name }}</p><form method="POST" action="{{ url_for('auth.login') }}" class="modal-form">${csrfInput}<input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password" required class="modal-input"><button type="submit" class="modal-submit">Sign In</button></form><p class="modal-switch">New here? <a href="#" onclick="event.preventDefault(); openAuthModal('register');">Register</a></p>`;
-    } else {
-        content.innerHTML = `<h2 class="modal-title">Register</h2><p class="modal-subtitle">Create a free {{ site_name }} account</p><form method="POST" action="{{ url_for('auth.register') }}" class="modal-form">${csrfInput}<input type="text" name="name" placeholder="Full Name" required class="modal-input"><input type="email" name="email" placeholder="Email" required class="modal-input"><input type="password" name="password" placeholder="Password (8+ characters)" required minlength="8" class="modal-input"><input type="password" name="confirm_password" placeholder="Confirm Password" required class="modal-input"><button type="submit" class="modal-submit">Register</button></form><p class="modal-switch">Already registered? <a href="#" onclick="event.preventDefault(); openAuthModal('login');">Sign In</a></p>`;
-    }
-    modal.classList.add('active');
+function startAccount(mode) {
+    window.location.assign(mode === 'login'
+        ? {{ url_for('auth.login', next=request.path) | tojson }}
+        : {{ url_for('auth.register', next=request.path) | tojson }});
 }
-function closeAuthModal() { document.getElementById('auth-modal').classList.remove('active'); }
-document.getElementById('auth-modal').addEventListener('click', function(e) { if (e.target === this) closeAuthModal(); });
-document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeAuthModal(); });
 
 function shareStory(platform) {
     const url = encodeURIComponent(window.location.href);

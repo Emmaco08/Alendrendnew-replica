@@ -49,17 +49,17 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         if (themeToggle) {
             themeToggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            themeToggle.title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
             themeToggle.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
         }
     }
     if (themeToggle) {
         const currentDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        themeToggle.setAttribute('aria-pressed', currentDark ? 'true' : 'false');
+        applyTheme(currentDark);
         themeToggle.addEventListener('click', () => {
             const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
             try { localStorage.setItem('psg_theme', next); } catch (e) {}
             applyTheme(next);
-            if (window.psgToast) window.psgToast(next === 'dark' ? 'Dark monochrome mode enabled' : 'Light monochrome mode enabled');
         });
     }
 
@@ -77,6 +77,9 @@ document.addEventListener('DOMContentLoaded', function () {
             mobileDrawer.style.setProperty('--bbc-drawer-top', topPx + 'px');
         }
         mobileDrawer.classList.toggle('is-open', open);
+        mobileDrawer.inert = !open;
+        if (open) mobileDrawer.querySelector('input')?.focus();
+        else mobileMenuBtn?.focus();
         mobileDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
         if (mobileMenuBtn) {
             mobileMenuBtn.classList.toggle('is-open', open);
@@ -96,6 +99,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // BBC-style accordion sub-sections inside drawer
     if (mobileDrawer) {
+        mobileDrawer.inert = true;
         mobileDrawer.querySelectorAll('.bbc-drawer-acc-toggle').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const wrap = btn.closest('.bbc-drawer-acc');
@@ -117,9 +121,12 @@ document.addEventListener('DOMContentLoaded', function () {
     let cmdTimer = null;
     let cmdAbort = null;
 
+    let restoreFocus;
     function openCmdSearch() {
-        if (!cmdOverlay) return;
-        setDrawerOpen(false);
+        if (!cmdOverlay || document.querySelector('dialog[open], .bbc-sub-modal.is-open')) return;
+        restoreFocus = mobileDrawer?.classList.contains('is-open') ? mobileMenuBtn : document.activeElement;
+        cmdOverlay.inert = false;
+        if (mobileDrawer?.classList.contains('is-open')) setDrawerOpen(false);
         cmdOverlay.classList.add('is-open');
         cmdOverlay.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
@@ -130,6 +137,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function closeCmdSearch() {
         if (!cmdOverlay || !cmdOverlay.classList.contains('is-open')) return;
+        cmdOverlay.inert = true;
+        restoreFocus?.focus();
         cmdOverlay.classList.remove('is-open');
         cmdOverlay.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
@@ -168,7 +177,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function esc(str) {
         const d = document.createElement('div');
         d.textContent = String(str || '');
-        return d.innerHTML;
+        return d.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
     }
 
     if (cmdInput && cmdResults) {
@@ -228,11 +237,24 @@ document.addEventListener('DOMContentLoaded', function () {
         const progressEl = document.getElementById('briefing-progress');
 
         const speeds = [1, 1.25, 1.5];
+        let speechId = 0;
         let speedIdx = 0;
         let idx = 0;
         let isPlaying = false;
 
+        const tracks = document.querySelectorAll('[data-track]');
+        tracks.forEach(track => track.addEventListener('click', () => {
+            const selected = Number(track.dataset.track);
+            if (isPlaying && selected === idx) stopBriefing();
+            else speakBriefingIndex(selected);
+        }));
+
         function updateBriefingUI() {
+            tracks.forEach(track => {
+                const active = Number(track.dataset.track) === idx && isPlaying;
+                track.setAttribute('aria-pressed', String(active));
+                track.textContent = active ? 'Stop' : 'Play';
+            });
             if (!items.length) return;
             const cur = items[idx];
             if (headlineEl) {
@@ -242,10 +264,12 @@ document.addEventListener('DOMContentLoaded', function () {
             if (counterEl) counterEl.textContent = `${idx + 1} / ${items.length}`;
             if (progressEl) progressEl.style.width = `${Math.round(((idx + 1) / items.length) * 100)}%`;
             briefingBox.classList.toggle('is-playing', isPlaying);
-            if (playLabel) playLabel.textContent = isPlaying ? 'Pause' : 'Listen';
+            playBtn.setAttribute('aria-label', isPlaying ? 'Stop briefing' : 'Listen to briefing');
+            if (playLabel) playLabel.textContent = isPlaying ? 'Stop' : 'Listen';
         }
 
         function stopBriefing() {
+            speechId++;
             isPlaying = false;
             if ('speechSynthesis' in window) window.speechSynthesis.cancel();
             updateBriefingUI();
@@ -257,6 +281,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
             if (!items.length) return;
+            const id = ++speechId;
             window.speechSynthesis.cancel();
             idx = ((i % items.length) + items.length) % items.length;
             isPlaying = true;
@@ -269,6 +294,7 @@ document.addEventListener('DOMContentLoaded', function () {
             utt.rate = speeds[speedIdx];
             utt.lang = 'en-GB';
             utt.onend = () => {
+                if (id !== speechId) return;
                 if (!isPlaying) return;
                 if (idx + 1 < items.length) {
                     speakBriefingIndex(idx + 1);
@@ -278,8 +304,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             };
             utt.onerror = () => {
+                if (id !== speechId) return;
                 isPlaying = false;
                 updateBriefingUI();
+                window.psgToast?.('Audio unavailable. Check your device’s speech settings.');
             };
             window.speechSynthesis.speak(utt);
         }
@@ -318,10 +346,12 @@ document.addEventListener('DOMContentLoaded', function () {
         const playBtn = document.getElementById('article-audio-play');
         const labelEl = document.getElementById('article-audio-label');
         const statusEl = document.getElementById('article-audio-status');
+        const initialDuration = statusEl.textContent;
         const progressEl = document.getElementById('article-audio-progress');
         const speedBtn = document.getElementById('article-audio-speed');
         const stopBtn = document.getElementById('article-audio-stop');
         const speeds = [1, 1.25, 1.5];
+        let speechId = 0;
         let speedIdx = 0;
         let chunks = [];
         let chunkIdx = 0;
@@ -334,7 +364,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (h1 && h1.textContent.trim()) list.push(h1.textContent.trim());
             const standfirst = document.querySelector('.bbc-article-standfirst');
             if (standfirst && standfirst.textContent.trim()) list.push(standfirst.textContent.trim());
-            document.querySelectorAll('#story-body .bbc-p, #story-body .bbc-h2, #story-body .bbc-quote p, #story-body .bbc-pullquote p').forEach((el) => {
+            document.querySelectorAll('.bbc-article-body :is(.bbc-p, .bbc-h2, .bbc-quote p, .bbc-pullquote p, .bbc-list li)').forEach((el) => {
                 const t = el.textContent.trim().replace(/\s+/g, ' ');
                 if (t.length > 2) list.push(t);
             });
@@ -344,6 +374,8 @@ document.addEventListener('DOMContentLoaded', function () {
         function updateArtAudioUI() {
             artAudio.classList.toggle('is-playing', playing && !paused);
             if (labelEl) labelEl.textContent = (playing && !paused) ? 'Pause audio' : (paused ? 'Resume audio' : 'Listen to this story');
+            playBtn.setAttribute('aria-label', labelEl.textContent);
+            if (!playing && !paused) statusEl.textContent = initialDuration;
             if (stopBtn) stopBtn.hidden = !playing && !paused;
             if (progressEl && chunks.length) {
                 const pct = playing || paused ? Math.min(100, Math.round(((chunkIdx + 1) / chunks.length) * 100)) : 0;
@@ -355,10 +387,12 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         function stopArtAudio() {
+            speechId++;
             playing = false;
             paused = false;
             chunkIdx = 0;
             if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            if (window.speechSynthesis?.paused) window.speechSynthesis.resume();
             if (progressEl) progressEl.style.width = '0%';
             updateArtAudioUI();
         }
@@ -370,6 +404,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (!chunks.length) chunks = buildArticleChunks();
             if (!chunks.length) return;
+            const id = ++speechId;
             window.speechSynthesis.cancel();
             chunkIdx = i;
             playing = true;
@@ -380,6 +415,7 @@ document.addEventListener('DOMContentLoaded', function () {
             utt.rate = speeds[speedIdx];
             utt.lang = 'en-GB';
             utt.onend = () => {
+                if (id !== speechId) return;
                 if (!playing || paused) return;
                 if (chunkIdx + 1 < chunks.length) {
                     speakChunk(chunkIdx + 1);
@@ -387,7 +423,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     stopArtAudio();
                 }
             };
-            utt.onerror = () => { stopArtAudio(); };
+            utt.onerror = () => {
+                if (id !== speechId) return;
+                stopArtAudio();
+                statusEl.textContent = 'Audio unavailable';
+            };
             window.speechSynthesis.speak(utt);
         }
 
@@ -399,10 +439,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 if (playing && !paused) {
                     paused = true;
-                    window.speechSynthesis.cancel();
+                    window.speechSynthesis.pause();
                     updateArtAudioUI();
                 } else if (paused) {
-                    speakChunk(chunkIdx);
+                    paused = false;
+                    window.speechSynthesis.resume();
+                    updateArtAudioUI();
                 } else {
                     chunks = buildArticleChunks();
                     speakChunk(0);
@@ -534,12 +576,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /* ---------- 12. Lightweight BBC Ad Impression Tracker ---------- */
-    const adSlides = document.querySelectorAll('.bbc-ad-slide.active[data-ad-id]');
+    const adSlides = document.querySelectorAll('.bbc-ad-slide[data-ad-id]');
     if (adSlides.length > 0 && 'IntersectionObserver' in window) {
         const seenAds = new Set();
         const adIo = new IntersectionObserver((entries, obs) => {
             entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
+                if (!entry.isIntersecting || entry.intersectionRatio < .35) return;
                 const adId = entry.target.getAttribute('data-ad-id');
                 if (adId && !seenAds.has(adId)) {
                     seenAds.add(adId);

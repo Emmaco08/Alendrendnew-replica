@@ -7,7 +7,7 @@
 {% if current_user.is_admin %}
 <a href="{{ url_for('admin.ai_newsroom') }}" class="nr-btn nr-btn--sm nr-topbar-secondary">
     <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-    <span>AI Newsroom</span>
+    <span>AI desk</span>
 </a>
 {% endif %}
 <a href="{{ url_for('admin.new_article') }}" class="nr-btn nr-btn--sm nr-btn--primary">
@@ -18,73 +18,77 @@
 
 {% block content %}
 
-<!-- Executive Welcome & Quick Action Header -->
-<div class="nr-welcome-bar">
-    <div>
-        <h2 class="nr-welcome-title">Welcome back, {{ current_user.name.split()[0] }}</h2>
-        <p class="nr-welcome-sub">Live snapshot of PSG Global Media editorial output, readership, and publishing queue.</p>
-    </div>
-    <div class="nr-quick-actions">
-        {% if current_user.role in ('superadmin', 'admin', 'editor') %}
-        <a href="{{ url_for('admin.frontpage_curator') }}" class="nr-btn nr-btn--sm">
-            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h6a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5z"/></svg>
-            <span>Curate Front Page</span>
-        </a>
-        {% endif %}
-        <a href="{{ url_for('admin.articles', status='review') }}" class="nr-btn nr-btn--sm">
-            <span>Review Queue</span>
-            <span class="nr-tab-count">{{ stats.review_articles or 0 }}</span>
-        </a>
-    </div>
-</div>
-
-<!-- KPI Summary Strip -->
-<section class="nr-kpi-grid" aria-label="Newsroom key metrics">
-    <div class="nr-kpi nr-kpi--green">
-        <div class="nr-kpi-top">
-            <span class="nr-kpi-label">Total Stories</span>
-            <span class="nr-kpi-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nr-kpi-value">{{ "{:,}".format(stats.total_articles) }}</span>
-        <span class="nr-kpi-sub">{{ "{:,}".format(stats.published_articles) }} published live</span>
-    </div>
-
-    <div class="nr-kpi nr-kpi--amber">
-        <div class="nr-kpi-top">
-            <span class="nr-kpi-label">Editorial Pipeline</span>
-            <span class="nr-kpi-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nr-kpi-value">{{ "{:,}".format(stats.draft_articles) }}</span>
-        <span class="nr-kpi-sub">{{ stats.review_articles or 0 }} awaiting review</span>
-    </div>
-
-    {% if current_user.role in ('superadmin', 'admin', 'editor') %}
-    <div class="nr-kpi nr-kpi--blue">
-        <div class="nr-kpi-top">
-            <span class="nr-kpi-label">7-Day Story Views</span>
-            <span class="nr-kpi-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nr-kpi-value">{{ "{:,}".format(stats.weekly_views) }}</span>
-        <span class="nr-kpi-sub">Active reader traffic</span>
-    </div>
-
-    <div class="nr-kpi">
-        <div class="nr-kpi-top">
-            <span class="nr-kpi-label">Registered Readers</span>
-            <span class="nr-kpi-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nr-kpi-value">{{ "{:,}".format(stats.total_users) }}</span>
-        <span class="nr-kpi-sub">{{ pending_comments }} comments pending</span>
-    </div>
+<header class="desk-mast">
+    <div><time>{{ current_datetime.strftime('%A, %d %B %Y') }}</time>
+    <h2>Today in the newsroom</h2></div>
+    {% if current_user.role in ('superadmin','admin','editor') %}
+    <a class="nr-btn" href="{{ url_for('admin.frontpage_curator') }}">Edit front page →</a>
     {% endif %}
-
-    <div class="nr-kpi {% if r2_configured %}nr-kpi--green{% endif %}">
-        <div class="nr-kpi-top">
-            <span class="nr-kpi-label">Cloudflare R2 Media</span>
-            <span class="nr-kpi-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nr-kpi-value">{{ "{:,}".format(stats.media_count or 0) }}</span>
-        <span class="nr-kpi-sub">{% if r2_configured %}R2 CDN Connected{% else %}Local storage{% endif %}</span>
+</header>
+<nav class="desk-totals" aria-label="Story queues">
+    {% for key, label, count in [('review','Awaiting review',stats.review_articles), ('draft','Drafts',stats.draft_articles), ('published','Published',stats.published_articles), ('','All stories', stats.total_articles)] %}
+    <a href="{{ url_for('admin.articles',status=key) }}"><span>{{ label }}</span><strong>{{ "{:,}".format(count) }}</strong></a>
+    {% endfor %}
+    {% if current_user.role in ('superadmin','admin','editor') %}
+    <a href="{{ url_for('admin.comments') }}">Pending comments<strong>{{ pending_comments }}</strong></a>
+    <a href="{{ url_for('admin.analytics') }}">Views this week<strong>{{ "{:,}".format(stats.weekly_views) }}</strong></a>
+    {% endif %}
+</nav>
+<!-- Recent Newsroom Dispatches -->
+<section class="nr-card" style="margin-bottom:1.35rem;">
+    <div class="nr-card-head">
+        <h2 class="nr-card-title">Recently updated</h2>
+        <input class="nr-input desk-filter" type="search" placeholder="Filter recent stories" aria-label="Filter recent stories" data-filter="#recent-stories">
+        <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm">All stories →</a>
+    </div>
+    <div class="nr-table-wrap">
+        <table class="nr-table nr-table--responsive">
+            <thead>
+                <tr>
+                    <th>Story</th>
+                    <th>Desk</th>
+                    <th>Author</th>
+                    <th>Status</th>
+                    <th>Updated</th>
+                    <th style="text-align:right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="recent-stories">
+                {% for art in recent_articles %}
+                <tr>
+                    <td data-label="Story" style="max-width:440px;">
+                        <div style="display:flex;align-items:center;gap:0.75rem;">
+                            {% if art.featured_image %}
+                            <img src="{{ art.featured_image }}" alt="" class="nr-table-thumb" loading="lazy">
+                            {% endif %}
+                            <div style="min-width:0;">
+                                <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" style="font-weight:600;color:var(--nr-ink);text-decoration:none;display:block;line-height:1.35;">
+                                    {% if art.is_breaking %}<span class="nr-badge nr-badge--breaking" style="margin-right:0.35rem;">Breaking</span>{% endif %}
+                                    {{ art.title }}
+                                </a>
+                            </div>
+                        </div>
+                    </td>
+                    <td data-label="Desk">
+                        <span class="nr-badge nr-badge--draft">{{ art.category.name if art.category else 'General' }}</span>
+                    </td>
+                    <td data-label="Author" style="color:var(--nr-ink-secondary);">{{ art.author.name if art.author else 'Staff' }}</td>
+                    <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span></td>
+                    <td data-label="Updated" style="white-space:nowrap;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">{{ (art.updated_at or art.created_at)|timeago }}</td>
+                    <td data-label="Actions" style="text-align:right;white-space:nowrap;">
+                        <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn--sm">Edit</a>
+                        {% if art.status == 'published' %}
+                        <a href="{{ url_for('main.article', slug=art.slug) }}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm nr-btn--ghost">View</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" style="text-align:center;color:var(--nr-ink-muted);padding:2.5rem;">No stories yet. Click <strong>New Story</strong> to publish your first story.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </section>
 
@@ -92,8 +96,8 @@
 <div class="nr-dash-grid">
     <section class="nr-card">
         <div class="nr-card-head">
-            <h2 class="nr-card-title">7-Day Publishing Velocity</h2>
-            <span class="nr-muted-note">Published dispatches per day</span>
+            <h2 class="nr-card-title">This week</h2>
+            <span class="nr-muted-note">Stories published per day</span>
         </div>
         <div class="nr-card-body">
             {% set max_c = (trend_counts|max) if trend_counts else 1 %}
@@ -104,7 +108,7 @@
                 {% set pct = ((cnt / safe_max) * 100)|round|int %}
                 <div class="nr-chart-col">
                     <span class="nr-chart-val">{{ cnt }}</span>
-                    <div class="nr-chart-bar" style="height: {{ pct if pct > 8 else 8 }}%;" title="{{ trend_days[i] }}: {{ cnt }} published"></div>
+                    <div class="nr-chart-bar" style="height: {{ pct }}%;" title="{{ trend_days[i] }}: {{ cnt }} published"></div>
                     <span class="nr-chart-day">{{ trend_days[i] }}</span>
                 </div>
                 {% endfor %}
@@ -147,66 +151,6 @@
         </div>
     </section>
 </div>
-
-<!-- Recent Newsroom Dispatches -->
-<section class="nr-card" style="margin-bottom:1.35rem;">
-    <div class="nr-card-head">
-        <h2 class="nr-card-title">Recent Dispatches</h2>
-        <div style="display:flex;gap:0.45rem;">
-            <a href="{{ url_for('admin.articles', status='review') }}" class="nr-btn nr-btn--sm">Review Queue ({{ stats.review_articles or 0 }})</a>
-            <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm nr-btn--primary">Manage Stories</a>
-        </div>
-    </div>
-    <div class="nr-table-wrap">
-        <table class="nr-table nr-table--responsive">
-            <thead>
-                <tr>
-                    <th>Story</th>
-                    <th>Desk</th>
-                    <th>Author</th>
-                    <th>Status</th>
-                    <th>Updated</th>
-                    <th style="text-align:right;">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for art in recent_articles %}
-                <tr>
-                    <td data-label="Story" style="max-width:440px;">
-                        <div style="display:flex;align-items:center;gap:0.75rem;">
-                            {% if art.featured_image %}
-                            <img src="{{ art.featured_image }}" alt="" class="nr-table-thumb" loading="lazy">
-                            {% endif %}
-                            <div style="min-width:0;">
-                                <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" style="font-weight:600;color:var(--nr-ink);text-decoration:none;display:block;line-height:1.35;">
-                                    {% if art.is_breaking %}<span class="nr-badge nr-badge--breaking" style="margin-right:0.35rem;">Breaking</span>{% endif %}
-                                    {{ art.title }}
-                                </a>
-                            </div>
-                        </div>
-                    </td>
-                    <td data-label="Desk">
-                        <span class="nr-badge nr-badge--draft">{{ art.category.name if art.category else 'General' }}</span>
-                    </td>
-                    <td data-label="Author" style="color:var(--nr-ink-secondary);">{{ art.author.name if art.author else 'Staff' }}</td>
-                    <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span></td>
-                    <td data-label="Updated" style="white-space:nowrap;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">{{ (art.updated_at or art.created_at)|timeago }}</td>
-                    <td data-label="Actions" style="text-align:right;white-space:nowrap;">
-                        <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn--sm">Edit</a>
-                        {% if art.status == 'published' %}
-                        <a href="{{ url_for('main.article', slug=art.slug) }}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm nr-btn--ghost">View</a>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="6" style="text-align:center;color:var(--nr-ink-muted);padding:2.5rem;">No stories yet. Click <strong>New Story</strong> to publish your first dispatch.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
 
 {% if current_user.role in ('superadmin', 'admin', 'editor') and (top_authors or recent_activity) %}
 <div class="nr-two-col">

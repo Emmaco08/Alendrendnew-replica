@@ -102,3 +102,72 @@ def test_r2_helper_local_fallback_optimizes_to_webp(app):
         assert res['format'] == 'webp'
         assert res['width'] == 800
         assert res['height'] == 500
+
+
+def test_social_cards_and_monochrome_signature(client, monkeypatch):
+    from app.utils import og_image
+
+    photo = Image.new('RGB', (1280, 720), '#27748d')
+    monkeypatch.setattr(og_image, '_fetch_photo', lambda url: photo)
+    cards = set()
+    for style in og_image.OG_STYLES:
+        response = client.get('/og/site.png', query_string={'style': style})
+        assert response.status_code == 200
+        assert Image.open(io.BytesIO(response.data)).size == (1200, 630)
+        cards.add(response.data)
+    assert len(cards) == len(og_image.OG_STYLES)
+    white = Image.new('RGBA', photo.size, 'white')
+    signed = og_image._stamp_psg_cover_on_rgba(white)
+    assert signed.getpixel((30, 680)) != white.getpixel((30, 680))
+    assert all(r == g == b for _, (r, g, b, _) in signed.getcolors(1024))
+
+
+def test_audio_and_indexing(client):
+    assert b'data-track="0"' in client.get('/audio').data
+    assert b'/audio</loc>' in client.get('/sitemap.xml').data
+    assert b'noindex' in client.get('/auth/login').data
+    assert b'noindex' in client.get('/search?q=broadcast').data
+    assert b'/category/news?page=2"' in client.get('/category/news?page=2').data
+
+
+@pytest.mark.parametrize('subscribe', [False, True])
+def test_registration_requires_verified_opt_in(client, monkeypatch, subscribe):
+    import re
+    from app.blueprints.auth import routes
+
+    sent, subscriptions = [], []
+    config = routes.resolve_brevo_config()
+    config['api_key'] = 'test'
+    monkeypatch.setattr(routes, 'resolve_brevo_config', lambda settings: config)
+    monkeypatch.setattr(routes, 'send_brevo_email', lambda **data: sent.append(data) or {'ok': True})
+    monkeypatch.setattr(routes, '_maybe_subscribe_and_welcome', lambda *args: subscriptions.append(args[0]))
+    email = 'reader@example.org'
+    response = client.post('/auth/otp/send', json={
+        'email': email, 'subscribe': subscribe, 'first_name': '<Reader>', 'purpose': 'register'
+    })
+    assert response.json['ok']
+    assert not subscriptions
+    message = sent[0]['html_content']
+    assert '&lt;Reader&gt;' in message and '10 minutes' in message
+    code = re.search(r'>(\d{6})</p>', message).group(1)
+    assert code not in sent[0]['subject']
+    payload = {'email': email, 'code': code}
+    assert client.post('/auth/otp/verify', json=payload).json['ok']
+    assert client.post('/auth/otp/verify', json=payload).status_code == 400
+    assert subscriptions == ([email] if subscribe else [])
+
+
+def test_editor_can_hold_ai_story_for_review(app, monkeypatch):
+    from app.utils import ai_newsroom as ai
+
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test')
+    monkeypatch.setattr(ai, 'extract_story_details', lambda url: {'url': url, 'text': 'Report ' * 25})
+    monkeypatch.setattr(ai, '_call_nvidia_rewrite', lambda *args: (
+        {'title': 'Report ready for review', 'blocks': [{'type': 'paragraph', 'content': 'Test'}]},
+        'test-model'
+    ))
+    with app.app_context():
+        response = ai.generate_from_single_url('https://example.org/report', draft_only=True)
+        article = db.session.get(Article, response['article']['id'])
+        assert article.status == 'draft'
+        assert article.published_at is None

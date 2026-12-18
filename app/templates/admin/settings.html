@@ -316,20 +316,20 @@
                 <label class="nr-label" for="og_card_style">OpenGraph Social Share Card Style (1200&times;630)</label>
                 <select id="og_card_style" name="og_card_style" class="nr-select">
                     <option value="auto" {% if (settings.og_card_style or 'auto') == 'auto' %}selected{% endif %}>Auto-Rotate All 6 Editorial Styles (Recommended)</option>
-                    <option value="tilted-light" {% if settings.og_card_style == 'tilted-light' %}selected{% endif %}>1. Tilted Photo &amp; Soft Light Editorial</option>
-                    <option value="cyber-dark" {% if settings.og_card_style in ('cyber-dark', 'broadcast-dark') %}selected{% endif %}>2. Obsidian Broadcast Dark &amp; Vivid Accent</option>
-                    <option value="bbc-broadcast" {% if settings.og_card_style in ('bbc-broadcast', 'bbc-editorial') %}selected{% endif %}>3. BBC Full-Bleed Newsroom Photo</option>
-                    <option value="editorial-split" {% if settings.og_card_style in ('editorial-split', 'magazine-split') %}selected{% endif %}>4. Monochrome Editorial 50/50 Split</option>
-                    <option value="crimson-breaking" {% if settings.og_card_style == 'crimson-breaking' %}selected{% endif %}>5. Crimson Breaking News Broadcast</option>
-                    <option value="glass-spotlight" {% if settings.og_card_style == 'glass-spotlight' %}selected{% endif %}>6. Dark Glass Spotlight Card</option>
+                    <option value="tilted-light" {% if settings.og_card_style == 'tilted-light' %}selected{% endif %}>Ivory · framed photograph</option>
+                    <option value="cyber-dark" {% if settings.og_card_style in ('cyber-dark', 'broadcast-dark') %}selected{% endif %}>Navy · full height photograph</option>
+                    <option value="bbc-broadcast" {% if settings.og_card_style in ('bbc-broadcast', 'bbc-editorial') %}selected{% endif %}>Full bleed · gold rule</option>
+                    <option value="editorial-split" {% if settings.og_card_style in ('editorial-split', 'magazine-split') %}selected{% endif %}>Black and white · split</option>
+                    <option value="crimson-breaking" {% if settings.og_card_style == 'crimson-breaking' %}selected{% endif %}>Crimson · breaking news</option>
+                    <option value="glass-spotlight" {% if settings.og_card_style == 'glass-spotlight' %}selected{% endif %}>Evergreen · portrait</option>
                 </select>
                 <span class="nr-help">Live previews:
                     <a href="{{ url_for('main.og_site_image', style='tilted-light') }}" target="_blank" rel="noopener">Light</a> &middot;
                     <a href="{{ url_for('main.og_site_image', style='cyber-dark') }}" target="_blank" rel="noopener">Dark</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='bbc-broadcast') }}" target="_blank" rel="noopener">BBC</a> &middot;
+                    <a href="{{ url_for('main.og_site_image', style='bbc-broadcast') }}" target="_blank" rel="noopener">Full bleed</a> &middot;
                     <a href="{{ url_for('main.og_site_image', style='editorial-split') }}" target="_blank" rel="noopener">Split</a> &middot;
                     <a href="{{ url_for('main.og_site_image', style='crimson-breaking') }}" target="_blank" rel="noopener">Breaking</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='glass-spotlight') }}" target="_blank" rel="noopener">Glass</a>
+                    <a href="{{ url_for('main.og_site_image', style='glass-spotlight') }}" target="_blank" rel="noopener">Evergreen</a>
                 </span>
             </div>
             <div class="nr-field nr-field--full">

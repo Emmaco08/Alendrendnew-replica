@@ -8,19 +8,12 @@
 
         <!-- Left BBC Account Panel -->
         <div class="bbc-auth-panel">
-            <!-- BBC Account Top Lockup + Mode Tabs -->
-            <div class="bbc-auth-toprow">
-                <div class="bbc-auth-logo">
-                    {{ psg_logo(variant='light', size='sm', show_motto=false, show_wordmark=true) }}
-                </div>
-                <nav class="bbc-auth-tabs" aria-label="Account mode">
-                    <a href="{{ url_for('auth.login', next=next_url) }}" class="bbc-auth-tab {% if mode != 'register' %}is-active{% endif %}">Sign in</a>
-                    <a href="{{ url_for('auth.register', next=next_url) }}" class="bbc-auth-tab {% if mode == 'register' %}is-active{% endif %}">Register</a>
-                </nav>
-            </div>
-
+            <a href="{{ url_for('main.index') }}" class="account-close" aria-label="Close">×</a>
+            <a class="account-mark" href="{{ url_for('main.index') }}" aria-label="{{ site_name }}">
+                {% for letter in 'PSG' %}<span>{{ letter }}</span>{% endfor %}
+            </a>
             <!-- Animated 2-Step BBC Progress Rail -->
-            <div class="bbc-step-rail" aria-live="polite">
+            <div class="bbc-step-rail sr-only" aria-live="polite">
                 <div class="bbc-step-meta">
                     <span id="bbc-step-label">Step 1 of 2 &middot; Enter your email</span>
                     <span class="bbc-step-badge">Passwordless</span>
@@ -36,18 +29,54 @@
                     {% if mode == 'register' %}
                     Create your {{ site_name }} account
                     {% else %}
-                    Sign in to {{ site_name }}
+                    Enter your email address to sign in or create an account
                     {% endif %}
                 </h1>
-                <p class="bbc-auth-lead">
+                <p class="sr-only">We'll email you a six-digit code. No password needed.</p>
+
+                <div id="otp-error-box" class="bbc-auth-alert bbc-auth-alert--error" hidden role="alert"></div>
+
+                <form id="otp-send-form" class="bbc-auth-form">
+                    <div id="identity-fields">
                     {% if mode == 'register' %}
-                    Join with Google or enter your email for an instant 6-digit code &mdash; no password needed.
-                    {% else %}
-                    Continue with Google or enter your email and we'll send a one-time 6-digit verification code.
+                    <div class="bbc-field">
+                        <label for="otp-first-name">First name <span class="bbc-field-opt">(optional)</span></label>
+                        <div class="bbc-input-shell">
+                            <input type="text" id="otp-first-name" maxlength="120" name="first_name" autocomplete="given-name" placeholder="e.g. Chidinma">
+                            <span class="bbc-input-bar" aria-hidden="true"></span>
+                        </div>
+                    </div>
                     {% endif %}
-                </p>
+
+                    <div class="bbc-field">
+                        <label for="otp-email" class="sr-only">Email address</label>
+                        <div class="bbc-input-shell">
+                            <input type="email" id="otp-email" name="email" required autofocus autocomplete="email" placeholder="Email">
+                            <span class="bbc-input-bar" aria-hidden="true"></span>
+                        </div>
+                    </div>
+
+                    </div>
+                    {% if mode == 'register' %}
+                    <fieldset id="newsletter-choice" hidden disabled>
+                        <legend tabindex="-1">Would you like to receive news and daily briefings by email from {{ site_name }}?</legend>
+                        <div class="choice-row">
+                            <label><input type="radio" required name="subscribe" value="yes" id="otp-subscribe">Yes, I want emails</label>
+                            <label><input type="radio" name="subscribe" value="no">No thanks</label>
+                        </div>
+                        <p>By registering, you agree to our <a href="{{ url_for('main.terms_of_service') }}">Terms of Use</a>. Read our <a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a>.</p>
+                        <button type="button" class="bbc-link-btn" id="change-details">Edit details</button>
+                    </fieldset>
+                    {% endif %}
+                    <button type="submit" class="bbc-auth-primary-btn" id="otp-send-btn">
+                        <span class="bbc-btn-spinner" aria-hidden="true"></span>
+                        <span class="bbc-btn-label">Continue</span>
+                        <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                </form>
 
                 {% if google_oauth_enabled %}
+                <div class="bbc-auth-sep"><span>or</span></div>
                 <a href="{{ url_for('auth.google_login', next=next_url) }}" class="bbc-google-btn">
                     <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
@@ -58,42 +87,8 @@
                     <span>Continue with Google</span>
                     <svg class="bbc-btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </a>
-                <div class="bbc-auth-sep"><span>or continue with email code</span></div>
                 {% endif %}
-
-                <div id="otp-error-box" class="bbc-auth-alert bbc-auth-alert--error" hidden role="alert"></div>
-
-                <form id="otp-send-form" class="bbc-auth-form" novalidate>
-                    {% if mode == 'register' %}
-                    <div class="bbc-field">
-                        <label for="otp-first-name">First name <span class="bbc-field-opt">(optional)</span></label>
-                        <div class="bbc-input-shell">
-                            <input type="text" id="otp-first-name" name="first_name" autocomplete="given-name" placeholder="e.g. Chidinma">
-                            <span class="bbc-input-bar" aria-hidden="true"></span>
-                        </div>
-                    </div>
-                    {% endif %}
-
-                    <div class="bbc-field">
-                        <label for="otp-email">Email address</label>
-                        <div class="bbc-input-shell">
-                            <input type="email" id="otp-email" name="email" required autofocus autocomplete="email" placeholder="name@example.com">
-                            <span class="bbc-input-bar" aria-hidden="true"></span>
-                        </div>
-                    </div>
-
-                    <label class="bbc-check-row">
-                        <input type="checkbox" id="otp-subscribe" name="subscribe" {% if mode == 'register' %}checked{% endif %}>
-                        <span>Send me free daily breaking news briefings from {{ site_name }}</span>
-                    </label>
-
-                    <button type="submit" class="bbc-auth-primary-btn" id="otp-send-btn">
-                        <span class="bbc-btn-spinner" aria-hidden="true"></span>
-                        <span class="bbc-btn-label">Continue with Email Code</span>
-                        <svg class="bbc-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                    </button>
-                </form>
-
+                <a class="account-help" href="{{ url_for('main.contact') }}">Get help signing in</a>
                 <!-- Switch Register / Sign In -->
                 <div class="bbc-auth-switch">
                     {% if mode == 'register' %}
@@ -114,7 +109,7 @@
                         <div class="bbc-field">
                             <label for="staff-email">Staff email</label>
                             <div class="bbc-input-shell">
-                                <input type="email" id="staff-email" name="email" required autocomplete="email" placeholder="psgglobalworldltd@gmail.com">
+                                <input type="email" id="staff-email" name="email" required autocomplete="email" placeholder="Staff email">
                                 <span class="bbc-input-bar" aria-hidden="true"></span>
                             </div>
                         </div>
@@ -153,7 +148,7 @@
                         <input type="text"
                                inputmode="numeric"
                                pattern="[0-9]*"
-                               maxlength="1"
+                               maxlength="{{ 6 if loop.first else 1 }}"
                                class="bbc-otp-digit"
                                style="--i: {{ i }};"
                                autocomplete="{% if loop.first %}one-time-code{% else %}off{% endif %}"
@@ -186,45 +181,6 @@
                 <p class="bbc-auth-lead" style="margin-bottom:0;">Taking you to {{ site_name }} now&hellip;</p>
             </div>
         </div>
-
-        <!-- Right Editorial BBC Showcase Column -->
-        <aside class="bbc-auth-aside" aria-label="Benefits of a PSG Global Media account">
-            <div class="bbc-auth-aside-inner">
-                <div class="bbc-auth-aside-eyebrow">Independent Journalism</div>
-                <h2 class="bbc-auth-aside-title">Follow the stories shaping Nigeria, Africa &amp; the world.</h2>
-
-                {% if showcase_story and showcase_story.featured_image %}
-                <a href="{{ url_for('main.article', slug=showcase_story.slug) }}" class="bbc-auth-dispatch">
-                    <div class="bbc-auth-dispatch-media">
-                        <img src="{{ showcase_story.featured_image }}" alt="{{ showcase_story.title }}" loading="eager">
-                    </div>
-                    <div class="bbc-auth-dispatch-body">
-                        <span class="bbc-auth-dispatch-cat">{{ showcase_story.category.name if showcase_story.category else 'Top Story' }}</span>
-                        <span class="bbc-auth-dispatch-title">{{ showcase_story.title }}</span>
-                    </div>
-                </a>
-                {% endif %}
-
-                <ul class="bbc-auth-benefits">
-                    <li style="--b:0;">
-                        <strong>Instant passwordless access</strong>
-                        <span>Sign in securely in seconds with Google or a 6-digit email verification code.</span>
-                    </li>
-                    <li style="--b:1;">
-                        <strong>Save stories &amp; join discussions</strong>
-                        <span>Bookmark investigations for later reading and comment across every news desk.</span>
-                    </li>
-                    <li style="--b:2;">
-                        <strong>Curated Morning &amp; Breaking Briefings</strong>
-                        <span>Concise, verified updates straight to your inbox &mdash; unsubscribe with one click.</span>
-                    </li>
-                </ul>
-
-                <p class="bbc-auth-aside-legal">
-                    By continuing, you agree to {{ site_name }}'s <a href="{{ url_for('main.terms_of_service') }}">Terms of Use</a> and <a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a>.
-                </p>
-            </div>
-        </aside>
 
     </div>
 </div>
@@ -296,7 +252,7 @@
             stepEmail.hidden = true;
             stepVerify.hidden = false;
             stepSuccess.hidden = true;
-            stepLabel.textContent = 'Step 2 of 2 · Enter 6-digit code';
+            stepLabel.textContent = choice ? 'Step 3 of 3 · Verify email' : 'Step 2 of 2 · Verify email';
             stepFill.style.width = '100%';
         } else if (step === 3) {
             stepEmail.hidden = true;
@@ -376,12 +332,13 @@
             if (isResend) {
                 resendBtn.disabled = false;
             } else {
-                setBtnLoading(sendBtn, false, 'Continue with Email Code');
+                setBtnLoading(sendBtn, false, choice ? 'Register' : 'Continue');
             }
         }
     }
 
     async function submitCode() {
+        if (verifyBtn.disabled) return;
         const code = digits.map(d => (d.value || '').trim()).join('');
         if (code.length !== 6) {
             showBox(verifyErr, 'Please enter all 6 digits from your email.');
@@ -420,9 +377,24 @@
         }
     }
 
+    const choice = document.getElementById('newsletter-choice');
+    function showChoice(show) {
+        choice.hidden = choice.disabled = !show;
+        stepEmail.classList.toggle('choosing', show);
+        sendBtn.querySelector('.bbc-btn-label').textContent = show ? 'Register' : 'Continue';
+        stepLabel.textContent = show ? 'Step 2 of 3 · Email preferences' : 'Step 1 of 3 · Your details';
+        stepFill.style.width = show ? '66%' : '33%';
+        (show ? choice.querySelector('legend') : emailInput).focus();
+    }
+    if (choice) {
+        showChoice(false);
+        document.getElementById('change-details').onclick = () => showChoice(false);
+    }
     if (sendForm) {
         sendForm.addEventListener('submit', (e) => {
             e.preventDefault();
+            if (sendBtn.disabled) return;
+            if (choice && choice.hidden) return showChoice(true);
             requestCode(false);
         });
     }
@@ -435,6 +407,7 @@
     if (backBtn) {
         backBtn.addEventListener('click', () => {
             setStepUI(1);
+            if (choice) showChoice(false);
             if (emailInput) emailInput.focus();
         });
     }

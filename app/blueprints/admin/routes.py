@@ -136,7 +136,7 @@ def dashboard():
         stats = {
             'total_articles': base_query.count(),
             'published_articles': base_query.filter_by(status='published').count(),
-            'draft_articles': base_query.filter(Article.status.in_(['draft', 'review', 'ready'])).count(),
+            'draft_articles': base_query.filter_by(status='draft').count(),
             'review_articles': base_query.filter_by(status='review').count(),
             'total_users': 0,
             'weekly_views': 0,
@@ -1632,6 +1632,7 @@ def ai_newsroom_run_step():
         max_articles=1,
         region_mode=region_mode,
         placement_override=placement_override,
+        draft_only=str(data.get('draft_only', '')).lower() in ('1', 'true', 'on'),
         author_user=current_user,
         force=True,
     )
@@ -1678,6 +1679,7 @@ def ai_newsroom_write_url():
             source_name=source_name,
             category_slug=category_slug,
             placement_override=placement_override,
+            draft_only=str(data.get('draft_only', '')).lower() in ('1', 'true', 'on'),
             author_user=current_user,
         )
     except Exception as e:
@@ -1688,7 +1690,7 @@ def ai_newsroom_write_url():
 
     if res.get('ok') and res.get('article'):
         art = res['article']
-        flash(f'AI wrote & placed "{art["title"][:60]}" in {art["placement"].upper()} ({art["category"]})!', 'success')
+        flash(f'Story saved as {art["status"]} — {art["title"][:60]}', 'success')
     else:
         flash(res.get('error') or 'Could not generate story from URL.', 'error')
     return redirect(url_for('admin.ai_newsroom'))

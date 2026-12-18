@@ -50,6 +50,28 @@ def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
     return ranked[:limit]
 
 
+def _briefing(articles):
+    return [
+        {
+            'title': a.title,
+            'summary': a.get_excerpt(180),
+            'category': a.category.name if a.category else 'News',
+            'slug': a.slug,
+        }
+        for a in articles
+    ]
+
+
+@main_bp.route('/audio')
+def audio():
+    from app.models.setting import SiteSetting
+    if SiteSetting.get_all().get('enable_audio_briefing', '1') != '1':
+        abort(404)
+    articles = (Article.query.filter_by(status='published')
+                .order_by(Article.published_at.desc(), Article.id.desc()).limit(12).all())
+    return render_template('audio.html', audio_briefing=_briefing(articles))
+
+
 @main_bp.route('/')
 def index():
     """BBC / CNN / CGTN broadcast front page with 1:2:1 hero, tabbed wire/most-read, dark band, and 4-col desk matrix."""
@@ -58,7 +80,7 @@ def index():
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.is_featured == True)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(9)
         .all()
     )
@@ -69,7 +91,7 @@ def index():
             Article.query
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(seen) if seen else True)
-            .order_by(Article.published_at.desc())
+            .order_by(Article.published_at.desc(), Article.id.desc())
             .limit(9 - len(hero_articles))
             .all()
         )
@@ -90,7 +112,7 @@ def index():
                 .filter(Article.status == 'published')
                 .filter(Article.category_id == lead.category_id)
                 .filter(~Article.id.in_(exclude) if exclude else True)
-                .order_by(Article.published_at.desc())
+                .order_by(Article.published_at.desc(), Article.id.desc())
                 .limit(3)
                 .all()
             )
@@ -100,7 +122,7 @@ def index():
                 Article.query
                 .filter(Article.status == 'published')
                 .filter(~Article.id.in_(rel_exclude) if rel_exclude else True)
-                .order_by(Article.published_at.desc())
+                .order_by(Article.published_at.desc(), Article.id.desc())
                 .limit(3 - len(lead_related))
                 .all()
             )
@@ -129,22 +151,14 @@ def index():
         Article.query
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(exclude) if exclude else True)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(4)
         .all()
     )
     exclude.extend([a.id for a in latest_news])
 
     # Audio Headlines Briefing (top 5 headlines for built-in Web Speech News Briefing player)
-    audio_briefing = [
-        {
-            'title': a.title,
-            'summary': a.get_excerpt(180),
-            'category': a.category.name if a.category else 'News',
-            'slug': a.slug,
-        }
-        for a in hero_articles[:5]
-    ]
+    audio_briefing = _briefing(hero_articles[:5])
 
     # Editor's Picks (full-bleed dark broadcast Spotlight showcase — topped up to 4)
     editors_picks = (
@@ -152,7 +166,7 @@ def index():
         .filter(Article.status == 'published')
         .filter(Article.is_editors_pick == True)
         .filter(~Article.id.in_(exclude) if exclude else True)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(4)
         .all()
     )
@@ -177,18 +191,23 @@ def index():
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
 
+    # Fetch four recent headlines per desk in one query.
+    from sqlalchemy import func
+    ranked = (Article.query.with_entities(
+        Article.id,
+        func.row_number().over(
+            partition_by=Article.category_id,
+            order_by=(Article.published_at.desc(), Article.id.desc())
+        ).label('rank')
+    ).filter(Article.status == 'published', ~Article.id.in_(exclude)).subquery())
+    rows = (Article.query.join(ranked, Article.id == ranked.c.id)
+            .filter(ranked.c.rank <= 4).order_by(ranked.c.rank).all())
+    by_category = {}
+    for row in rows:
+        by_category.setdefault(row.category_id, []).append(row)
     for cat in all_categories:
-        cat_articles = (
-            Article.query
-            .filter(Article.status == 'published')
-            .filter(Article.category_id == cat.id)
-            .filter(~Article.id.in_(exclude) if exclude else True)
-            .order_by(Article.published_at.desc())
-            .limit(4)
-            .all()
-        )
-        if cat_articles:
-            category_sections.append({'category': cat, 'articles': cat_articles})
+        if cat.id in by_category:
+            category_sections.append({'category': cat, 'articles': by_category[cat.id]})
 
     # First 4 active desks form the BBC 4-column Category Matrix; rest form asymmetric feature bands
     matrix_sections = category_sections[:4]
@@ -241,7 +260,7 @@ def article(slug):
             .filter(Article.status == 'published')
             .filter(Article.category_id == article.category_id)
             .filter(Article.id != article.id)
-            .order_by(Article.published_at.desc())
+            .order_by(Article.published_at.desc(), Article.id.desc())
             .limit(4)
             .all()
         )
@@ -254,7 +273,7 @@ def article(slug):
             .filter(Article.status == 'published')
             .filter(Article.published_at.isnot(None))
             .filter(Article.published_at < article.published_at)
-            .order_by(Article.published_at.desc())
+            .order_by(Article.published_at.desc(), Article.id.desc())
             .first()
         )
         next_article = (
@@ -289,7 +308,7 @@ def category(slug):
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.category_id == category.id)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
     )
 
     total = articles_query.count()
@@ -300,7 +319,7 @@ def category(slug):
         articles_query = (
             Article.query
             .filter(Article.status == 'published')
-            .order_by(Article.published_at.desc())
+            .order_by(Article.published_at.desc(), Article.id.desc())
         )
         total = articles_query.count()
 
@@ -396,7 +415,11 @@ def sitemap():
             'priority': '0.7'
         })
 
-    articles = Article.query.filter_by(status='published').all()
+    for path in ('about-us', 'contact', 'editorial-policy', 'corrections', 'subscribe'):
+        pages.append({'loc': f'{site_url}/{path}', 'changefreq': 'monthly', 'priority': '0.5'})
+    if settings.get('enable_audio_briefing', '1') == '1':
+        pages.append({'loc': f'{site_url}/audio', 'changefreq': 'hourly', 'priority': '0.7'})
+    articles = Article.query.with_entities(Article.slug, Article.updated_at).filter_by(status='published').all()
     for article in articles:
         lastmod = ''
         if article.updated_at:
@@ -497,7 +520,7 @@ def author(user_id):
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.author_id == author.id)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
     )
     total = query.count()
     if total == 0:
@@ -521,7 +544,7 @@ def news_sitemap():
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.published_at >= since)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(1000)
         .all()
     )
@@ -747,11 +770,11 @@ def og_category_image(slug):
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     lead = (
         Article.query.filter_by(status='published', category_id=cat.id)
-        .order_by(Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .first()
     )
     if not lead:
-        lead = Article.query.filter_by(status='published').order_by(Article.published_at.desc()).first()
+        lead = Article.query.filter_by(status='published').order_by(Article.published_at.desc(), Article.id.desc()).first()
     style = (request.args.get('style') or settings.get('og_card_style') or 'tilted-light').strip().lower()
     if style == 'auto':
         style = 'tilted-light' if cat.id % 2 == 0 else 'cyber-dark'
@@ -792,9 +815,9 @@ def og_site_image():
         style = 'cyber-dark'
 
     png_bytes = render_article_og_card(
-        title=f'{site_name} — {tagline}',
+        title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
         excerpt=settings.get('site_description') or '',
-        category_name='LIVE NEWSROOM',
+        category_name='GLOBAL MEDIA',
         image_url=lead.featured_image if lead else None,
         domain=domain,
         style=style,

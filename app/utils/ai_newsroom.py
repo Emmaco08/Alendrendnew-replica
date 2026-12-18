@@ -739,7 +739,7 @@ def _persist_generated_story(
     db.session.add(article)
     db.session.flush()
 
-    if is_breaking:
+    if auto_publish and is_breaking:
         _enforce_breaking_cap(4)
 
     media_label = " + ".join(media_tags) if media_tags else "text"
@@ -801,6 +801,7 @@ def generate_from_single_url(
     category_slug: str = "",
     placement_override: str = "auto",
     author_user=None,
+    draft_only: bool = False,
 ) -> dict:
     """Write & smartly place a full BBC-grade PSG article directly from ANY news URL."""
     from app.models.category import Category
@@ -808,6 +809,8 @@ def generate_from_single_url(
     from app.models.setting import SiteSetting
 
     settings = SiteSetting.get_all()
+    if draft_only:
+        settings['ai_auto_publish'] = '0'
     api_key = get_nvidia_api_key(settings)
     if not api_key:
         return {"ok": False, "error": "NVIDIA API key is not configured."}
@@ -1013,6 +1016,7 @@ def run_ai_news_cycle(
     placement_override: str = "auto",
     author_user=None,
     force: bool = True,
+    draft_only: bool = False,
 ) -> dict:
     """
     Execute one autonomous AI Newsroom fetch-and-write cycle.
@@ -1027,6 +1031,8 @@ def run_ai_news_cycle(
 
     AISource.ensure_defaults(sync_missing=False)
     settings = SiteSetting.get_all()
+    if draft_only:
+        settings['ai_auto_publish'] = '0'
     now = datetime.now(timezone.utc)
 
     if not force:

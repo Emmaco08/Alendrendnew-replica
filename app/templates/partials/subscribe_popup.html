@@ -4,7 +4,7 @@
 {%- set _pop_delay = (site_settings.get('subscribe_popup_delay_sec') or '18') | int -%}
 
 <!-- BBC-Style Smart Randomized Reader Subscribe Popup -->
-<div class="bbc-sub-modal" id="psg-sub-popup" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="psg-sub-popup-title">
+<div class="bbc-sub-modal" id="psg-sub-popup" inert aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="psg-sub-popup-title">
     <div class="bbc-sub-backdrop" data-sub-close></div>
     <div class="bbc-sub-dialog">
         <div class="bbc-sub-topbar">
@@ -24,10 +24,10 @@
 
             <form id="psg-sub-popup-form" class="bbc-sub-form" novalidate>
                 <div class="bbc-sub-inputs">
-                    <input type="text" id="psg-pop-name" name="first_name" autocomplete="given-name" placeholder="First name (optional)" aria-label="First name">
                     <input type="email" id="psg-pop-email" name="email" required autocomplete="email" placeholder="Enter your email address" aria-label="Email address">
                 </div>
 
+                <details><summary>Choose topics</summary>
                 <div class="bbc-sub-topics" aria-label="Select topics">
                     <label class="bbc-topic-pill bbc-topic-pill--sm">
                         <input type="checkbox" name="topics" value="breaking" checked><span>Breaking</span>
@@ -49,6 +49,7 @@
                     </label>
                 </div>
 
+                </details>
                 <button type="submit" class="bbc-auth-primary-btn" id="psg-pop-submit">
                     <span>Subscribe Free</span>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -88,7 +89,7 @@
     const BASE_DELAY_SEC = Math.max(8, Number({{ _pop_delay | tojson }}) || 18);
 
     const form = document.getElementById('psg-sub-popup-form');
-    const nameEl = document.getElementById('psg-pop-name');
+    let previousFocus;
     const emailEl = document.getElementById('psg-pop-email');
     const submitBtn = document.getElementById('psg-pop-submit');
     const errEl = document.getElementById('psg-sub-error');
@@ -109,20 +110,25 @@
     }
 
     function openPopup(force) {
-        if (!force && openedOnce) return;
+        if (document.querySelector('dialog[open]') || (!force && (window.sponsorShown || document.body.classList.contains('reading') || document.activeElement.matches('input, textarea')))) return;
+        if (!force && (openedOnce || document.hidden)) return;
         // Do not collide with open command search or mobile drawer
         if (!force && document.querySelector('.bbc-cmd-overlay.is-open, .bbc-drawer.is-open')) return;
+        previousFocus = document.activeElement;
         openedOnce = true;
+        MODAL.inert = false;
         MODAL.classList.add('is-open');
         MODAL.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
-        setTimeout(() => { if (emailEl && !formView.hidden) emailEl.focus(); }, 120);
+        setTimeout(() => { if (!MODAL.inert && emailEl && !formView.hidden) emailEl.focus(); }, 120);
     }
 
     function closePopup(markDismissed) {
+        MODAL.inert = true;
         MODAL.classList.remove('is-open');
         MODAL.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
+        previousFocus?.focus();
         if (markDismissed) {
             setState({ dismissedAt: Date.now() });
         }
@@ -166,7 +172,7 @@
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
                     body: JSON.stringify({
                         email: email,
-                        first_name: (nameEl.value || '').trim(),
+                        first_name: '',
                         topics: topics,
                         source: 'popup',
                     }),
@@ -180,6 +186,7 @@
                     doneMsg.textContent = data.message || 'You are now subscribed to our news briefings.';
                     formView.hidden = true;
                     doneView.hidden = false;
+                    doneView.querySelector('button').focus();
                 }
             } catch (err) {
                 errEl.textContent = 'Connection issue. Please try again.';

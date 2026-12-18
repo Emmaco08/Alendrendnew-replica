@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{ category.name }} News | {{ site_name }}">
 <meta property="og:description" content="{{ _cat_desc }}">
-<meta property="og:url" content="{{ site_url }}{{ request.path }}">
+<meta property="og:url" content="{{ canonical }}">
 <meta property="og:image" content="{{ _cat_og }}">
 <meta property="og:image:secure_url" content="{{ _cat_og }}">
 <meta property="og:image:type" content="image/png">
@@ -29,7 +29,7 @@
     "@type": "CollectionPage",
     "name": {{ (category.name ~ ' News') | tojson }},
     "description": {{ _cat_desc | tojson }},
-    "url": {{ (site_url ~ request.path) | tojson }},
+    "url": {{ canonical | tojson }},
     "isPartOf": {"@type": "WebSite", "name": {{ site_name | tojson }}, "url": {{ site_url | tojson }}}
 }
 </script>
@@ -39,7 +39,7 @@
     "@type": "BreadcrumbList",
     "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}},
-        {"@type": "ListItem", "position": 2, "name": {{ category.name | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}
+        {"@type": "ListItem", "position": 2, "name": {{ category.name | tojson }}, "item": {{ canonical | tojson }}}
     ]
 }
 </script>
@@ -49,7 +49,7 @@
 <div class="bbc-sec-page">
 
     <!-- 1. EXACT BBC SECTION HEADER (Centered NEWS in BBC Red / Serif Section Title in Black + Sub-Nav Bar) -->
-    <header class="bbc-sec-header">
+    <header class="bbc-sec-header section-mast">
         <div class="psg-container">
             <h1 class="bbc-sec-title {% if category.slug == 'news' %}bbc-sec-title--news{% endif %}">
                 {% if category.slug == 'news' %}NEWS{% else %}{{ category.name }}{% endif %}
@@ -92,7 +92,7 @@
 
             <!-- Center Column (2fr): Full-Bleed 16:9 Hero Photograph -->
             <div class="bbc-cat-hero-media">
-                <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-hero-img-wrap" aria-label="{{ lead.title }}">
+                <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-hero-img-wrap" aria-label="{{ lead.title if lead.featured_image else ('PSG — ' ~ lead.title) }}">
                     {% if lead.featured_image %}
                     <img src="{{ lead.featured_image }}" alt="{{ lead.featured_image_alt or lead.title }}" fetchpriority="high">
                     {% else %}

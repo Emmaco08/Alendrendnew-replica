@@ -122,21 +122,25 @@ def create_app(config_name=None):
 
     @app.context_processor
     def inject_ads():
+        from app.models.ad import Advertisement
+        from app.models.setting import SiteSetting
+        active = None
+
         def get_active_ads(position):
-            from app.models.ad import Advertisement
-            from app.models.setting import SiteSetting
-            try:
-                settings = SiteSetting.get_all()
-                if settings.get('ads_enabled', '1') != '1':
-                    return []
-                now = datetime.now(timezone.utc)
-                rows = Advertisement.query.filter_by(
-                    position=position,
-                    is_active=True
-                ).order_by(Advertisement.priority.desc()).limit(6).all()
-                return [a for a in rows if a.is_live_now(now)][:3]
-            except Exception:
-                return []
+            # Resolve all slots together, once per rendered page.
+            nonlocal active
+            if active is None:
+                active = {}
+                if SiteSetting.get_all().get('ads_enabled', '1') == '1':
+                    now = datetime.now(timezone.utc)
+                    rows = Advertisement.query.filter(
+                        Advertisement.is_active.is_(True),
+                        db.or_(Advertisement.starts_at.is_(None), Advertisement.starts_at <= now),
+                        db.or_(Advertisement.ends_at.is_(None), Advertisement.ends_at >= now)
+                    ).order_by(Advertisement.priority.desc(), Advertisement.id).all()
+                    for ad in rows:
+                        active.setdefault(ad.position, []).append(ad)
+            return active.get(position, [])[:3]
         return {'get_active_ads': get_active_ads}
 
     @app.context_processor
