@@ -2886,8 +2886,8 @@ html[data-theme="dark"] .bbc-theme-toggle .bbc-icon-sun { display: block; }
 /* Upgraded BBC Editorial Scroll Choreography */
 [data-reveal] {
     opacity: 0;
-    transform: translateY(16px);
-    transition: opacity 520ms var(--ease-out), transform 520ms var(--ease-out);
+    transform: translateY(12px);
+    transition: opacity 340ms var(--ease-out), transform 340ms var(--ease-out);
 }
 [data-reveal].is-visible {
     opacity: 1;
@@ -2896,17 +2896,17 @@ html[data-theme="dark"] .bbc-theme-toggle .bbc-icon-sun { display: block; }
 
 [data-stagger] > * {
     opacity: 0;
-    transform: translateY(14px);
-    transition: opacity 460ms var(--ease-out), transform 460ms var(--ease-out);
+    transform: translateY(10px);
+    transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out);
 }
 [data-stagger].is-visible > * {
     opacity: 1;
     transform: translateY(0);
 }
-[data-stagger].is-visible > *:nth-child(1) { transition-delay: 40ms; }
-[data-stagger].is-visible > *:nth-child(2) { transition-delay: 110ms; }
-[data-stagger].is-visible > *:nth-child(3) { transition-delay: 180ms; }
-[data-stagger].is-visible > *:nth-child(4) { transition-delay: 250ms; }
+[data-stagger].is-visible > *:nth-child(1) { transition-delay: 20ms; }
+[data-stagger].is-visible > *:nth-child(2) { transition-delay: 70ms; }
+[data-stagger].is-visible > *:nth-child(3) { transition-delay: 120ms; }
+[data-stagger].is-visible > *:nth-child(4) { transition-delay: 170ms; }
 
 /* ==========================================================================
    PURE MONOCHROME DARK MODE (html[data-theme="dark"])
@@ -2933,6 +2933,8 @@ html[data-theme="dark"] {
     --psg-border: #2A2C2E;
     --psg-border-strong: #4A4D50;
 }
+
+html[data-theme="dark"] :focus-visible { outline-color: #FFFFFF; }
 
 html[data-theme="dark"] body,
 html[data-theme="dark"] .ed-page,
@@ -3026,7 +3028,7 @@ html[data-theme="dark"] .bbc-footer-contact-v,
 html[data-theme="dark"] .bbc-cmd-input,
 html[data-theme="dark"] .bbc-cmd-icon,
 html[data-theme="dark"] .bbc-cmd-item-title,
-html[data-theme="dark"] .psg-logo-wordmark-main,
+html[data-theme="dark"] .bbc-logo--light .bbc-logo-sub,
 html[data-theme="dark"] .page-prose h1,
 html[data-theme="dark"] .page-prose h2,
 html[data-theme="dark"] .bbc-related-card-title,
@@ -3034,13 +3036,28 @@ html[data-theme="dark"] .bbc-liverpool-text h3 {
     color: #FFFFFF;
 }
 
-/* Invert monochrome [P][S][G] tiles cleanly in Dark Mode (BBC dark header style) */
-html[data-theme="dark"] .psg-logo-tile {
+/* Invert monochrome [P][S][G] tiles & wordmark cleanly in Dark Mode (BBC dark header style) */
+html[data-theme="dark"] .bbc-logo--light .bbc-logo-tile {
     background: #FFFFFF;
     color: #000000;
 }
 
-html[data-theme="dark"] .psg-logo-wordmark-sub { color: #B0B4B8; }
+html[data-theme="dark"] .bbc-logo--light .bbc-logo-motto { color: #B0B4B8; }
+
+html[data-theme="dark"] .bbc-theme-toggle:hover,
+html[data-theme="dark"] .bbc-theme-toggle:focus-visible,
+html[data-theme="dark"] .bbc-menu-search-btn:hover,
+html[data-theme="dark"] .bbc-mobile-profile-btn:hover {
+    background: #242628;
+    border-color: #4A4D50;
+    color: #FFFFFF;
+}
+
+html[data-theme="dark"] .bbc-cmd-trigger:hover {
+    background: #242628;
+    border-color: #FFFFFF;
+    color: #FFFFFF;
+}
 
 html[data-theme="dark"] .bbc-btn-solid,
 html[data-theme="dark"] .bbc-briefing-play,

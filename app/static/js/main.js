@@ -436,7 +436,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         observer.unobserve(entry.target);
                     }
                 });
-            }, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' });
+            }, { threshold: 0.02, rootMargin: '0px 0px 40px 0px' });
 
             revealEls.forEach((el) => io.observe(el));
         }
