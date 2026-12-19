@@ -524,3 +524,168 @@ def send_staff_invitation(email, role, link, settings):
         html_content=_bbc_email_shell(preheader=subject, body_html=body, cfg=cfg, edition_label='INVITATION'),
         text_content=f'{subject}. Sign in with {email} within 72 hours to accept. {link}',
     )
+
+
+def render_ai_scheduled_admin_email(
+    *,
+    articles: list[dict],
+    publish_mode: str,
+    trigger_type: str,
+    admin_name: str | None,
+    cfg: dict,
+) -> tuple[str, str, str]:
+    """Build (subject, html_content, text_content) BBC-style Newsroom Dispatch Alert for Admins."""
+    site_name = cfg['site_name']
+    site_url = cfg['site_url']
+    count = len(articles)
+    is_live = (publish_mode or 'auto') == 'auto'
+    status_label = 'Published Live' if is_live else 'Saved for Editorial Review'
+    trigger_label = 'Scheduled Auto-Desk' if trigger_type == 'scheduled' else 'Desk AI Batch'
+    greeting = f"Hello {_e(admin_name.split()[0])}," if admin_name else "Hello Newsroom Admin,"
+
+    subject = f"[{site_name}] {count} new {'story' if count == 1 else 'stories'} added by {trigger_label}"
+
+    rows_html = []
+    text_lines = [
+        f"{site_name} — {trigger_label} Dispatch",
+        f"{count} new {'story' if count == 1 else 'stories'} ({status_label})",
+        "",
+    ]
+    for art in articles[:15]:
+        title = str(art.get('title') or 'Untitled story')
+        cat = str(art.get('category') or 'News')
+        src = str(art.get('source') or 'Partner Wire')
+        placement = str(art.get('placement') or 'standard').lower()
+        words = int(art.get('word_count') or 0)
+        reason = str(art.get('placement_reason') or '')
+        view_url = f"{site_url}{art.get('url') or ''}"
+        edit_url = f"{site_url}{art.get('edit_url') or '/admin/articles'}"
+
+        badge_bg = '#141518'
+        badge_lbl = 'DESK'
+        if placement == 'breaking':
+            badge_bg = '#BB1919'
+            badge_lbl = 'BREAKING'
+        elif placement == 'hero_lead':
+            badge_bg = '#000000'
+            badge_lbl = 'HERO LEAD'
+        elif placement == 'spotlight':
+            badge_bg = '#374151'
+            badge_lbl = 'SPOTLIGHT'
+
+        words_html = f" &middot; {words:,} words" if words else ""
+        reason_html = f'<p style="margin:6px 0 0 0;font-size:12px;line-height:1.5;color:#545658;">{_e(reason)}</p>' if reason else ""
+
+        rows_html.append(f"""
+        <tr>
+          <td style="padding:16px 0;border-bottom:1px solid #E5E7EB;">
+            <div style="margin-bottom:6px;">
+              <span style="display:inline-block;padding:2px 7px;background-color:{badge_bg};color:#FFFFFF;font-size:10px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-right:6px;">{badge_lbl}</span>
+              <span style="font-size:11px;font-weight:700;color:#545658;text-transform:uppercase;letter-spacing:0.5px;">{_e(cat)} &middot; {_e(src)}{words_html}</span>
+            </div>
+            <a href="{_e(view_url if is_live else edit_url)}" style="font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:700;line-height:1.3;color:#000000;text-decoration:none;display:block;">{_e(title)}</a>
+            {reason_html}
+            <div style="margin-top:8px;font-size:12px;font-weight:700;">
+              {'<a href="' + _e(view_url) + '" style="color:#000000;text-decoration:underline;margin-right:14px;">Read Live Story &rarr;</a>' if is_live else ''}
+              <a href="{_e(edit_url)}" style="color:#BB1919;text-decoration:underline;">Open in Editor &rarr;</a>
+            </div>
+          </td>
+        </tr>
+        """)
+        text_lines.append(f"- [{badge_lbl} | {cat}] {title} ({words} words) -> {view_url if is_live else edit_url}")
+
+    body_html = f"""
+      <p style="margin:0 0 6px 0;font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#BB1919;">
+        {_e(trigger_label.upper())} &middot; {_e(status_label.upper())}
+      </p>
+      <h1 style="margin:0 0 12px 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.22;color:#000000;">
+        {count} fresh {'story' if count == 1 else 'stories'} added to {_e(site_name)}
+      </h1>
+      <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#2E3033;">
+        {greeting} Desk AI has completed an automated editorial run and placed {count} full-length {'report' if count == 1 else 'reports'} into the appropriate homepage and desk sections.
+      </p>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:2px solid #000000;">
+        {''.join(rows_html)}
+      </table>
+
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:24px;">
+        <tr>
+          <td style="background-color:#000000;">
+            <a href="{_e(site_url)}/admin/ai-newsroom" style="display:inline-block;padding:12px 22px;color:#FFFFFF;font-size:13px;font-weight:800;letter-spacing:0.4px;text-decoration:none;">
+              Open Desk AI Newsroom &rarr;
+            </a>
+          </td>
+          <td width="12">&nbsp;</td>
+          <td style="border:1px solid #000000;">
+            <a href="{_e(site_url)}/admin/articles" style="display:inline-block;padding:11px 18px;color:#000000;font-size:13px;font-weight:700;text-decoration:none;">
+              Manage All Stories
+            </a>
+          </td>
+        </tr>
+      </table>
+    """
+
+    html_doc = _bbc_email_shell(
+        preheader=f"{count} new stories added by {trigger_label} ({status_label}).",
+        body_html=body_html,
+        cfg=cfg,
+        edition_label='DESK AI ALERT',
+    )
+    return subject, html_doc, "\n".join(text_lines)
+
+
+def notify_admins_of_ai_dispatch(
+    articles: list[dict],
+    publish_mode: str = 'auto',
+    trigger_type: str = 'scheduled',
+    settings: dict | None = None,
+) -> dict:
+    """Send BBC-grade Brevo dispatch alert email to all active Admins & Superadmins."""
+    from app.models.user import User
+    from app.models.setting import SiteSetting
+
+    if not articles:
+        return {'ok': False, 'sent': 0, 'reason': 'No articles to report'}
+
+    s = settings or SiteSetting.get_all()
+    cfg = resolve_brevo_config(s)
+    if not cfg['api_key']:
+        return {'ok': False, 'sent': 0, 'reason': 'Brevo API key not configured'}
+
+    admins = (
+        User.query
+        .filter(User.role.in_(['superadmin', 'admin']), User.is_active == True)
+        .order_by(User.id.asc())
+        .all()
+    )
+    if not admins:
+        return {'ok': False, 'sent': 0, 'reason': 'No active admins found'}
+
+    sent = 0
+    seen_emails = set()
+    for admin in admins:
+        em = (admin.email or '').strip().lower()
+        if not em or em in seen_emails:
+            continue
+        seen_emails.add(em)
+        subj, html_body, text_body = render_ai_scheduled_admin_email(
+            articles=articles,
+            publish_mode=publish_mode,
+            trigger_type=trigger_type,
+            admin_name=admin.name,
+            cfg=cfg,
+        )
+        res = send_brevo_email(
+            to_email=em,
+            to_name=admin.name,
+            subject=subj,
+            html_content=html_body,
+            text_content=text_body,
+            settings=s,
+            tags=['desk-ai-alert', trigger_type],
+        )
+        if res.get('ok'):
+            sent += 1
+
+    return {'ok': sent > 0, 'sent': sent, 'total_admins': len(seen_emails)}

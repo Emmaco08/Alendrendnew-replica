@@ -289,26 +289,56 @@ def ad_impression(ad_id):
 # --- Automated AI News Desk Cron Scheduler Endpoint ---
 
 @api_bp.route('/cron/ai-news', methods=['GET', 'POST'])
+@api_bp.route('/cron/ai-tick', methods=['GET', 'POST'])
 def cron_ai_news():
     """
-    Scheduled endpoint for Automated AI News Desk.
-    Obeys admin-configured ai_enabled and ai_interval_minutes.
-    Protected by CRON_SECRET if configured, or Vercel Cron user-agent / admin session.
+    24/7 Heartbeat endpoint called every 5 minutes by the Cloudflare Worker Cron Trigger.
+    1) Resumes any active background AIBatchJob so batches finish even when the browser closes.
+    2) Starts & executes Scheduled Auto-Desk runs when ai_interval_minutes elapses, then emails all Admins.
     """
     import os
-    from app.utils.ai_newsroom import run_ai_news_cycle
+    from app.utils.ai_newsroom import run_scheduler_tick, verify_worker_signature
+
+    raw_body = request.get_data(as_text=True) or ''
+    sig = request.headers.get('X-PSG-Signature', '')
+    sig_ok = bool(sig and verify_worker_signature(raw_body or 'tick', sig))
+    is_admin = current_user.is_authenticated and current_user.is_admin
 
     expected_secret = (os.getenv('CRON_SECRET') or '').strip()
-    if expected_secret:
-        auth_header = request.headers.get('Authorization', '')
-        q_secret = request.args.get('secret', '')
-        is_admin = current_user.is_authenticated and current_user.is_admin
-        if not is_admin and auth_header != f'Bearer {expected_secret}' and q_secret != expected_secret:
-            return jsonify({'ok': False, 'error': 'Unauthorized cron trigger'}), 401
+    secret_ok = bool(
+        expected_secret and (
+            request.headers.get('Authorization', '') == f'Bearer {expected_secret}'
+            or request.args.get('secret', '') == expected_secret
+        )
+    )
 
-    force = request.args.get('force') == '1' and current_user.is_authenticated and current_user.is_admin
-    result = run_ai_news_cycle(force=force)
+    if not (sig_ok or is_admin or secret_ok):
+        return jsonify({'ok': False, 'error': 'Unauthorized cron trigger'}), 401
+
+    force = request.args.get('force') == '1' and is_admin
+    result = run_scheduler_tick(force_scheduled=force, site_origin=request.url_root.rstrip('/'))
     return jsonify(result), 200 if result.get('ok') else 500
+
+
+@api_bp.route('/cron/ai-worker', methods=['POST'])
+def cron_ai_worker():
+    """Background cloud worker step endpoint invoked by Cloudflare Worker `ctx.waitUntil()`."""
+    from app.utils.ai_newsroom import process_batch_job_step, verify_worker_signature
+
+    raw_body = request.get_data(as_text=True) or ''
+    sig = request.headers.get('X-PSG-Signature', '')
+    is_admin = current_user.is_authenticated and current_user.is_admin
+
+    if not (is_admin or (sig and verify_worker_signature(raw_body, sig))):
+        return jsonify({'ok': False, 'error': 'Unauthorized worker call'}), 401
+
+    data = request.get_json(silent=True) or {}
+    job_id = data.get('job_id')
+    if not job_id:
+        return jsonify({'ok': False, 'done': True, 'error': 'Missing job_id'}), 400
+
+    res = process_batch_job_step(int(job_id), concurrency=2)
+    return jsonify(res), 200 if res.get('ok') else 500
 
 
 # --- BBC Newsletter & Briefing Subscribe API ---

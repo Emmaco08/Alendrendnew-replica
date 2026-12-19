@@ -58,6 +58,7 @@ def create_app(config_name=None):
     csrf.exempt('app.blueprints.admin.routes.upload_media')
     csrf.exempt('app.blueprints.api.routes.ad_impression')
     csrf.exempt('app.blueprints.api.routes.cron_ai_news')
+    csrf.exempt('app.blueprints.api.routes.cron_ai_worker')
 
     # Configure login manager
     login_manager.init_app(app)

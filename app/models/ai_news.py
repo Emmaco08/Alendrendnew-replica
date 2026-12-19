@@ -330,3 +330,68 @@ class AIRunLog(db.Model):
 
     def __repr__(self):
         return f'<AIRunLog {self.status} {self.source_name}>'
+
+
+class AIBatchJob(db.Model):
+    """
+    Persistent server-side job for Desk AI manual batches, wire-scout runs, and scheduled runs.
+    Survives browser navigation/close and streams live progress + activity logs to any admin screen.
+    """
+    __tablename__ = 'ai_batch_jobs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    trigger_type = db.Column(db.String(24), nullable=False, default='manual')  # manual | scheduled | scout
+    status = db.Column(db.String(24), nullable=False, default='running', index=True)  # running | completed | stopped | failed
+    publish_mode = db.Column(db.String(20), nullable=False, default='auto')  # auto | manual
+    region_mode = db.Column(db.String(24), nullable=False, default='balanced')
+    placement_override = db.Column(db.String(24), nullable=False, default='auto')
+    source_id = db.Column(db.Integer, nullable=True)
+
+    target_count = db.Column(db.Integer, nullable=False, default=5)
+    completed_count = db.Column(db.Integer, nullable=False, default=0)
+    failed_count = db.Column(db.Integer, nullable=False, default=0)
+    current_step = db.Column(db.String(280), nullable=False, default='Initializing Desk AI...')
+
+    candidate_queue = db.Column(db.JSON, nullable=False, default=list)
+    created_articles = db.Column(db.JSON, nullable=False, default=list)
+    activity_log = db.Column(db.JSON, nullable=False, default=list)
+
+    email_sent = db.Column(db.Boolean, nullable=False, default=False)
+    started_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    started_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    started_by = db.relationship('User', foreign_keys=[started_by_id])
+
+    def append_event(self, text: str, level: str = 'info') -> None:
+        now_str = datetime.now(timezone.utc).strftime('%H:%M:%S UTC')
+        events = list(self.activity_log or [])
+        events.append({'ts': now_str, 'level': level, 'text': str(text)[:300]})
+        self.activity_log = events[-60:]
+        self.current_step = str(text)[:275]
+        self.updated_at = datetime.now(timezone.utc)
+
+    def to_dict(self) -> dict:
+        return {
+            'id': self.id,
+            'trigger_type': self.trigger_type,
+            'status': self.status,
+            'publish_mode': self.publish_mode,
+            'region_mode': self.region_mode,
+            'placement_override': self.placement_override,
+            'target_count': self.target_count,
+            'completed_count': self.completed_count,
+            'failed_count': self.failed_count,
+            'current_step': self.current_step,
+            'remaining_candidates': len(self.candidate_queue or []),
+            'articles': list(self.created_articles or []),
+            'activity_log': list(self.activity_log or [])[-25:],
+            'email_sent': bool(self.email_sent),
+            'started_at': self.started_at.isoformat() if self.started_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'finished_at': self.finished_at.isoformat() if self.finished_at else None,
+        }
+
+    def __repr__(self):
+        return f'<AIBatchJob #{self.id} {self.trigger_type} {self.status} {self.completed_count}/{self.target_count}>'

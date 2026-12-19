@@ -13,6 +13,8 @@ Capabilities:
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -22,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from html import escape, unescape
 
@@ -35,20 +37,35 @@ from app.utils.story_quality import (
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
-# Live-benchmarked, fast, always-available NVIDIA NIM models (ordered by speed & reliability)
+# Live-benchmarked fastest + highest-intelligence NVIDIA NIM models (auto-routed silently; hidden from UI)
 NVIDIA_RECOMMENDED_MODELS = [
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3.5-bolt-e4b",
-    "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "poolside/laguna-xs-2.1",
-    "qwen/qwen4-35b-a3b",
 ]
 
 THINKING_TOGGLE_MODELS = (
-    "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "qwen/qwen4-35b-a3b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-bolt-e4b",
 )
+
+CLOUD_WORKER_URL = (
+    os.getenv("DESK_AI_WORKER_URL")
+    or "https://psg-desk-ai-cron.akinbolaemmanuel77.workers.dev"
+).rstrip("/")
+
+
+def compute_worker_signature(payload_str: str) -> str:
+    """Compute HMAC-SHA256 signature for internal Vercel <-> Cloudflare Worker calls."""
+    secret = (os.getenv("CRON_SECRET") or os.getenv("SECRET_KEY") or "psg-desk-ai-secret-v2").strip()
+    return hmac.new(secret.encode("utf-8"), payload_str.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def verify_worker_signature(payload_str: str, provided_sig: str) -> bool:
+    if not provided_sig:
+        return False
+    return hmac.compare_digest(compute_worker_signature(payload_str), provided_sig.strip())
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -649,7 +666,12 @@ def _call_nvidia_rewrite(
     raise RuntimeError(f"NVIDIA NIM generation failed: {last_err or 'provider time budget exhausted'}")
 
 
-def _resolve_placement(ai_doc: dict, settings: dict, placement_override: str = "auto") -> tuple[str, int, bool, bool, bool, datetime | None]:
+def _resolve_placement(
+    ai_doc: dict,
+    settings: dict,
+    placement_override: str = "auto",
+    breaking_already_in_batch: int = 0,
+) -> tuple[str, int, bool, bool, bool, datetime | None]:
     """Compute final placement tier, score, and Article flags honoring guardrails."""
     now = datetime.now(timezone.utc)
     try:
@@ -667,7 +689,7 @@ def _resolve_placement(ai_doc: dict, settings: dict, placement_override: str = "
         tier = "standard"
     else:
         raw_tier = str(ai_doc.get("placement") or "standard").strip().lower()
-        if raw_tier == "breaking" and score >= brk_thresh:
+        if raw_tier == "breaking" and score >= brk_thresh and breaking_already_in_batch < 1:
             tier = "breaking"
         elif (raw_tier in ("breaking", "hero_lead")) and score >= hero_thresh:
             tier = "hero_lead"
@@ -722,13 +744,19 @@ def _persist_generated_story(
     cat_map: dict,
     cats: list,
     placement_override: str = "auto",
+    publish_mode: str | None = None,
+    hero_img_override: str | None = None,
+    breaking_already_in_batch: int = 0,
 ) -> dict:
     """Create Article + AIRunLog with R2 image mirroring, embedded video, and smart placement."""
     from app.extensions import db
     from app.models.article import Article
     from app.models.ai_news import AIRunLog
 
-    auto_publish = settings.get("ai_auto_publish", "1") == "1"
+    if publish_mode is not None:
+        auto_publish = str(publish_mode).strip().lower() == "auto"
+    else:
+        auto_publish = settings.get("ai_auto_publish", "1") == "1"
     mirror_r2 = settings.get("ai_mirror_images_r2", "1") == "1"
     include_video = settings.get("ai_include_video", "1") == "1"
 
@@ -742,9 +770,12 @@ def _persist_generated_story(
         auto_publish = False
 
     media_tags = []
-    hero_img = details.get("image_url") or ""
-    if hero_img and mirror_r2:
-        hero_img = _mirror_image_to_r2(hero_img, headline)
+    if hero_img_override is not None:
+        hero_img = hero_img_override
+    else:
+        hero_img = details.get("image_url") or ""
+        if hero_img and mirror_r2:
+            hero_img = _mirror_image_to_r2(hero_img, headline)
     if hero_img:
         media_tags.append("image")
 
@@ -773,7 +804,10 @@ def _persist_generated_story(
         ctype = "news"
 
     tier, score, is_featured, is_editors_pick, is_breaking, breaking_until = _resolve_placement(
-        ai_doc, settings, placement_override=placement_override
+        ai_doc,
+        settings,
+        placement_override=placement_override,
+        breaking_already_in_batch=breaking_already_in_batch,
     )
 
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
@@ -814,6 +848,11 @@ def _persist_generated_story(
 
     media_label = " + ".join(media_tags) if media_tags else "text"
     reason = str(ai_doc.get("placement_reason") or f"Placed in {tier} ({cat_obj.name if cat_obj else 'News'})").strip()[:260]
+    word_count = sum(
+        len(re.sub(r"<[^>]+>", "", str(b.get("content") or b.get("text") or "")).split())
+        for b in clean_blocks
+        if b.get("type") in ("paragraph", "heading", "quote")
+    )
 
     db.session.add(AIRunLog(
         source_name=source_name,
@@ -843,7 +882,7 @@ def _persist_generated_story(
         "placement_reason": reason,
         "review_note": review_note,
         "media": media_label,
-        "model": used_model,
+        "word_count": word_count,
         "source": source_name,
     }
 
@@ -873,6 +912,7 @@ def generate_from_single_url(
     placement_override: str = "auto",
     author_user=None,
     draft_only: bool = False,
+    publish_mode: str | None = None,
 ) -> dict:
     """Write & smartly place a full BBC-grade PSG article directly from ANY news URL."""
     from app.models.category import Category
@@ -882,12 +922,18 @@ def generate_from_single_url(
     settings = SiteSetting.get_all()
     if draft_only:
         settings['ai_auto_publish'] = '0'
+        publish_mode = "manual"
     api_key = get_nvidia_api_key(settings)
     if not api_key:
-        return {"ok": False, "error": "NVIDIA API key is not configured."}
+        return {"ok": False, "error": "Desk AI API key is not configured."}
 
     if author_user is None:
-        author_user = User.query.filter_by(role="admin", is_active=True).order_by(User.id.asc()).first()
+        author_user = (
+            User.query
+            .filter(User.role.in_(["superadmin", "admin"]), User.is_active == True)
+            .order_by(User.id.asc())
+            .first()
+        )
     if not author_user:
         return {"ok": False, "error": "No active admin author found."}
 
@@ -927,6 +973,7 @@ def generate_from_single_url(
         cat_map=cat_map,
         cats=cats,
         placement_override=placement_override,
+        publish_mode=publish_mode,
     )
     return {"ok": True, "article": art_info}
 
@@ -1259,3 +1306,633 @@ def run_ai_news_cycle(
         "articles": created_articles,
         "errors": errors,
     }
+
+
+# ---------------------------------------------------------------------------
+# Desk AI v2.0: Persistent Cloud Batch Engine + Live Countdown + Scheduler
+# ---------------------------------------------------------------------------
+
+def discover_batch_candidates(
+    region_mode: str = "balanced",
+    source_id: int | None = None,
+    limit: int = 36,
+) -> list[dict]:
+    """
+    Ultra-fast parallel scan across Nigerian & International wires (~1.5-2.5s).
+    Returns deduplicated, interleaved candidate items ready for concurrent drafting.
+    """
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.ai_news import AISource, AIRunLog
+
+    AISource.ensure_defaults(sync_missing=False)
+    if source_id:
+        ordered = AISource.query.filter_by(id=source_id).all()
+    else:
+        raw_sources = (
+            AISource.query
+            .filter_by(is_active=True)
+            .order_by(AISource.last_fetched_at.asc().nullsfirst(), AISource.id.asc())
+            .all()
+        )
+        ordered = _order_sources_by_region(raw_sources, region_mode)[:16]
+
+    if not ordered:
+        return []
+
+    seen_urls = {r[0] for r in db.session.query(AIRunLog.source_url).all() if r[0]}
+    recent_token_sets = [
+        _title_tokens(r[0])
+        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(250).all()
+        if r[0]
+    ]
+
+    src_snapshots = [
+        {
+            "id": s.id,
+            "name": s.name,
+            "url": s.url,
+            "region": s.region or "international",
+            "category_slug": s.category_slug or "news",
+        }
+        for s in ordered
+    ]
+    per_source_limit = 12 if source_id else 5
+
+    def _scan_one(smeta: dict):
+        try:
+            items = discover_source_items(smeta["url"], limit=per_source_limit)
+            out = []
+            for it in items:
+                u = (it.get("url") or "").strip()
+                t = (it.get("title") or "").strip()
+                if not u.startswith(("https://", "http://")) or len(t) < 14:
+                    continue
+                out.append({
+                    "title": t,
+                    "url": u,
+                    "description": it.get("description", ""),
+                    "image": it.get("image", ""),
+                    "video": it.get("video", ""),
+                    "source_id": smeta["id"],
+                    "source_name": smeta["name"],
+                    "region": smeta["region"],
+                    "category_slug": smeta["category_slug"],
+                })
+            return smeta["id"], out
+        except Exception:
+            return smeta["id"], []
+
+    raw_batches = []
+    fetched_ids = []
+    with ThreadPoolExecutor(max_workers=min(10, max(1, len(src_snapshots)))) as ex:
+        for sid, batch in ex.map(_scan_one, src_snapshots):
+            if batch:
+                fetched_ids.append(sid)
+                raw_batches.append(batch)
+
+    if fetched_ids:
+        now = datetime.now(timezone.utc)
+        AISource.query.filter(AISource.id.in_(fetched_ids)).update({"last_fetched_at": now}, synchronize_session=False)
+        db.session.commit()
+
+    candidates = []
+    local_seen = set(seen_urls)
+    max_rounds = 12 if source_id else 5
+    for round_idx in range(max_rounds):
+        for batch in raw_batches:
+            if round_idx >= len(batch):
+                continue
+            item = batch[round_idx]
+            if item["url"] in local_seen:
+                continue
+            if _is_duplicate_title(item["title"], recent_token_sets):
+                continue
+            local_seen.add(item["url"])
+            recent_token_sets.append(_title_tokens(item["title"]))
+            candidates.append(item)
+            if len(candidates) >= limit:
+                return candidates
+
+    return candidates
+
+
+def kick_cloud_worker(job_id: int | None = None, site_origin: str | None = None) -> bool:
+    """
+    Fire a lightweight signed trigger to the 24/7 Cloudflare Worker so batches continue
+    in the cloud via ctx.waitUntil() even if the admin closes their browser immediately.
+    """
+    worker_base = CLOUD_WORKER_URL
+    if not worker_base:
+        return False
+
+    origin = (site_origin or os.getenv("SITE_URL") or "https://www.psgglobalmedia.com.ng").rstrip("/")
+    payload_obj = {
+        "job_id": job_id,
+        "origin": origin,
+        "ts": int(time.time()),
+    }
+    payload_str = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True)
+    sig = compute_worker_signature(payload_str)
+
+    try:
+        req = urllib.request.Request(
+            f"{worker_base}/kick",
+            data=payload_str.encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "X-PSG-Signature": sig,
+                "User-Agent": "PSG-Desk-AI/2.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def create_batch_job(
+    *,
+    target_count: int = 5,
+    publish_mode: str = "auto",
+    region_mode: str = "balanced",
+    placement_override: str = "auto",
+    source_id: int | None = None,
+    trigger_type: str = "manual",
+    started_by_id: int | None = None,
+    preselected_items: list[dict] | None = None,
+    site_origin: str | None = None,
+) -> dict:
+    """
+    Create a persistent AIBatchJob in Neon, pre-scan fresh wire candidates in parallel (~2s),
+    and immediately kick the Cloudflare background worker so it finishes even if user leaves.
+    """
+    from app.extensions import db
+    from app.models.ai_news import AIBatchJob
+    from app.models.setting import SiteSetting
+
+    settings = SiteSetting.get_all()
+    if not get_nvidia_api_key(settings):
+        return {"ok": False, "error": "Desk AI API key is not configured yet."}
+
+    clean_mode = "manual" if str(publish_mode).strip().lower() == "manual" else "auto"
+    clean_count = max(1, min(int(target_count or 5), 25))
+    clean_region = (region_mode or "balanced").strip().lower()
+    if clean_region not in ("balanced", "nigeria", "international"):
+        clean_region = "balanced"
+
+    # Supersede any stale stuck jobs older than 12 minutes
+    stale_cutoff = datetime.now(timezone.utc) - timedelta(minutes=12)
+    AIBatchJob.query.filter(
+        AIBatchJob.status == "running",
+        AIBatchJob.updated_at < stale_cutoff,
+    ).update({"status": "completed", "finished_at": datetime.now(timezone.utc)}, synchronize_session=False)
+    db.session.commit()
+
+    if preselected_items is not None:
+        candidates = list(preselected_items)[:25]
+        clean_count = min(clean_count, len(candidates)) if candidates else clean_count
+    else:
+        candidates = discover_batch_candidates(
+            region_mode=clean_region,
+            source_id=source_id,
+            limit=max(clean_count * 3, 18),
+        )
+
+    job = AIBatchJob(
+        trigger_type=trigger_type,
+        status="running" if candidates else "completed",
+        publish_mode=clean_mode,
+        region_mode=clean_region,
+        placement_override=(placement_override or "auto").strip().lower(),
+        source_id=source_id,
+        target_count=clean_count,
+        completed_count=0,
+        failed_count=0,
+        candidate_queue=candidates,
+        created_articles=[],
+        activity_log=[],
+        started_by_id=started_by_id,
+        started_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+        finished_at=None if candidates else datetime.now(timezone.utc),
+    )
+
+    mode_lbl = "Auto-Publish Live" if clean_mode == "auto" else "Manual Editorial Review (Drafts)"
+    if candidates:
+        job.append_event(
+            f"Desk AI started ({clean_count} stories · {mode_lbl}). Scanned live wires & queued {len(candidates)} fresh uncovered headlines.",
+            "info",
+        )
+    else:
+        job.append_event("All latest headlines across active wires are already covered (zero duplicates).", "warning")
+
+    db.session.add(job)
+    db.session.commit()
+
+    kicked = False
+    if job.status == "running":
+        kicked = kick_cloud_worker(job_id=job.id, site_origin=site_origin)
+
+    return {"ok": True, "job": job.to_dict(), "cloud_worker_kicked": kicked}
+
+
+def _prepare_story_payload(
+    item: dict,
+    site_ctx: dict,
+    api_key: str,
+    model_id: str,
+    tone: str,
+    playbook: str,
+    mirror_r2: bool,
+    flask_app=None,
+) -> dict:
+    """Thread-safe worker: extract source text, draft verified BBC story, and mirror image to R2."""
+    details = extract_story_details(
+        item["url"],
+        fallback_title=item.get("title", ""),
+        fallback_desc=item.get("description", ""),
+        fallback_img=item.get("image", ""),
+        fallback_video=item.get("video", ""),
+    )
+    if not has_enough_source(details):
+        raise ValueError("Source page did not provide enough readable reporting.")
+
+    ai_doc, used_model = _call_nvidia_rewrite(
+        details,
+        item.get("source_name", "Partner Wire"),
+        item.get("region", "international"),
+        site_ctx,
+        api_key,
+        model_id,
+        tone,
+        playbook,
+    )
+
+    hero_img = details.get("image_url") or ""
+    if hero_img and mirror_r2:
+        headline_hint = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:120]
+        if flask_app is not None:
+            with flask_app.app_context():
+                hero_img = _mirror_image_to_r2(hero_img, headline_hint)
+        else:
+            hero_img = _mirror_image_to_r2(hero_img, headline_hint)
+
+    return {
+        "item": item,
+        "details": details,
+        "ai_doc": ai_doc,
+        "used_model": used_model,
+        "hero_img": hero_img,
+    }
+
+
+def _finalize_batch_job(job, settings: dict) -> None:
+    """Mark job completed, stamp schedule timer, and email all Admins on scheduled runs."""
+    from app.extensions import db
+    from app.models.setting import SiteSetting
+    from app.utils.brevo_mailer import notify_admins_of_ai_dispatch
+
+    now = datetime.now(timezone.utc)
+    if job.status == "running":
+        job.status = "completed"
+    job.finished_at = now
+
+    created_list = list(job.created_articles or [])
+    if created_list:
+        SiteSetting.set_many({"ai_last_auto_run_at": now.isoformat()})
+
+    # Automatically email ALL active Admins & Superadmins whenever scheduled news is added
+    if job.trigger_type == "scheduled" and created_list and not job.email_sent:
+        try:
+            mail_res = notify_admins_of_ai_dispatch(
+                articles=created_list,
+                publish_mode=job.publish_mode,
+                trigger_type=job.trigger_type,
+                settings=settings,
+            )
+            if mail_res.get("ok"):
+                job.email_sent = True
+                job.append_event(
+                    f"Sent BBC dispatch email alert to {mail_res.get('sent', 0)} admin(s).",
+                    "success",
+                )
+            else:
+                job.append_event(f"Admin email alert skipped: {mail_res.get('reason', 'unknown')}", "warning")
+        except Exception as e:
+            job.append_event(f"Admin email alert warning: {str(e)[:120]}", "warning")
+
+    mode_txt = "published live" if job.publish_mode == "auto" else "saved as drafts for review"
+    job.append_event(
+        f"Batch complete — {job.completed_count} BBC-grade {'story' if job.completed_count == 1 else 'stories'} {mode_txt}.",
+        "success" if job.completed_count > 0 else "info",
+    )
+    db.session.commit()
+
+
+def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
+    """
+    Process up to `concurrency` (default 2) stories concurrently for `AIBatchJob`.
+    Each step runs fast (~10-15s for 2 rich BBC articles), commits immediately,
+    and returns whether more steps remain so the cloud worker can chain cleanly.
+    """
+    from flask import current_app
+    from app.extensions import db
+    from app.models.ai_news import AIBatchJob, AIRunLog, AISource
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.setting import SiteSetting
+    from app.models.user import User
+
+    job = db.session.get(AIBatchJob, job_id)
+    if not job:
+        return {"ok": False, "done": True, "error": "Job not found."}
+    if job.status != "running":
+        return {"ok": True, "done": True, "job": job.to_dict()}
+
+    settings = SiteSetting.get_all()
+    api_key = get_nvidia_api_key(settings)
+    if not api_key:
+        job.status = "failed"
+        job.finished_at = datetime.now(timezone.utc)
+        job.append_event("Desk AI API key is missing.", "error")
+        db.session.commit()
+        return {"ok": False, "done": True, "job": job.to_dict()}
+
+    remaining_needed = max(0, job.target_count - job.completed_count)
+    if remaining_needed <= 0:
+        _finalize_batch_job(job, settings)
+        return {"ok": True, "done": True, "job": job.to_dict()}
+
+    queue = list(job.candidate_queue or [])
+    if not queue:
+        _finalize_batch_job(job, settings)
+        return {"ok": True, "done": True, "job": job.to_dict()}
+
+    author_user = db.session.get(User, job.started_by_id) if job.started_by_id else None
+    if not author_user or not author_user.is_active:
+        author_user = (
+            User.query
+            .filter(User.role.in_(["superadmin", "admin"]), User.is_active == True)
+            .order_by(User.id.asc())
+            .first()
+        )
+    if not author_user:
+        job.status = "failed"
+        job.finished_at = datetime.now(timezone.utc)
+        job.append_event("No active admin author found.", "error")
+        db.session.commit()
+        return {"ok": False, "done": True, "job": job.to_dict()}
+
+    take = min(max(1, concurrency), remaining_needed, len(queue))
+    batch_items = queue[:take]
+    job.candidate_queue = queue[take:]
+
+    sources_desc = ", ".join(it.get("source_name", "Wire") for it in batch_items)
+    job.append_event(
+        f"Reading full reports & drafting {len(batch_items)} BBC-grade {'story' if len(batch_items) == 1 else 'stories'} ({sources_desc})...",
+        "info",
+    )
+    db.session.commit()
+
+    site_ctx = _get_site_editorial_context()
+    model_id = (settings.get("ai_nvidia_model") or NVIDIA_RECOMMENDED_MODELS[0]).strip()
+    tone = settings.get("ai_tone") or "Authoritative, impartial BBC & Reuters broadcast journalism."
+    playbook = settings.get("ai_training_playbook") or ""
+    mirror_r2 = settings.get("ai_mirror_images_r2", "1") == "1"
+    flask_app = current_app._get_current_object()
+
+    prepared_results = []
+    prep_errors = []
+
+    with ThreadPoolExecutor(max_workers=len(batch_items)) as ex:
+        fut_map = {
+            ex.submit(
+                _prepare_story_payload,
+                it,
+                site_ctx,
+                api_key,
+                model_id,
+                tone,
+                playbook,
+                mirror_r2,
+                flask_app,
+            ): it
+            for it in batch_items
+        }
+        for fut in as_completed(fut_map):
+            it = fut_map[fut]
+            try:
+                prepared_results.append(fut.result())
+            except Exception as e:
+                prep_errors.append((it, str(e)[:180]))
+
+    # Re-fetch job in case user clicked Stop while LLM was running
+    db.session.refresh(job)
+    if job.status == "stopped":
+        return {"ok": True, "done": True, "job": job.to_dict()}
+
+    cats = Category.query.filter_by(is_active=True).all()
+    cat_map = {c.slug.lower(): c for c in cats}
+    existing_created = list(job.created_articles or [])
+    breaking_in_batch = sum(1 for a in existing_created if a.get("placement") == "breaking")
+    recent_token_sets = [
+        _title_tokens(r[0])
+        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(150).all()
+        if r[0]
+    ]
+
+    for payload in prepared_results:
+        if job.completed_count >= job.target_count:
+            break
+        it = payload["item"]
+        ai_doc = payload["ai_doc"]
+
+        if _is_duplicate_title(ai_doc.get("title", ""), recent_token_sets):
+            job.append_event(f"Skipped near-duplicate story from {it.get('source_name', 'Wire')}.", "info")
+            continue
+
+        try:
+            art_info = _persist_generated_story(
+                details=payload["details"],
+                ai_doc=ai_doc,
+                used_model=payload["used_model"],
+                source_name=it.get("source_name", "Partner Wire"),
+                fallback_cat_slug=it.get("category_slug"),
+                settings=settings,
+                author_user=author_user,
+                cat_map=cat_map,
+                cats=cats,
+                placement_override=job.placement_override,
+                publish_mode=job.publish_mode,
+                hero_img_override=payload["hero_img"],
+                breaking_already_in_batch=breaking_in_batch,
+            )
+
+            if it.get("source_id"):
+                src_obj = db.session.get(AISource, it["source_id"])
+                if src_obj:
+                    src_obj.articles_generated = (src_obj.articles_generated or 0) + 1
+
+            existing_created.insert(0, art_info)
+            job.created_articles = existing_created
+            job.completed_count = len(existing_created)
+            recent_token_sets.append(_title_tokens(art_info["title"]))
+            if art_info["placement"] == "breaking":
+                breaking_in_batch += 1
+
+            pl_lbl = art_info["placement"].replace("_", " ").upper()
+            st_lbl = "Published" if art_info["status"] == "published" else "Draft"
+            job.append_event(
+                f"[{pl_lbl} · {art_info['category']}] {st_lbl} ({art_info['word_count']}w): {art_info['title'][:78]}",
+                "success",
+            )
+            db.session.commit()
+        except Exception as e:
+            db.session.rollback()
+            job = db.session.get(AIBatchJob, job_id)
+            job.failed_count = (job.failed_count or 0) + 1
+            job.append_event(f"Could not save story from {it.get('source_name')}: {str(e)[:120]}", "warning")
+            db.session.commit()
+
+    for it, err in prep_errors:
+        job.failed_count = (job.failed_count or 0) + 1
+        db.session.add(AIRunLog(
+            source_name=it.get("source_name", "Wire"),
+            source_url=it.get("url", ""),
+            status="error",
+            message=err,
+        ))
+        job.append_event(f"Skipped {it.get('source_name', 'Wire')}: {err[:110]}", "warning")
+    db.session.commit()
+
+    done = (job.completed_count >= job.target_count) or (len(job.candidate_queue or []) == 0)
+    if done:
+        _finalize_batch_job(job, settings)
+    else:
+        job.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+    return {"ok": True, "done": done, "job": job.to_dict()}
+
+
+def get_schedule_telemetry() -> dict:
+    """Return live automation countdown, schedule config, active job, and latest finished job."""
+    from app.models.ai_news import AIBatchJob
+    from app.models.setting import SiteSetting
+
+    settings = SiteSetting.get_all()
+    now = datetime.now(timezone.utc)
+    enabled = settings.get("ai_enabled", "0") == "1"
+    interval_min = max(15, int(settings.get("ai_interval_minutes") or 60))
+    per_run = max(1, min(15, int(settings.get("ai_articles_per_run") or 3)))
+    last_str = (settings.get("ai_last_auto_run_at") or "").strip()
+
+    last_dt = None
+    if last_str:
+        try:
+            last_dt = datetime.fromisoformat(last_str)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            last_dt = None
+
+    if enabled:
+        next_dt = (last_dt + timedelta(minutes=interval_min)) if last_dt else now
+        seconds_remaining = max(0, int((next_dt - now).total_seconds()))
+    else:
+        next_dt = None
+        seconds_remaining = None
+
+    active_job = (
+        AIBatchJob.query
+        .filter_by(status="running")
+        .order_by(AIBatchJob.id.desc())
+        .first()
+    )
+    latest_job = active_job or (
+        AIBatchJob.query
+        .order_by(AIBatchJob.id.desc())
+        .first()
+    )
+
+    return {
+        "enabled": enabled,
+        "interval_minutes": interval_min,
+        "articles_per_run": per_run,
+        "scheduled_publish_mode": "auto" if settings.get("ai_auto_publish", "1") == "1" else "manual",
+        "server_time_utc": now.isoformat(),
+        "last_run_at": last_dt.isoformat() if last_dt else None,
+        "next_run_at": next_dt.isoformat() if next_dt else None,
+        "seconds_remaining": seconds_remaining,
+        "is_due": bool(enabled and seconds_remaining is not None and seconds_remaining <= 0),
+        "active_job": active_job.to_dict() if active_job else None,
+        "latest_job": latest_job.to_dict() if latest_job else None,
+    }
+
+
+def run_scheduler_tick(force_scheduled: bool = False, site_origin: str | None = None) -> dict:
+    """
+    Heartbeat executed every 5 minutes by the Cloudflare Worker Cron Trigger (and when countdown hits 0):
+    1) Resumes & pumps any active running AIBatchJob so background jobs never stall
+    2) Starts & advances a Scheduled Auto-Desk job whenever interval elapsed, emailing all Admins on completion
+    """
+    from app.models.ai_news import AIBatchJob
+    from app.models.setting import SiteSetting
+
+    settings = SiteSetting.get_all()
+    now = datetime.now(timezone.utc)
+
+    active = AIBatchJob.query.filter_by(status="running").order_by(AIBatchJob.id.desc()).first()
+    if active:
+        res = process_batch_job_step(active.id, concurrency=2)
+        if not res.get("done"):
+            kick_cloud_worker(job_id=active.id, site_origin=site_origin)
+        return {"ok": True, "action": "pumped_active_job", **res}
+
+    enabled = settings.get("ai_enabled", "0") == "1"
+    if not enabled and not force_scheduled:
+        return {"ok": True, "action": "idle", "reason": "Scheduled automation is paused."}
+
+    interval_min = max(15, int(settings.get("ai_interval_minutes") or 60))
+    last_str = (settings.get("ai_last_auto_run_at") or "").strip()
+    if not force_scheduled and last_str:
+        try:
+            last_dt = datetime.fromisoformat(last_str)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            elapsed_min = (now - last_dt).total_seconds() / 60.0
+            if elapsed_min < interval_min:
+                return {
+                    "ok": True,
+                    "action": "waiting",
+                    "seconds_remaining": int((interval_min - elapsed_min) * 60),
+                }
+        except Exception:
+            pass
+
+    per_run = max(1, min(15, int(settings.get("ai_articles_per_run") or 3)))
+    region_mix = (settings.get("ai_region_mix") or "balanced").strip().lower()
+    sched_mode = "auto" if settings.get("ai_auto_publish", "1") == "1" else "manual"
+
+    created = create_batch_job(
+        target_count=per_run,
+        publish_mode=sched_mode,
+        region_mode=region_mix,
+        placement_override="auto",
+        trigger_type="scheduled",
+        site_origin=site_origin,
+    )
+    if not created.get("ok"):
+        return created
+
+    job_id = created["job"]["id"]
+    if created["job"]["status"] == "running":
+        step_res = process_batch_job_step(job_id, concurrency=2)
+        if not step_res.get("done"):
+            kick_cloud_worker(job_id=job_id, site_origin=site_origin)
+        return {"ok": True, "action": "started_scheduled_job", **step_res}
+
+    return {"ok": True, "action": "no_new_stories", "job": created["job"]}
+

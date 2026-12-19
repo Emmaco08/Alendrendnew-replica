@@ -1,0 +1,268 @@
+import json
+import os
+from datetime import datetime, timezone
+
+import pytest
+
+from app import create_app
+from app.extensions import db
+from app.models.ai_news import AIBatchJob, AISource
+from app.models.article import Article
+from app.models.category import Category
+from app.models.setting import SiteSetting
+from app.models.user import User
+from tests.test_routes import SOURCE_BODY, _well_formed_ai_blocks, sign_in
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv('DATABASE_URL', f'sqlite:///{tmp_path}/desk_ai_v2.db')
+    monkeypatch.setenv('CRON_SECRET', 'test-desk-ai-cron-secret-key')
+    monkeypatch.delenv('R2_ACCESS_KEY_ID', raising=False)
+    monkeypatch.delenv('R2_SECRET_ACCESS_KEY', raising=False)
+    monkeypatch.delenv('R2_BUCKET_NAME', raising=False)
+
+    application = create_app('development')
+    application.config.update(
+        TESTING=True,
+        WTF_CSRF_ENABLED=False,
+        SQLALCHEMY_DATABASE_URI=f'sqlite:///{tmp_path}/desk_ai_v2.db',
+        UPLOAD_FOLDER=str(tmp_path / 'uploads'),
+    )
+    os.makedirs(application.config['UPLOAD_FOLDER'], exist_ok=True)
+
+    with application.app_context():
+        db.create_all()
+        superadmin = User(
+            email='chief@psgglobalmedia.com.ng',
+            name='Chief Editor',
+            role='superadmin',
+            is_active=True,
+            email_verified=True,
+        )
+        superadmin.set_password('StrongPass123!')
+        admin2 = User(
+            email='desk@psgglobalmedia.com.ng',
+            name='Managing Editor',
+            role='admin',
+            is_active=True,
+            email_verified=True,
+        )
+        admin2.set_password('StrongPass123!')
+        inactive_admin = User(
+            email='inactive@psgglobalmedia.com.ng',
+            name='Former Admin',
+            role='admin',
+            is_active=False,
+            email_verified=True,
+        )
+        inactive_admin.set_password('StrongPass123!')
+        reader = User(
+            email='reader@example.org',
+            name='Reader',
+            role='reader',
+            is_active=True,
+            email_verified=True,
+        )
+        reader.set_password('StrongPass123!')
+
+        cat_news = Category(name='News', slug='news', description='Top news', color='#000000', sort_order=1)
+        cat_biz = Category(name='Business', slug='business', description='Business', color='#000000', sort_order=2)
+        db.session.add_all([superadmin, admin2, inactive_admin, reader, cat_news, cat_biz])
+        db.session.commit()
+
+    yield application
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+
+def test_desk_ai_ui_hides_models_and_check_button_and_shows_launch_modal(client):
+    sign_in(client, user_id=1)
+    res = client.get('/admin/ai-newsroom')
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+
+    # Zero model identifiers, zero check button, zero manual publish checkbox on main page
+    for forbidden in (
+        'Test & Pick Fastest',
+        'test-nvidia',
+        'ai_nvidia_model',
+        'nemotron',
+        'llama-3',
+        'qwen/',
+        'Publish Live Immediately',
+    ):
+        assert forbidden.lower() not in html.lower(), f'Forbidden UI text leaked: {forbidden}'
+
+    # Required Desk AI v2.0 interactive components
+    assert 'batch-launch-modal' in html
+    assert 'Auto-Publish Live' in html
+    assert 'Manual Editorial Review' in html
+    assert 'schedule-countdown' in html
+    assert 'mission-telemetry-log' in html
+
+
+def test_cloud_batch_survives_disconnect_and_enforces_hmac(client, app, monkeypatch):
+    from app.utils import ai_newsroom as ai
+
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test-key')
+    monkeypatch.setattr(ai, 'kick_cloud_worker', lambda **kw: True)
+    monkeypatch.setattr(
+        ai,
+        'discover_batch_candidates',
+        lambda **kw: [
+            {
+                'title': 'Coastal road consultation opens for Lagos residents',
+                'url': 'https://example.org/story-1',
+                'source_name': 'BBC News',
+                'region': 'international',
+                'category_slug': 'news',
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        ai,
+        'extract_story_details',
+        lambda url, **kw: {'url': url, 'title': kw.get('fallback_title', 'Consultation'), 'text': SOURCE_BODY},
+    )
+    monkeypatch.setattr(
+        ai,
+        '_call_nvidia_rewrite',
+        lambda *a: (
+            {
+                'title': 'Lagos coastal road consultation opens to residents',
+                'subtitle': 'Officials invite public feedback on the proposed flood response corridor.',
+                'category_slug': 'news',
+                'importance_score': 82,
+                'placement': 'hero_lead',
+                'placement_reason': 'High civic relevance for commuters and local residents.',
+                'blocks': _well_formed_ai_blocks(),
+            },
+            'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        ),
+    )
+
+    sign_in(client, user_id=1)
+    start = client.post(
+        '/admin/ai-newsroom/batch/start',
+        json={'count': 1, 'publish_mode': 'manual', 'region': 'balanced'},
+    )
+    assert start.status_code == 200
+    data = start.json
+    assert data['ok'] is True
+    job_id = data['job']['id']
+    assert data['job']['publish_mode'] == 'manual'
+    assert data['job']['status'] == 'running'
+
+    # Unauthenticated / invalid HMAC call to /api/cron/ai-worker must fail 401
+    guest = app.test_client()
+    bad_resp = guest.post(
+        '/api/cron/ai-worker',
+        data=json.dumps({'job_id': job_id}),
+        content_type='application/json',
+        headers={'X-PSG-Signature': 'deadbeef'},
+    )
+    assert bad_resp.status_code == 401
+
+    # Valid HMAC-signed worker step runs cleanly even with NO browser session!
+    body = json.dumps({'job_id': job_id, 'concurrency': 2}, separators=(',', ':'))
+    sig = ai.compute_worker_signature(body)
+    ok_resp = guest.post(
+        '/api/cron/ai-worker',
+        data=body,
+        content_type='application/json',
+        headers={'X-PSG-Signature': sig},
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json['ok'] is True
+    assert ok_resp.json['done'] is True
+    assert ok_resp.json['job']['status'] == 'completed'
+    assert ok_resp.json['job']['completed_count'] == 1
+
+    with app.app_context():
+        art = Article.query.filter_by(title='Lagos coastal road consultation opens to residents').one()
+        assert art.status == 'draft'
+        assert art.is_featured is True
+        job = db.session.get(AIBatchJob, job_id)
+        assert job.status == 'completed'
+        assert job.completed_count == 1
+
+
+def test_scheduled_run_emails_all_active_admins_and_superadmins(app, monkeypatch):
+    from app.utils import ai_newsroom as ai
+    from app.utils import brevo_mailer
+
+    sent_emails = []
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: 'test-key')
+    monkeypatch.setattr(ai, 'kick_cloud_worker', lambda **kw: True)
+    monkeypatch.setattr(
+        ai,
+        'discover_batch_candidates',
+        lambda **kw: [
+            {
+                'title': 'Central bank outlines fresh liquidity guidance for lenders',
+                'url': 'https://example.org/cbn-guidance',
+                'source_name': 'Channels TV',
+                'region': 'nigeria',
+                'category_slug': 'business',
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        ai,
+        'extract_story_details',
+        lambda url, **kw: {'url': url, 'title': kw.get('fallback_title', 'Liquidity guidance'), 'text': SOURCE_BODY},
+    )
+    monkeypatch.setattr(
+        ai,
+        '_call_nvidia_rewrite',
+        lambda *a: (
+            {
+                'title': 'Central bank outlines fresh liquidity guidance for lenders',
+                'subtitle': 'Commercial banks review updated reserve rules ahead of the next quarter.',
+                'category_slug': 'business',
+                'importance_score': 92,
+                'placement': 'breaking',
+                'placement_reason': 'Urgent monetary policy update impacting markets across Nigeria.',
+                'blocks': _well_formed_ai_blocks(),
+            },
+            'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        ),
+    )
+    monkeypatch.setattr(
+        brevo_mailer,
+        'send_brevo_email',
+        lambda **kw: sent_emails.append(kw) or {'ok': True, 'message_id': 'msg-1'},
+    )
+
+    with app.app_context():
+        AISource.ensure_defaults(sync_missing=False)
+        SiteSetting.set_many({
+            'brevo_api_key': 'test-brevo-key',
+            'ai_enabled': '1',
+            'ai_interval_minutes': '60',
+            'ai_articles_per_run': '1',
+            'ai_auto_publish': '1',
+            'ai_last_auto_run_at': '',
+        })
+        result = ai.run_scheduler_tick(force_scheduled=False, site_origin='https://www.psgglobalmedia.com.ng')
+        assert result['ok'] is True
+        assert result['done'] is True
+        assert result['job']['trigger_type'] == 'scheduled'
+        assert result['job']['email_sent'] is True
+
+        # Must email BOTH active superadmin & admin, and NEVER inactive admins or readers!
+        recipients = {e['to_email'] for e in sent_emails}
+        assert recipients == {'chief@psgglobalmedia.com.ng', 'desk@psgglobalmedia.com.ng'}
+        for mail in sent_emails:
+            assert 'Central bank outlines fresh liquidity guidance for lenders' in mail['html_content']
+            assert 'BREAKING' in mail['html_content']
+            assert 'nemotron' not in mail['html_content'].lower()
+
+        # Telemetry now shows positive countdown (~60m) for next scheduled cycle
+        telemetry = ai.get_schedule_telemetry()
+        assert telemetry['enabled'] is True
+        assert telemetry['seconds_remaining'] > 3500

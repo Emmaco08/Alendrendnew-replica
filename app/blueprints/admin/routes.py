@@ -1486,11 +1486,11 @@ def export_articles_csv():
 @login_required
 @admin_required
 def ai_newsroom():
-    """Manage autonomous AI journalist schedule, smart placement, training playbook, and sources."""
+    """Manage autonomous Desk AI schedule, smart placement, training playbook, and sources."""
     import os
     from app.models.setting import SiteSetting
     from app.models.ai_news import AISource, AIRunLog
-    from app.utils.ai_newsroom import NVIDIA_RECOMMENDED_MODELS, get_nvidia_api_key
+    from app.utils.ai_newsroom import get_nvidia_api_key, get_schedule_telemetry
 
     AISource.ensure_defaults(sync_missing=False)
 
@@ -1503,9 +1503,10 @@ def ai_newsroom():
         if region_mix not in ('balanced', 'nigeria', 'international'):
             region_mix = 'balanced'
 
+        sched_pub = request.form.get('ai_scheduled_publish_mode', 'auto').strip().lower()
         updates = {
             'ai_enabled': '1' if request.form.get('ai_enabled') == 'on' else '0',
-            'ai_auto_publish': '1' if request.form.get('ai_auto_publish') == 'on' else '0',
+            'ai_auto_publish': '0' if sched_pub == 'manual' else '1',
             'ai_mirror_images_r2': '1' if request.form.get('ai_mirror_images_r2') == 'on' else '0',
             'ai_include_video': '1' if request.form.get('ai_include_video') == 'on' else '0',
             'ai_smart_placement': '1' if request.form.get('ai_smart_placement') == 'on' else '0',
@@ -1514,7 +1515,6 @@ def ai_newsroom():
             'ai_breaking_threshold': str(brk_thresh),
             'ai_hero_threshold': str(hero_thresh),
             'ai_region_mix': region_mix,
-            'ai_nvidia_model': request.form.get('ai_nvidia_model', NVIDIA_RECOMMENDED_MODELS[0]).strip(),
             'ai_tone': request.form.get('ai_tone', '').strip(),
             'ai_training_playbook': request.form.get('ai_training_playbook', '').strip(),
         }
@@ -1523,8 +1523,8 @@ def ai_newsroom():
         elif request.form.get('ai_nvidia_api_key', '').strip():
             updates['ai_nvidia_api_key'] = request.form.get('ai_nvidia_api_key', '').strip()
         SiteSetting.set_many(updates)
-        log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, SmartPlacement={updates["ai_smart_placement"]}')
-        flash('AI Newsroom Agent settings & Editorial Training Playbook saved!', 'success')
+        log_activity(current_user.id, 'updated_ai_newsroom', 'ai_newsroom', 0, f'Interval={interval}m, AutoEnabled={updates["ai_enabled"]}')
+        flash('Desk AI schedule & Editorial Playbook saved!', 'success')
         return redirect(url_for('admin.ai_newsroom'))
 
     settings = SiteSetting.get_all()
@@ -1534,6 +1534,7 @@ def ai_newsroom():
     recent_logs = AIRunLog.query.order_by(AIRunLog.created_at.desc()).limit(40).all()
     total_generated = AIRunLog.query.filter(AIRunLog.status.in_(['published', 'draft'])).count()
     categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
+    telemetry = get_schedule_telemetry()
 
     return render_template(
         'admin/ai_newsroom.html',
@@ -1548,10 +1549,98 @@ def ai_newsroom():
                       .order_by(AIRunLog.created_at.desc()).limit(40).all()),
         total_generated=total_generated,
         categories=categories,
-        recommended_models=NVIDIA_RECOMMENDED_MODELS,
+        telemetry=telemetry,
         has_nvidia_key=bool(get_nvidia_api_key(settings)),
         env_has_key=bool((os.getenv('NVIDIA_API_KEY') or '').strip()),
     )
+
+
+@admin_bp.route('/ai-newsroom/batch/start', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_batch_start():
+    """Start a persistent background Desk AI batch with chosen publish_mode ('auto' or 'manual')."""
+    from app.utils.ai_newsroom import create_batch_job
+
+    data = request.get_json(silent=True) or {}
+    count = max(1, min(25, int(data.get('count') or 5)))
+    publish_mode = str(data.get('publish_mode') or 'auto').strip().lower()
+    if publish_mode not in ('auto', 'manual'):
+        publish_mode = 'auto'
+    region_mode = str(data.get('region_mode') or 'balanced').strip().lower()
+    placement_override = str(data.get('placement_override') or 'auto').strip().lower()
+    source_id = data.get('source_id') or None
+    if source_id:
+        try:
+            source_id = int(source_id)
+        except Exception:
+            source_id = None
+
+    preselected_items = data.get('items') if isinstance(data.get('items'), list) else None
+    trigger_type = 'scout' if preselected_items is not None else 'manual'
+
+    res = create_batch_job(
+        target_count=count,
+        publish_mode=publish_mode,
+        region_mode=region_mode,
+        placement_override=placement_override,
+        source_id=source_id,
+        trigger_type=trigger_type,
+        started_by_id=current_user.id,
+        preselected_items=preselected_items,
+        site_origin=request.url_root.rstrip('/'),
+    )
+    return jsonify(res), 200 if res.get('ok') else 400
+
+
+@admin_bp.route('/ai-newsroom/status', methods=['GET'])
+@login_required
+@admin_required
+def ai_newsroom_status():
+    """Live telemetry JSON: schedule countdown, active background batch progress, and live log events."""
+    from app.utils.ai_newsroom import get_schedule_telemetry
+    return jsonify({'ok': True, **get_schedule_telemetry()})
+
+
+@admin_bp.route('/ai-newsroom/batch/<int:job_id>/step', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_batch_step(job_id):
+    """Fallback step-pump if the cloud worker hasn't advanced a running job recently."""
+    from app.utils.ai_newsroom import process_batch_job_step
+    res = process_batch_job_step(job_id, concurrency=2)
+    return jsonify(res), 200 if res.get('ok') else 500
+
+
+@admin_bp.route('/ai-newsroom/batch/<int:job_id>/stop', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_batch_stop(job_id):
+    """Gracefully stop an active background batch job."""
+    from app.models.ai_news import AIBatchJob
+
+    job = db.session.get(AIBatchJob, job_id)
+    if not job:
+        return jsonify({'ok': False, 'error': 'Job not found'}), 404
+    if job.status == 'running':
+        job.status = 'stopped'
+        job.finished_at = datetime.now(timezone.utc)
+        job.append_event(f'Stopped by {current_user.name} after {job.completed_count} story(s).', 'warning')
+        db.session.commit()
+    return jsonify({'ok': True, 'job': job.to_dict()})
+
+
+@admin_bp.route('/ai-newsroom/schedule/tick', methods=['POST'])
+@login_required
+@admin_required
+def ai_newsroom_schedule_tick():
+    """Triggered automatically when the live countdown clock hits 00:00:00 (or Run Scheduled Now)."""
+    from app.utils.ai_newsroom import run_scheduler_tick
+
+    data = request.get_json(silent=True) or {}
+    force_now = bool(data.get('force'))
+    res = run_scheduler_tick(force_scheduled=force_now, site_origin=request.url_root.rstrip('/'))
+    return jsonify(res), 200 if res.get('ok') else 500
 
 
 @admin_bp.route('/ai-newsroom/run', methods=['POST'])
@@ -1590,10 +1679,7 @@ def ai_newsroom_run():
 @login_required
 @admin_required
 def ai_newsroom_run_step():
-    """
-    AJAX single-story worker for the Live Mission Console.
-    Allows pulling 5, 10, 15, 20, or 25 stories smoothly in real time with ZERO Vercel timeouts!
-    """
+    """Single-story AJAX worker (preserves compatibility with legacy callers & tests)."""
     from app.utils.ai_newsroom import run_ai_news_cycle
 
     data = request.get_json(silent=True) or {}
@@ -1622,7 +1708,7 @@ def ai_newsroom_run_step():
 @login_required
 @admin_required
 def ai_newsroom_scout():
-    """Live Breaking Wire Scout: scans Nigerian & International feeds in parallel (~3s)."""
+    """Live Breaking Wire Scout: scans Nigerian & International feeds in parallel (~2s)."""
     from app.utils.ai_newsroom import scout_live_headlines
 
     data = request.get_json(silent=True) or {}
@@ -1661,7 +1747,7 @@ def ai_newsroom_write_url():
             source_name=source_name,
             category_slug=category_slug,
             placement_override=placement_override,
-            draft_only=str(data.get('draft_only', '1')).lower() not in ('0', 'false'),
+            draft_only=str((data or {}).get('draft_only', '1')).lower() not in ('0', 'false'),
             author_user=current_user,
         )
     except Exception as e:
@@ -1684,7 +1770,7 @@ def ai_newsroom_write_url():
 @login_required
 @admin_required
 def ai_newsroom_recurate():
-    """Let the NVIDIA Editorial Chief intelligently refresh Hero Lead & Spotlight picks."""
+    """Let Desk AI intelligently refresh Breaking, Hero Lead & Spotlight picks."""
     from app.utils.ai_newsroom import ai_recurate_frontpage
 
     try:
@@ -1693,32 +1779,9 @@ def ai_newsroom_recurate():
         res = {'ok': False, 'error': str(e)[:180]}
 
     if res.get('ok'):
-        flash(f'AI Editorial Chief curated front page ({res["hero_count"]} Hero, {res["spotlight_count"]} Spotlight): {res["summary"]}', 'success')
+        flash(f'Front page curated ({res["hero_count"]} Hero, {res["spotlight_count"]} Spotlight): {res["summary"]}', 'success')
     else:
         flash(res.get('error') or 'Front-page curation failed.', 'error')
-    return redirect(url_for('admin.ai_newsroom'))
-
-
-@admin_bp.route('/ai-newsroom/test-nvidia', methods=['POST'])
-@login_required
-@admin_required
-def ai_newsroom_test_nvidia():
-    """Benchmark NVIDIA NIM models and automatically select the fastest available model."""
-    from app.models.setting import SiteSetting
-    from app.utils.ai_newsroom import get_nvidia_api_key, test_nvidia_models
-
-    settings = SiteSetting.get_all()
-    api_key = get_nvidia_api_key(settings)
-    if not api_key:
-        flash('Please configure your NVIDIA API Key first.', 'error')
-        return redirect(url_for('admin.ai_newsroom'))
-
-    bench = test_nvidia_models(api_key)
-    if bench.get('ok') and bench.get('best_model'):
-        SiteSetting.set_many({'ai_nvidia_model': bench['best_model']})
-        flash(f'NVIDIA API verified! Selected fastest model: {bench["best_model"]} ({bench["best_latency_ms"]} ms).', 'success')
-    else:
-        flash('Could not connect to NVIDIA NIM models. Please verify your API key.', 'error')
     return redirect(url_for('admin.ai_newsroom'))
 
 
