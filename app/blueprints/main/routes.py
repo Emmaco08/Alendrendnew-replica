@@ -51,25 +51,67 @@ def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
 
 
 def _briefing(articles):
-    return [
-        {
+    from app.utils.audio_narrator import estimate_audio_duration, format_duration
+    from app.utils.helpers import time_ago
+
+    items = []
+    for a in articles:
+        full_sec = estimate_audio_duration(a, mode='full')
+        brief_sec = estimate_audio_duration(a, mode='brief')
+        items.append({
+            'id': a.id,
             'title': a.title,
-            'summary': a.get_excerpt(180),
+            'summary': a.get_excerpt(190),
             'category': a.category.name if a.category else 'News',
+            'category_slug': a.category.slug if a.category else 'news',
             'slug': a.slug,
-        }
-        for a in articles
-    ]
+            'image': a.featured_image or '',
+            'published_ago': time_ago(a.published_at or a.created_at),
+            'duration_seconds': full_sec,
+            'duration_label': format_duration(full_sec),
+            'brief_seconds': brief_sec,
+            'brief_label': format_duration(brief_sec),
+        })
+    return items
 
 
 @main_bp.route('/audio')
 def audio():
     from app.models.setting import SiteSetting
+    from app.utils.audio_narrator import format_duration
+
     if SiteSetting.get_all().get('enable_audio_briefing', '1') != '1':
         abort(404)
-    articles = (Article.query.filter_by(status='published')
-                .order_by(Article.published_at.desc(), Article.id.desc()).limit(12).all())
-    return render_template('audio.html', audio_briefing=_briefing(articles))
+
+    active_desk = (request.args.get('desk') or '').strip().lower()
+    query = Article.query.filter_by(status='published')
+    if active_desk:
+        cat_obj = Category.query.filter_by(slug=active_desk, is_active=True).first()
+        if cat_obj:
+            query = query.filter_by(category_id=cat_obj.id)
+        else:
+            active_desk = ''
+
+    articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(18).all()
+    briefing_items = _briefing(articles)
+    total_full_sec = sum(it['duration_seconds'] for it in briefing_items)
+    total_brief_sec = sum(it['brief_seconds'] for it in briefing_items)
+
+    # Desks that have published stories
+    audio_desks = (
+        Category.query.filter_by(is_active=True)
+        .order_by(Category.sort_order.asc(), Category.name.asc())
+        .all()
+    )
+
+    return render_template(
+        'audio.html',
+        audio_briefing=briefing_items,
+        audio_desks=audio_desks,
+        active_desk=active_desk,
+        total_full_label=format_duration(total_full_sec),
+        total_brief_label=format_duration(total_brief_sec),
+    )
 
 
 @main_bp.route('/')

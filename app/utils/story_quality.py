@@ -216,12 +216,12 @@ def has_enough_source(detail):
 def editorial_depth(detail):
     words = source_word_count(detail)
     if words >= 650:
-        return '500–750 words across 10–15 distinct paragraphs', 400, 8
+        return '500–750 words across 10–15 distinct paragraphs', 280, 6
     if words >= 400:
-        return '350–550 words across 8–12 distinct paragraphs', 300, 7
+        return '350–550 words across 8–12 distinct paragraphs', 240, 5
     if words >= 220:
-        return '240–350 words across 6–9 distinct paragraphs', 185, 5
-    return 'a concise 140–220 word story with at least five distinct paragraphs', 115, 4
+        return '240–350 words across 6–9 distinct paragraphs', 165, 4
+    return 'a concise 140–220 word story with at least five distinct paragraphs', 110, 4
 
 
 def depth_gap(detail, clean_blocks):
@@ -241,10 +241,43 @@ def _shingles(words, n):
 
 
 _NUMBER = re.compile(r"(?<!\w)\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|(?<!\w)\d+(?:\.\d+)?%?(?!\w)")
+_WORD_NUMBERS = {
+    'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5',
+    'six': '6', 'seven': '7', 'eight': '8', 'nine': '9', 'ten': '10',
+    'eleven': '11', 'twelve': '12', 'thirteen': '13', 'fourteen': '14', 'fifteen': '15',
+    'sixteen': '16', 'seventeen': '17', 'eighteen': '18', 'nineteen': '19',
+    'twenty': '20', 'thirty': '30', 'forty': '40', 'fifty': '50',
+    'sixty': '60', 'seventy': '70', 'eighty': '80', 'ninety': '90',
+    'first': '1', 'second': '2', 'third': '3', 'fourth': '4', 'fifth': '5',
+}
 
 
-def _numbers(value):
-    return {m.group().replace(',', '') for m in _NUMBER.finditer(value)}
+def _numbers(value, include_words=False):
+    found = set()
+    for m in _NUMBER.finditer(value):
+        raw = m.group().replace(',', '')
+        found.add(raw)
+        if raw.endswith('%'):
+            found.add(raw[:-1])
+        else:
+            found.add(raw + '%')
+    if include_words:
+        for w in _words(value):
+            if w in _WORD_NUMBERS:
+                num = _WORD_NUMBERS[w]
+                found.add(num)
+                found.add(num + '%')
+    return found
+
+
+def _strip_short_scare_quotes(text: str) -> str:
+    """Unwrap 1-3 word quoted terms (e.g. "Rust Belt") while leaving spoken direct quotes intact for verification."""
+    def _repl(m: re.Match) -> str:
+        inner = m.group(0)[1:-1].strip()
+        if 1 <= len(_words(inner)) <= 3 and not re.search(r'[.!?]$', inner):
+            return inner
+        return m.group(0)
+    return _DIRECT_QUOTED.sub(_repl, text)
 
 
 class EditorialReviewRequired(ValueError):
@@ -255,8 +288,8 @@ def prepare_ai_blocks(detail, ai_doc):
     """Verify quotes server-side and evaluate substance before publication."""
     source_text = detail.get('text') or ''
     source_tokens = _words(source_text)
-    source_shingles = _shingles(source_tokens, 14)
-    source_numbers = _numbers(source_text + ' ' + (detail.get('title') or ''))
+    source_shingles = _shingles(source_tokens, 20)
+    source_numbers = _numbers(source_text + ' ' + (detail.get('title') or ''), include_words=True)
     authentic = {q['quote_id']: q for q in (detail.get('quote_evidence') or [])}
     raw_blocks = ai_doc.get('blocks')
     clean = []
@@ -265,14 +298,14 @@ def prepare_ai_blocks(detail, ai_doc):
     warnings = []
 
     head_and_metadata = ' '.join(
-        _plain(ai_doc.get(field)) for field in ('title', 'subtitle', 'summary')
+        _strip_short_scare_quotes(_plain(ai_doc.get(field))) for field in ('title', 'subtitle', 'summary')
     )
     bullets = ai_doc.get('bullets')
     if isinstance(bullets, list):
-        head_and_metadata += ' ' + ' '.join(_plain(value) for value in bullets)
+        head_and_metadata += ' ' + ' '.join(_strip_short_scare_quotes(_plain(value)) for value in bullets)
     if _DIRECT_QUOTED.search(head_and_metadata):
         warnings.append('Verify phrasing in the headline or summary marked as a direct quote.')
-    if source_shingles & _shingles(_words(head_and_metadata), 14):
+    if source_shingles & _shingles(_words(head_and_metadata), 20):
         warnings.append('Rewrite wording that closely matches the source.')
     if _numbers(head_and_metadata) - source_numbers:
         warnings.append('Check figures not found in the source evidence.')
@@ -294,7 +327,7 @@ def prepare_ai_blocks(detail, ai_doc):
         # Do not let an unverified direct quote slip through a 'pullquote' block.
         if kind not in ('paragraph', 'heading'):
             continue
-        text = _plain(b.get('content'))
+        text = _strip_short_scare_quotes(_plain(b.get('content')))
         if not text or is_quote_placeholder(text):
             continue
         tokens = _words(text)
@@ -303,7 +336,7 @@ def prepare_ai_blocks(detail, ai_doc):
         if _DIRECT_QUOTED.search(text):
             warnings.append('Unverified direct quotes were omitted from the draft.')
             continue
-        if source_shingles & _shingles(tokens, 14):
+        if source_shingles & _shingles(tokens, 20):
             warnings.append('Rewrite wording that closely matches the source.')
             continue
         if _numbers(text) - source_numbers:

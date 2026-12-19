@@ -248,15 +248,26 @@ def create_app(config_name=None):
             ),
             'brevo_configured': bool((settings.get('brevo_api_key') or '').strip() or (os.getenv('BREVO_API_KEY') or '').strip()),
             'subscribe_popup_enabled': settings.get('subscribe_popup_enabled', '1') == '1',
+            'audio_voices': VOICE_CATALOG,
+            'audio_default_voice': DEFAULT_VOICE_ID,
         }
 
     # Template filters
     from app.utils.helpers import format_datetime, time_ago, make_excerpt, strip_html, reading_time
+    from app.utils.audio_narrator import (
+        VOICE_CATALOG,
+        DEFAULT_VOICE_ID,
+        estimate_audio_duration,
+        format_duration,
+    )
     app.template_filter('datetime')(format_datetime)
     app.template_filter('timeago')(time_ago)
     app.template_filter('excerpt')(make_excerpt)
     app.template_filter('striptags')(strip_html)
     app.template_filter('reading_time')(reading_time)
+    app.template_filter('audio_seconds')(lambda art: estimate_audio_duration(art, mode='full'))
+    app.template_filter('audio_duration')(lambda art: format_duration(estimate_audio_duration(art, mode='full')))
+    app.template_filter('fmt_duration')(format_duration)
 
     # Error handlers
     register_error_handlers(app)

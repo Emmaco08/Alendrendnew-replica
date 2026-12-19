@@ -432,3 +432,103 @@ def subscribe_newsletter():
         'already_subscribed': not is_new,
         'email_sent': email_sent,
     })
+
+
+# ---------------------------------------------------------------------------
+# Free Studio Neural Audio Endpoints (Edge Neural TTS + Cloudflare R2 Cache)
+# ---------------------------------------------------------------------------
+
+@api_bp.route('/audio/voices', methods=['GET'])
+def api_audio_voices():
+    """Return curated BBC-style British & Nigerian free neural presenter voices."""
+    from app.utils.audio_narrator import DEFAULT_VOICE_ID, VOICE_CATALOG
+
+    return jsonify({
+        'ok': True,
+        'default_voice': DEFAULT_VOICE_ID,
+        'voices': VOICE_CATALOG,
+    })
+
+
+@api_bp.route('/audio/article/<slug>', methods=['GET'])
+def api_audio_article(slug):
+    """Synthesize (or serve cached R2 MP3) natural neural narration for any published story."""
+    from app.models.setting import SiteSetting
+    from app.utils.audio_narrator import get_or_generate_article_audio
+
+    if SiteSetting.get_all().get('enable_audio_briefing', '1') != '1':
+        return jsonify({'ok': False, 'error': 'Audio narration is currently disabled.'}), 404
+
+    article = Article.query.filter_by(slug=slug, status='published').first()
+    if not article:
+        return jsonify({'ok': False, 'error': 'Article not found.'}), 404
+
+    voice_id = (request.args.get('voice') or '').strip() or None
+    mode = (request.args.get('mode') or 'full').strip().lower()
+    if mode not in ('full', 'brief'):
+        mode = 'full'
+
+    try:
+        result = get_or_generate_article_audio(article, voice_id=voice_id, mode=mode)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': f'Audio synthesis temporarily unavailable: {str(exc)[:140]}'}), 503
+
+    if not result.get('ok'):
+        return jsonify(result), 400
+
+    result.update({
+        'slug': article.slug,
+        'title': article.title,
+        'category': article.category.name if article.category else 'News',
+        'image': article.featured_image or '',
+    })
+    resp = jsonify(result)
+    resp.headers['Cache-Control'] = 'public, max-age=3600'
+    return resp
+
+
+@api_bp.route('/audio/briefing', methods=['GET'])
+def api_audio_briefing():
+    """Return latest published audio briefing tracks with durations & cover art."""
+    from app.utils.audio_narrator import DEFAULT_VOICE_ID, VOICE_CATALOG, estimate_audio_duration, format_duration
+    from app.utils.helpers import time_ago
+
+    limit = min(max(int(request.args.get('limit', 12) or 12), 1), 24)
+    category_slug = (request.args.get('category') or '').strip().lower()
+    query = Article.query.filter_by(status='published')
+    if category_slug:
+        cat = Category.query.filter_by(slug=category_slug).first()
+        if cat:
+            query = query.filter_by(category_id=cat.id)
+
+    articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(limit).all()
+    tracks = []
+    total_brief_sec = 0
+    for art in articles:
+        full_sec = estimate_audio_duration(art, mode='full')
+        brief_sec = estimate_audio_duration(art, mode='brief')
+        total_brief_sec += brief_sec
+        tracks.append({
+            'id': art.id,
+            'slug': art.slug,
+            'title': art.title,
+            'summary': art.get_excerpt(190),
+            'category': art.category.name if art.category else 'News',
+            'category_slug': art.category.slug if art.category else 'news',
+            'image': art.featured_image or '',
+            'published_ago': time_ago(art.published_at or art.created_at),
+            'duration_seconds': full_sec,
+            'duration_label': format_duration(full_sec),
+            'brief_seconds': brief_sec,
+            'brief_label': format_duration(brief_sec),
+        })
+
+    return jsonify({
+        'ok': True,
+        'count': len(tracks),
+        'total_brief_seconds': total_brief_sec,
+        'total_brief_label': format_duration(total_brief_sec),
+        'default_voice': DEFAULT_VOICE_ID,
+        'voices': VOICE_CATALOG,
+        'tracks': tracks,
+    })
