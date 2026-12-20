@@ -174,9 +174,9 @@ def index():
             .limit(6 - len(most_read))
             .all()
         )
-    # Note: do NOT block category desks permanently on low-traffic sites if pool is tiny,
-    # but keep homepage bands distinct whenever enough stories exist.
     most_read_ids = [a.id for a in most_read]
+    if Article.query.filter_by(status='published').count() >= 30:
+        exclude.extend(most_read_ids)
 
     hero_articles = list(hero_top) + list(wire_stories)
     trending_stories = wire_stories[:4] if len(wire_stories) >= 4 else hero_top[:4]
@@ -187,7 +187,7 @@ def index():
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.content_type.in_(['feature', 'article', 'opinion']))
-        .filter(~Article.id.in_(exclude + most_read_ids) if (exclude or most_read_ids) else True)
+        .filter(~Article.id.in_(exclude) if exclude else True)
         .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(2)
         .all()

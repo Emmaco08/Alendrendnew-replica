@@ -310,11 +310,28 @@ def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int 
     host_b = duo['B']['name']
     host_a_low, host_b_low = host_a.lower(), host_b.lower()
 
+    raw_turns: list[dict[str, Any]] = []
     s, e = raw_content.find('{'), raw_content.rfind('}')
-    if s == -1 or e == -1:
+    if s != -1 and e != -1:
+        snippet = raw_content[s:e + 1]
+        try:
+            parsed = json.loads(snippet)
+            raw_turns = parsed.get('turns') or []
+        except json.JSONDecodeError:
+            # Recover cleanly if an LLM leaves a trailing comma or smart quote inside one turn
+            repaired = re.sub(r',\s*([}\]])', r'\1', snippet)
+            try:
+                raw_turns = (json.loads(repaired).get('turns') or [])
+            except json.JSONDecodeError:
+                for m in re.finditer(
+                    r'"speaker"\s*:\s*"([^"]+)"\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)"',
+                    snippet,
+                ):
+                    raw_turns.append({'speaker': m.group(1), 'text': m.group(2).replace('\\"', '"')})
+
+    if not raw_turns:
         return []
-    parsed = json.loads(raw_content[s:e + 1])
-    raw_turns = parsed.get('turns') or []
+
     cleaned = []
     for t in raw_turns:
         if not isinstance(t, dict):
@@ -354,14 +371,14 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
     if not api_key:
         return []
 
-    # Super 120B writes the most genuinely witty, human, non-AI podcast banter (~4.5s),
-    # with Qwen4 & Lightning 30B as fast backups!
+    # Qwen4 35B delivers the fastest clean JSON + lively conversational podcast dialogue (~8–11s),
+    # with Nemotron Super 120B & Lightning 30B as backups.
     models = [
-        'nvidia/nemotron-3.5-super-vl-120b-a12b',
-        'qwen/qwen4-35b-a3b',
-        'nvidia/nemotron-3.5-lightning-30b-a3b',
+        ('qwen/qwen4-35b-a3b', 15),
+        ('nvidia/nemotron-3.5-super-vl-120b-a12b', 14),
+        ('nvidia/nemotron-3.5-lightning-30b-a3b', 12),
     ]
-    for cand in models:
+    for cand, timeout_s in models:
         if cand not in NVIDIA_RECOMMENDED_MODELS:
             continue
         try:
@@ -384,7 +401,7 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
                     'Content-Type': 'application/json',
                 },
             )
-            with urllib.request.urlopen(req, timeout=14) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
             content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
             turns = _parse_dialogue_turns(content, duo, max_turns=max_turns)
@@ -596,31 +613,68 @@ def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_la
     return _build_fallback_roundup_turns(articles, duo, desk_label=desk_label)
 
 
-async def _synth_one_turn(text: str, voice_id: str, rate: str = '+2%') -> tuple[bytes, float]:
+_VOICE_FALLBACKS = {
+    'en-US-AvaMultilingualNeural': 'en-US-JennyNeural',
+    'en-US-AndrewMultilingualNeural': 'en-US-GuyNeural',
+    'en-US-EmmaMultilingualNeural': 'en-US-AriaNeural',
+    'en-US-BrianMultilingualNeural': 'en-US-ChristopherNeural',
+    'en-GB-SoniaNeural': 'en-GB-LibbyNeural',
+    'en-GB-RyanNeural': 'en-GB-ThomasNeural',
+}
+
+
+async def _synth_one_turn(
+    text: str,
+    voice_id: str,
+    rate: str = '+2%',
+    sem: asyncio.Semaphore | None = None,
+) -> tuple[bytes, float]:
     import edge_tts
 
-    comm = edge_tts.Communicate(text, voice=voice_id, rate=rate)
-    buf = bytearray()
-    last_end = 0.0
-    async for msg in comm.stream():
-        mtype = msg.get('type')
-        if mtype == 'audio':
-            buf.extend(msg['data'])
-        elif mtype in ('SentenceBoundary', 'WordBoundary'):
-            end_s = ((msg.get('offset') or 0) + (msg.get('duration') or 0)) / 10_000_000.0
-            if end_s > last_end:
-                last_end = end_s
-    raw = bytes(buf)
-    dur = last_end if last_end > 0.3 else (len(raw) / 6000.0)
-    return raw, dur
+    async def _run_once(vid: str) -> tuple[bytes, float]:
+        comm = edge_tts.Communicate(text, voice=vid, rate=rate)
+        buf = bytearray()
+        last_end = 0.0
+        async for msg in comm.stream():
+            mtype = msg.get('type')
+            if mtype == 'audio':
+                buf.extend(msg['data'])
+            elif mtype in ('SentenceBoundary', 'WordBoundary'):
+                end_s = ((msg.get('offset') or 0) + (msg.get('duration') or 0)) / 10_000_000.0
+                if end_s > last_end:
+                    last_end = end_s
+        raw = bytes(buf)
+        if not raw:
+            raise RuntimeError('Empty audio chunk returned by TTS stream.')
+        dur = last_end if last_end > 0.3 else (len(raw) / 6000.0)
+        return raw, dur
+
+    last_err: Exception | None = None
+    attempts = [
+        (voice_id, 0.0),
+        (voice_id, 0.4),
+        (_VOICE_FALLBACKS.get(voice_id, voice_id), 0.9),
+    ]
+    for vid, delay_s in attempts:
+        if delay_s:
+            await asyncio.sleep(delay_s)
+        try:
+            if sem is not None:
+                async with sem:
+                    return await _run_once(vid)
+            return await _run_once(vid)
+        except Exception as exc:
+            last_err = exc
+    raise last_err or RuntimeError('TTS synthesis failed after retries.')
 
 
 async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, Any]) -> tuple[bytes, float]:
-    """Synthesize ALL two-host turns concurrently via asyncio.gather (~2.5–3.8s total!)."""
+    """Synthesize two-host turns with bounded concurrency (max 4 sockets) and automatic retry."""
+    sem = asyncio.Semaphore(4)
     tasks = []
     for t in turns:
         host = duo['B'] if t['speaker'] == 'B' else duo['A']
-        tasks.append(_synth_one_turn(t['text'], host['voice'], host.get('rate', '+2%')))
+        tasks.append(_synth_one_turn(t['text'], host['voice'], host.get('rate', '+2%'), sem=sem))
 
     results = await asyncio.gather(*tasks)
     combined = bytearray()
