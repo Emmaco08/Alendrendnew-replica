@@ -33,21 +33,21 @@ from flask import current_app
 from app.utils.story_quality import public_story_blocks, scrub_editorial_paragraph
 
 
-DEFAULT_VOICE_ID = 'en-US-AvaMultilingualNeural'
+DEFAULT_VOICE_ID = 'en-US-AvaNeural'
 
-# Flagship conversational Multilingual HD (Copilot-grade) & British BBC-style duos
+# Flagship conversational US & British BBC-style neural duos (fast, natural, zero 1006 drops)
 PODCAST_DUOS = {
     'studio_hd': {
         'id': 'studio_hd',
         'hosts_label': 'Maya & Liam',
-        'A': {'name': 'Maya', 'voice': 'en-US-AvaMultilingualNeural', 'rate': '+2%'},
-        'B': {'name': 'Liam', 'voice': 'en-US-AndrewMultilingualNeural', 'rate': '+2%'},
+        'A': {'name': 'Maya', 'voice': 'en-US-AvaNeural', 'rate': '+2%'},
+        'B': {'name': 'Liam', 'voice': 'en-US-AndrewNeural', 'rate': '+2%'},
     },
     'conversational_hd': {
         'id': 'conversational_hd',
         'hosts_label': 'Emma & Brian',
-        'A': {'name': 'Emma', 'voice': 'en-US-EmmaMultilingualNeural', 'rate': '+2%'},
-        'B': {'name': 'Brian', 'voice': 'en-US-BrianMultilingualNeural', 'rate': '+2%'},
+        'A': {'name': 'Emma', 'voice': 'en-US-EmmaNeural', 'rate': '+2%'},
+        'B': {'name': 'Brian', 'voice': 'en-US-BrianNeural', 'rate': '+2%'},
     },
     'british_desk': {
         'id': 'british_desk',
@@ -59,10 +59,10 @@ PODCAST_DUOS = {
 
 # Retained for backwards API compatibility
 VOICE_CATALOG: list[dict[str, str]] = [
-    {'id': 'en-US-AvaMultilingualNeural', 'short': 'maya', 'name': 'Maya', 'label': 'Maya · Studio Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
-    {'id': 'en-US-AndrewMultilingualNeural', 'short': 'liam', 'name': 'Liam', 'label': 'Liam · Senior Analyst', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
-    {'id': 'en-US-EmmaMultilingualNeural', 'short': 'emma', 'name': 'Emma', 'label': 'Emma · Newsroom Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
-    {'id': 'en-US-BrianMultilingualNeural', 'short': 'brian', 'name': 'Brian', 'label': 'Brian · Culture & Policy', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
+    {'id': 'en-US-AvaNeural', 'short': 'maya', 'name': 'Maya', 'label': 'Maya · Studio Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
+    {'id': 'en-US-AndrewNeural', 'short': 'liam', 'name': 'Liam', 'label': 'Liam · Senior Analyst', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
+    {'id': 'en-US-EmmaNeural', 'short': 'emma', 'name': 'Emma', 'label': 'Emma · Newsroom Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
+    {'id': 'en-US-BrianNeural', 'short': 'brian', 'name': 'Brian', 'label': 'Brian · Culture & Policy', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
     {'id': 'en-GB-SoniaNeural', 'short': 'clara', 'name': 'Clara', 'label': 'Clara · London Desk', 'accent': 'British', 'gender': 'Female', 'role': 'Lead Host'},
     {'id': 'en-GB-RyanNeural', 'short': 'ryan', 'name': 'Ryan', 'label': 'Ryan · London Analyst', 'accent': 'British', 'gender': 'Male', 'role': 'Co-Host'},
 ]
@@ -359,6 +359,7 @@ def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int 
 
 
 def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any], max_tokens: int = 1400, max_turns: int = 14) -> list[dict[str, str]]:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     from app.models.setting import SiteSetting
     from app.utils.ai_newsroom import NVIDIA_BASE_URL, NVIDIA_RECOMMENDED_MODELS, _model_extra_kwargs, get_nvidia_api_key
 
@@ -371,45 +372,57 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
     if not api_key:
         return []
 
-    # Qwen4 35B delivers the fastest clean JSON + lively conversational podcast dialogue (~8–11s),
-    # with Nemotron Super 120B & Lightning 30B as backups.
-    models = [
-        ('qwen/qwen4-35b-a3b', 15),
-        ('nvidia/nemotron-3.5-super-vl-120b-a12b', 14),
-        ('nvidia/nemotron-3.5-lightning-30b-a3b', 12),
+    race_models = [
+        m for m in ('qwen/qwen4-35b-a3b', 'nvidia/nemotron-3.5-super-vl-120b-a12b')
+        if m in NVIDIA_RECOMMENDED_MODELS
     ]
-    for cand, timeout_s in models:
-        if cand not in NVIDIA_RECOMMENDED_MODELS:
-            continue
-        try:
-            payload = json.dumps({
-                'model': cand,
-                'messages': [
-                    {'role': 'system', 'content': sys_prompt},
-                    {'role': 'user', 'content': usr_prompt},
-                ],
-                'temperature': 0.72,
-                'max_tokens': max_tokens,
-                **_model_extra_kwargs(cand),
-            }).encode('utf-8')
-            req = urllib.request.Request(
-                f'{NVIDIA_BASE_URL}/chat/completions',
-                data=payload,
-                method='POST',
-                headers={
-                    'Authorization': f'Bearer {api_key}',
-                    'Content-Type': 'application/json',
-                },
-            )
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
-            turns = _parse_dialogue_turns(content, duo, max_turns=max_turns)
-            if turns:
-                return turns
-        except Exception:
-            continue
-    return []
+    if not race_models:
+        race_models = list(NVIDIA_RECOMMENDED_MODELS[:2])
+
+    def _invoke(cand: str) -> list[dict[str, str]]:
+        payload = json.dumps({
+            'model': cand,
+            'messages': [
+                {'role': 'system', 'content': sys_prompt},
+                {'role': 'user', 'content': usr_prompt},
+            ],
+            'temperature': 0.72,
+            'max_tokens': max_tokens,
+            **_model_extra_kwargs(cand),
+        }).encode('utf-8')
+        req = urllib.request.Request(
+            f'{NVIDIA_BASE_URL}/chat/completions',
+            data=payload,
+            method='POST',
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type': 'application/json',
+            },
+        )
+        with urllib.request.urlopen(req, timeout=14) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
+        return _parse_dialogue_turns(content, duo, max_turns=max_turns)
+
+    # Race both flagship NVIDIA models in parallel: first clean podcast script wins in ~6–10s!
+    ex = ThreadPoolExecutor(max_workers=len(race_models))
+    futures = [ex.submit(_invoke, cand) for cand in race_models]
+    winner: list[dict[str, str]] = []
+    try:
+        for fut in as_completed(futures, timeout=16):
+            try:
+                turns = fut.result()
+                if turns:
+                    winner = turns
+                    break
+            except Exception:
+                continue
+    except Exception:
+        pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+    return winner
 
 
 def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
@@ -614,10 +627,10 @@ def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_la
 
 
 _VOICE_FALLBACKS = {
-    'en-US-AvaMultilingualNeural': 'en-US-JennyNeural',
-    'en-US-AndrewMultilingualNeural': 'en-US-GuyNeural',
-    'en-US-EmmaMultilingualNeural': 'en-US-AriaNeural',
-    'en-US-BrianMultilingualNeural': 'en-US-ChristopherNeural',
+    'en-US-AvaNeural': 'en-US-JennyNeural',
+    'en-US-AndrewNeural': 'en-US-GuyNeural',
+    'en-US-EmmaNeural': 'en-US-AriaNeural',
+    'en-US-BrianNeural': 'en-US-ChristopherNeural',
     'en-GB-SoniaNeural': 'en-GB-LibbyNeural',
     'en-GB-RyanNeural': 'en-GB-ThomasNeural',
 }
@@ -652,8 +665,8 @@ async def _synth_one_turn(
     last_err: Exception | None = None
     attempts = [
         (voice_id, 0.0),
-        (voice_id, 0.4),
-        (_VOICE_FALLBACKS.get(voice_id, voice_id), 0.9),
+        (voice_id, 0.3),
+        (_VOICE_FALLBACKS.get(voice_id, voice_id), 0.6),
     ]
     for vid, delay_s in attempts:
         if delay_s:
@@ -661,16 +674,16 @@ async def _synth_one_turn(
         try:
             if sem is not None:
                 async with sem:
-                    return await _run_once(vid)
-            return await _run_once(vid)
+                    return await asyncio.wait_for(_run_once(vid), timeout=12.0)
+            return await asyncio.wait_for(_run_once(vid), timeout=12.0)
         except Exception as exc:
             last_err = exc
     raise last_err or RuntimeError('TTS synthesis failed after retries.')
 
 
 async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, Any]) -> tuple[bytes, float]:
-    """Synthesize two-host turns with bounded concurrency (max 4 sockets) and automatic retry."""
-    sem = asyncio.Semaphore(4)
+    """Synthesize two-host turns with bounded concurrency (max 6 sockets), 12s per-turn timeout, and automatic retry."""
+    sem = asyncio.Semaphore(6)
     tasks = []
     for t in turns:
         host = duo['B'] if t['speaker'] == 'B' else duo['A']

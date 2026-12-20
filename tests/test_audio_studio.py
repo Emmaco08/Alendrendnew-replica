@@ -121,10 +121,11 @@ def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, a
 
     with app.app_context():
         art = Article.query.first()
-        # Uses ultra-natural Multilingual HD duo (never robotic en-NG!)
+        # Uses ultra-natural US/UK conversational neural duo (never robotic en-NG!)
         duo = narrator.select_podcast_duo(art)
         assert duo['hosts_label'] in ('Maya & Liam', 'Emma & Brian')
-        assert 'MultilingualNeural' in duo['A']['voice']
+        assert duo['A']['voice'].startswith(('en-US-', 'en-GB-'))
+        assert 'en-NG-' not in duo['A']['voice'] and 'en-NG-' not in duo['B']['voice']
         # UK/European story chooses British desk duo Clara & Ryan
         uk_art = SimpleNamespace(id=5, title='Premier League: Arsenal beat Chelsea in London', subtitle='', ai_summary='', category=None)
         assert narrator.select_podcast_duo(uk_art)['hosts_label'] == 'Clara & Ryan'
