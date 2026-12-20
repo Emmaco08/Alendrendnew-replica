@@ -584,7 +584,11 @@ def _extract_editorial_video(html: str, scope_html: str, article_url: str, fallb
     """Extract a real playable editorial video (YouTube, Vimeo, Dailymotion, or MP4) without picking ad/footer videos."""
     def _clean_vid(raw_u: str) -> str:
         u = unescape((raw_u or "").replace("\\/", "/")).strip()
-        if not u or any(b in u.lower() for b in ("doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain")):
+        u_low = u.lower()
+        if not u or any(b in u_low for b in ("doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain")):
+            return ""
+        # Never pick site-wide autoplaying muted 24/7 live-TV sidebar/header widgets!
+        if "autoplay=1" in u_low and "mute=1" in u_low:
             return ""
         m_yt = _YT_ID_RE.search(u)
         if m_yt:
@@ -608,20 +612,19 @@ def _extract_editorial_video(html: str, scope_html: str, article_url: str, fallb
     for zone in (scope_html,):
         if not zone:
             continue
-        # Lazy or eager iframe embeds
-        for im in re.finditer(r'<iframe\b[^>]*(?:data-lazy-src|data-src|data-litespeed-src|src)=["\']([^"\']+)["\']', zone, flags=re.I):
+        # Strip sidebar/aside blocks from scope before searching for embedded videos
+        clean_zone = re.sub(r'<aside\b[^>]*>.*?</aside>', ' ', zone, flags=re.I | re.S)
+        for im in re.finditer(r'<iframe\b[^>]*(?:data-lazy-src|data-src|data-litespeed-src|src)=["\']([^"\']+)["\']', clean_zone, flags=re.I):
             c = _clean_vid(im.group(1))
             if c:
                 return c
-        # Direct YouTube / Vimeo / Dailymotion links inside article body
         for rx in (_YT_ID_RE, _VIMEO_RE, _DM_RE):
-            m = rx.search(zone)
+            m = rx.search(clean_zone)
             if m:
                 c = _clean_vid(m.group(0))
                 if c:
                     return c
-        # Direct HTML5 video/source MP4 inside article body
-        for vm in re.finditer(r'<(?:video|source)\b[^>]*(?:data-src|src)=["\']([^"\']+)["\']', zone, flags=re.I):
+        for vm in re.finditer(r'<(?:video|source)\b[^>]*(?:data-src|src)=["\']([^"\']+)["\']', clean_zone, flags=re.I):
             c = _clean_vid(vm.group(1))
             if c:
                 return c
@@ -643,10 +646,10 @@ def _extract_editorial_video(html: str, scope_html: str, article_url: str, fallb
             if c:
                 return c
 
-    # 4. Page-wide MP4/YouTube fallback for known broadcast/video news domains
+    # 4. Direct story-specific MP4 / Vimeo fallback for broadcast desks (never site-wide YouTube live widgets)
     host = urllib.parse.urlsplit(article_url).netloc.lower()
-    if any(d in host for d in ("arise.tv", "channelstv.com", "tvcnews.tv", "dw.com", "theguardian.com", "sky.com", "france24.com", "euronews.com")):
-        for rx in (_YT_ID_RE, _VIMEO_RE, _MP4_RE):
+    if any(d in host for d in ("dw.com", "theguardian.com", "sky.com", "france24.com", "euronews.com")):
+        for rx in (_VIMEO_RE, _MP4_RE):
             m = rx.search(html)
             if m:
                 c = _clean_vid(m.group(0))
@@ -770,6 +773,7 @@ class _EditorialImageExtractor(HTMLParser):
         t = tag.lower()
         if t == "figcaption" and self._fig_img_idx is not None and self._caption_buf:
             cap = re.sub(r"\s+", " ", unescape("".join(self._caption_buf))).strip()
+            cap = re.sub(r"^(?:Image\s+caption\s*,\s*|Photo\s+caption\s*:\s*)", "", cap, flags=re.I).strip()
             if cap and not _AD_IMAGE_TEXT_RE.search(cap) and len(cap) <= 220:
                 self.images[self._fig_img_idx]["caption"] = cap
             elif cap and _AD_IMAGE_TEXT_RE.search(cap):
