@@ -116,79 +116,107 @@ def audio():
 
 @main_bp.route('/')
 def index():
-    """BBC / CNN / CGTN broadcast front page with 1:2:1 hero, tabbed wire/most-read, dark band, and 4-col desk matrix."""
-    # Front-page featured pool (1 center lead + 2 left-rail stories + 6 right-rail wire)
-    hero_articles = (
+    """BBC broadcast front page with 1:2:1 hero, truly latest rail + distinct Most Read, Only from PSG features, dark Spotlight, and zero-repetition desks."""
+    from sqlalchemy import func
+    from app.utils.search import get_smart_related_stories
+
+    # 1. HERO TOP 3 (1 Center Lead + 2 Left Rail Cards): Breaking / Featured newest top stories
+    hero_top = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.is_featured == True)
-        .order_by(Article.published_at.desc(), Article.id.desc())
-        .limit(9)
+        .order_by(Article.is_breaking.desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(3)
         .all()
     )
-
-    if len(hero_articles) < 9:
-        seen = [a.id for a in hero_articles]
-        filler = (
+    if len(hero_top) < 3:
+        seen_top = [a.id for a in hero_top]
+        filler_top = (
             Article.query
             .filter(Article.status == 'published')
-            .filter(~Article.id.in_(seen) if seen else True)
+            .filter(~Article.id.in_(seen_top) if seen_top else True)
             .order_by(Article.published_at.desc(), Article.id.desc())
-            .limit(9 - len(hero_articles))
+            .limit(3 - len(hero_top))
             .all()
         )
-        hero_articles.extend(filler)
+        hero_top.extend(filler_top)
 
-    lead = hero_articles[0] if hero_articles else None
-    left_stories = hero_articles[1:3] if len(hero_articles) > 1 else []
-    wire_stories = hero_articles[3:9] if len(hero_articles) > 3 else []
+    lead = hero_top[0] if hero_top else None
+    left_stories = hero_top[1:3] if len(hero_top) > 1 else []
+    exclude = [a.id for a in hero_top]
 
-    exclude = [a.id for a in hero_articles]
-
-    # Developing / Related links directly under the center lead (CNN/BBC lead package)
+    # 2. Developing / Topically Related links directly under the Center Hero Lead
     lead_related = []
     if lead:
-        if lead.category_id:
-            lead_related = (
-                Article.query
-                .filter(Article.status == 'published')
-                .filter(Article.category_id == lead.category_id)
-                .filter(~Article.id.in_(exclude) if exclude else True)
-                .order_by(Article.published_at.desc(), Article.id.desc())
-                .limit(3)
-                .all()
-            )
-        if len(lead_related) < 3:
-            rel_exclude = exclude + [a.id for a in lead_related]
-            extra_rel = (
-                Article.query
-                .filter(Article.status == 'published')
-                .filter(~Article.id.in_(rel_exclude) if rel_exclude else True)
-                .order_by(Article.published_at.desc(), Article.id.desc())
-                .limit(3 - len(lead_related))
-                .all()
-            )
-            lead_related.extend(extra_rel)
+        lead_related = get_smart_related_stories(lead, limit=3, exclude_ids=exclude)
         exclude.extend([a.id for a in lead_related])
 
-    # Most Read ranked list for the CGTN/BBC tabbed right rail
-    most_read = _get_most_read_articles(limit=6)
-
-    # Slim broadcast Trending strip (top 4 developing headlines)
-    trending_stories = (wire_stories[:4] if len(wire_stories) >= 4 else hero_articles[:4])
-
-    # Only from PSG Global Media — BBC signature 2-column large feature showcase
-    only_from_psg = (
+    # 3. RIGHT RAIL "LATEST" TAB (beside Most Read): STRICTLY the 6 NEWEST published stories across all desks!
+    wire_stories = (
         Article.query
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(exclude) if exclude else True)
-        .order_by(Article.is_featured.desc(), Article.published_at.desc())
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(6)
+        .all()
+    )
+    exclude.extend([a.id for a in wire_stories])
+
+    # 4. RIGHT RAIL "MOST READ" TAB: Top-read stories excluding Hero & Latest rail so zero repetition!
+    most_read = _get_most_read_articles(limit=6, exclude_ids=exclude, days=14)
+    if len(most_read) < 6:
+        mr_seen = exclude + [a.id for a in most_read]
+        most_read.extend(
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(~Article.id.in_(mr_seen) if mr_seen else True)
+            .order_by(Article.published_at.desc(), Article.id.desc())
+            .limit(6 - len(most_read))
+            .all()
+        )
+    # Note: do NOT block category desks permanently on low-traffic sites if pool is tiny,
+    # but keep homepage bands distinct whenever enough stories exist.
+    most_read_ids = [a.id for a in most_read]
+
+    hero_articles = list(hero_top) + list(wire_stories)
+    trending_stories = wire_stories[:4] if len(wire_stories) >= 4 else hero_top[:4]
+
+    # 5. "ONLY FROM PSG GLOBAL MEDIA" (2 signature large BBC cards):
+    # Curated specifically for in-depth Features, Analysis, Explainers & Opinion pieces!
+    only_from_psg = (
+        Article.query
+        .filter(Article.status == 'published')
+        .filter(Article.content_type.in_(['feature', 'article', 'opinion']))
+        .filter(~Article.id.in_(exclude + most_read_ids) if (exclude or most_read_ids) else True)
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(2)
         .all()
     )
+    if len(only_from_psg) < 2:
+        ofp_seen = exclude + most_read_ids + [a.id for a in only_from_psg]
+        extra_ofp = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.is_editors_pick == True)
+            .filter(~Article.id.in_(ofp_seen) if ofp_seen else True)
+            .order_by(Article.published_at.desc(), Article.id.desc())
+            .limit(2 - len(only_from_psg))
+            .all()
+        )
+        only_from_psg.extend(extra_ofp)
+    if len(only_from_psg) < 2:
+        ofp_seen = exclude + [a.id for a in only_from_psg]
+        only_from_psg.extend(
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(~Article.id.in_(ofp_seen) if ofp_seen else True)
+            .order_by(Article.is_editors_pick.desc(), Article.published_at.desc(), Article.id.desc())
+            .limit(2 - len(only_from_psg))
+            .all()
+        )
     exclude.extend([a.id for a in only_from_psg])
 
-    # Latest News — 4-column top stories strip
+    # 6. "LATEST NEWS" — 4-column BBC strip (next 4 newest stories — zero duplicates!)
     latest_news = (
         Article.query
         .filter(Article.status == 'published')
@@ -199,10 +227,11 @@ def index():
     )
     exclude.extend([a.id for a in latest_news])
 
-    # Audio Headlines Briefing (top 5 headlines for built-in Web Speech News Briefing player)
-    audio_briefing = _briefing(hero_articles[:5])
+    # 7. Homepage Daily Podcast Show metadata (top 5 freshest/biggest stories for multi-story roundup podcast)
+    top_for_audio = (hero_top + wire_stories)[:5]
+    audio_briefing = _briefing(top_for_audio)
 
-    # Editor's Picks (full-bleed dark broadcast Spotlight showcase — topped up to 4)
+    # 8. "MUST READ & SPOTLIGHT" — Full-bleed dark #141414 BBC band (4 distinct Editor's Picks / high-interest stories)
     editors_picks = (
         Article.query
         .filter(Article.status == 'published')
@@ -222,26 +251,24 @@ def index():
             Article.query
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(exclude) if exclude else True)
-            .order_by(Article.is_featured.desc(), Article.published_at.desc())
+            .order_by(Article.is_featured.desc(), Article.published_at.desc(), Article.id.desc())
             .limit(4 - len(spotlight_stories))
             .all()
         )
         spotlight_stories.extend(extra_spot)
         exclude.extend([a.id for a in extra_spot])
 
-    # Category desk sections
+    # 9. Category desk sections (strictly excluding every article already displayed above — ZERO repetition!)
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
 
-    # Fetch four recent headlines per desk in one query.
-    from sqlalchemy import func
     ranked = (Article.query.with_entities(
         Article.id,
         func.row_number().over(
             partition_by=Article.category_id,
             order_by=(Article.published_at.desc(), Article.id.desc())
         ).label('rank')
-    ).filter(Article.status == 'published', ~Article.id.in_(exclude)).subquery())
+    ).filter(Article.status == 'published', ~Article.id.in_(exclude) if exclude else True).subquery())
     rows = (Article.query.join(ranked, Article.id == ranked.c.id)
             .filter(ranked.c.rank <= 4).order_by(ranked.c.rank).all())
     by_category = {}
@@ -251,7 +278,6 @@ def index():
         if cat.id in by_category:
             category_sections.append({'category': cat, 'articles': by_category[cat.id]})
 
-    # First 4 active desks form the BBC 4-column Category Matrix; rest form asymmetric feature bands
     matrix_sections = category_sections[:4]
     feature_sections = category_sections[4:]
 
@@ -280,7 +306,9 @@ def index():
 
 @main_bp.route('/article/<slug>')
 def article(slug):
-    """Single article page with sticky Most Read + Desk Latest sidebar."""
+    """Single article page with smart topical mid-story & after-story Related News and zero duplicates."""
+    from app.utils.search import get_smart_related_stories
+
     article = Article.query.filter_by(slug=slug).first_or_404()
 
     if article.status != 'published':
@@ -292,20 +320,31 @@ def article(slug):
     from app.utils.tracking import track_article_view
     track_article_view(article.id)
 
-    related = get_related_by_category(article, limit=1)
-    most_read = _get_most_read_articles(limit=5, exclude_ids=[article.id])
-
-    desk_latest = []
-    if article.category_id:
-        desk_latest = (
+    # Smart topical matching — zero overlap between Mid-Story Related, After-Story Related, and More From PSG!
+    smart_related = get_smart_related_stories(article, limit=5, exclude_ids=[article.id])
+    inline_related = smart_related[:2]
+    after_related = smart_related[2:5]
+    if len(after_related) < 3:
+        used_rel = [article.id] + [a.id for a in inline_related] + [a.id for a in after_related]
+        after_related.extend(
             Article.query
             .filter(Article.status == 'published')
-            .filter(Article.category_id == article.category_id)
-            .filter(Article.id != article.id)
+            .filter(~Article.id.in_(used_rel))
             .order_by(Article.published_at.desc(), Article.id.desc())
-            .limit(4)
+            .limit(3 - len(after_related))
             .all()
         )
+
+    used_below = [article.id] + [a.id for a in inline_related] + [a.id for a in after_related]
+    more_stories = (
+        Article.query
+        .filter(Article.status == 'published')
+        .filter(~Article.id.in_(used_below))
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(5)
+        .all()
+    )
+    most_read = _get_most_read_articles(limit=5, exclude_ids=[article.id])
 
     prev_article = None
     next_article = None
@@ -327,8 +366,6 @@ def article(slug):
             .first()
         )
 
-    # AI Desk already records the original reporting link. Only use it for the
-    # matching credit; editors may have replaced the photo or its attribution.
     photo_credit_url = None
     if article.featured_image and article.featured_image_credit:
         from urllib.parse import urlsplit
@@ -349,9 +386,10 @@ def article(slug):
         'article.html',
         photo_credit_url=photo_credit_url,
         article=article,
-        related=related,
+        related=inline_related,
+        desk_latest=after_related,
+        more_stories=more_stories,
         most_read=most_read,
-        desk_latest=desk_latest,
         prev_article=prev_article,
         next_article=next_article
     )

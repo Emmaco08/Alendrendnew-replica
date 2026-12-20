@@ -42,14 +42,74 @@ _NEWSROOM_CREDIT_RE = re.compile(
     re.I,
 )
 
+# Inline advert / promo / rival-outlet spam glued onto the end of sentences
+_INLINE_JUNK_SPLIT_RE = re.compile(
+    r'(?:'
+    r'(?:\s*Advertisement){1,3}\s*$'
+    r'|\s*Make\s+PUNCH\s+part\s+of\b.*$'
+    r'|\s*Follow\s+(?:The\s+)?(?:Punch|Vanguard|Premium\s+Times|Daily\s+Post|Channels|Guardian|BBC|CNN)\b.*$'
+    r'|\s*Stay\s+(?:informed|in\s+the\s+know)[\s—–-]+(?:and\s+ahead|fast\.|get\s+instant).*$'
+    r'|\s*(?:Read\s+Also|Also\s+Read|Related\s+News|Related\s+Stories|See\s+Also|More\s+on\s+this\s+story)\s*:.*$'
+    r'|\s*Photo\s+credit\s*:.*$'
+    r'|\s*Image\s+source\s*[,:].*$'
+    r'|\s*Kindly\s+share\s+this\s+story\b.*$'
+    r')',
+    re.I | re.S,
+)
+
+# Whole paragraphs that are adverts, affiliate spam, newsletter plugs, or other sites' related-link teasers
+_DROP_PARAGRAPH_RE = re.compile(
+    r'(?:'
+    r'^\s*(?:read\s+also|also\s+read|read\s+more|also\s+watch|see\s+also|related\s+(?:news|stories|articles|topics|posts)|'
+    r'more\s+on\s+this\s+story|more\s+from\s+(?:bbc|cnn|punch|vanguard|guardian|channels|sky)|'
+    r'share\s+this|subscribe\s+to|sign\s+(?:in|up)\s+(?:to|for)|continue\s+reading|'
+    r'advertisement|sponsored\s+content|promoted\s+content|all\s+rights\s+reserved|'
+    r'follow\s+us\s+on|read\s+the\s+full\s+story|click\s+here|photo\s+credit|image\s+source|file\s+photo|'
+    r'watch\s+live|listen\s+live|watch\s*:|listen\s*:|live\s+text)\b'
+    r'|news\s+flash\s*:\s*nigerians\s+can\s+now\s+earn'
+    r'|profitable\s+forex\s*,\s*crypto\s+and\s+binary\s+trading'
+    r'|premium\s+domains\s*,\s*monthly\s+salary\s+is\s+no\s+longer\s+enough'
+    r'|manage\s+your\s+forex\s*,\s*cryptocurrency\s+and\s+binary\s+options'
+    r'|follow\s+the\s+punch\s+newspaper\s+on\s+whatsapp'
+    r'|join\s+our\s+(?:whatsapp|telegram)\s+channel'
+    r'|punch\s+news\s+app\b|download\s+the\s+(?:bbc|punch|vanguard|channels|cnn)\s+(?:news\s+)?app'
+    r'|download\s+now\s+and\s+never\s+miss\s+a\s+beat'
+    r'|bbc\s+is\s+not\s+responsible\s+for\s+the\s+content\s+of\s+external\s+sites'
+    r'|get\s+the\s+latest\s+(?:breaking\s+)?news\s+delivered\s+to\s+your\s+inbox'
+    r'|sign\s+up\s+for\s+(?:our|the)\s+(?:free\s+)?(?:morning|daily|weekly)?\s*newsletter'
+    r'|you\s+may\s+also\s+(?:like|be\s+interested\s+in)\b'
+    r'|kindly\s+share\s+this\s+story'
+    r'|copyright\s*©|©\s*\d{4}\s+(?:punch|vanguard|bbc|cnn|channels|premium\s+times|thisday|guardian)'
+    r')',
+    re.I,
+)
+
+
+def scrub_editorial_paragraph(text: str) -> str:
+    """Strip inline adverts, newsletter plugs, and rival-site related links from prose."""
+    cleaned = _plain(text)
+    if not cleaned:
+        return ''
+    if _NEWSROOM_CREDIT_RE.search(cleaned) or _DROP_PARAGRAPH_RE.search(cleaned):
+        return ''
+    # Remove glued ad markers like '...Nigeria.”AdvertisementAdvertisement'
+    cleaned = re.sub(r'(?<=[.!?…”"\'\)])\s*(?:Advertisement)+(?=\s|$)', '', cleaned, flags=re.I)
+    cleaned = _INLINE_JUNK_SPLIT_RE.sub('', cleaned).strip()
+    if not cleaned or _DROP_PARAGRAPH_RE.search(cleaned):
+        return ''
+    return cleaned
+
 
 def public_story_blocks(blocks):
     for block in blocks or ():
         if not isinstance(block, dict):
             continue
         kind = block.get('type')
-        if kind == 'paragraph' and _NEWSROOM_CREDIT_RE.search(_plain(block.get('content'))):
-            continue
+        if kind == 'paragraph':
+            raw_content = block.get('content')
+            plain = _plain(raw_content)
+            if _NEWSROOM_CREDIT_RE.search(plain) or _DROP_PARAGRAPH_RE.search(plain):
+                continue
         if kind in ('quote', 'pullquote'):
             text = block.get('text' if kind == 'quote' else 'content')
             if not _plain(text) or is_quote_placeholder(text):
@@ -60,17 +120,18 @@ def public_story_blocks(blocks):
 
 
 _SKIP_TAGS = frozenset({'aside', 'footer', 'header', 'nav', 'script', 'style', 'template',
-                       'iframe', 'noscript', 'form', 'svg', 'button', 'dialog'})
+                       'iframe', 'noscript', 'form', 'svg', 'button', 'dialog', 'figure', 'figcaption'})
 _VOID_TAGS = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
                        'meta', 'param', 'source', 'track', 'wbr'})
 _NON_EDITORIAL = re.compile(
-    r'(?:^|[\s_-])(?:advertisement|adslot|adsbygoogle|sponsored|recommendations|related-stories|related-articles|cookie-banner|'
-    r'comment-section|newsletter-signup|signup-wall|paywall-content|paywalled-content|registration-wall)(?:$|[\s_-])', re.I
+    r'(?:^|[\s_-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?box|ad-?wrap|ad-?container|adsbygoogle|dfp|taboola|outbrain|mgid|'
+    r'sponsored|promoted|promo|recommendations|recommended|related|also-?read|read-?also|read-?more|more-?stories|more-?on|'
+    r'see-?also|trending|most-?read|popular-?posts|cookie-?banner|comment-?section|comments|newsletter|subscribe|signup|sign-?up|'
+    r'paywall-?content|paywalled-?content|registration-?wall|whatsapp|telegram|social-?share|share-?bar|share-?buttons|'
+    r'author-?bio|author-?box|post-?tags|tag-?list|topic-?list|breadcrumb|widget|sidebar|inline-?link|links-?list|'
+    r'media-?caption|image-?caption|caption)(?:$|[\s_-])', re.I
 )
-_BOILERPLATE = re.compile(
-    r'^(?:read more\b|also read\b|related articles\b|also watch\b|share this\b|subscribe to\b|sign (?:in|up) to\b|'
-    r'continue reading\b|advertisement\b|all rights reserved\b|follow us\b|read the full story\b|click here\b)', re.I
-)
+_BOILERPLATE = _DROP_PARAGRAPH_RE
 
 
 class _StoryReader(HTMLParser):
@@ -89,11 +150,12 @@ class _StoryReader(HTMLParser):
         if tag == 'p' and self.stack and self.stack[-1]['tag'] == 'p':
             self.handle_endtag('p')
         attrs = dict(attrs)
+        attr_blob = f"{attrs.get('class') or ''} {attrs.get('id') or ''} {attrs.get('data-component') or ''} {attrs.get('data-testid') or ''}"
         hidden = (
             (bool(self.stack) and self.stack[-1]['hidden']) or tag in _SKIP_TAGS
             or 'hidden' in attrs or attrs.get('aria-hidden') == 'true'
             or bool(re.search(r'(?:display\s*:\s*none|visibility\s*:\s*hidden)', attrs.get('style') or '', re.I))
-            or bool(_NON_EDITORIAL.search(f"{attrs.get('class') or ''} {attrs.get('id') or ''}"))
+            or bool(_NON_EDITORIAL.search(attr_blob))
         )
         section = self.stack[-1]['section'] if self.stack else 0
         if not hidden and tag in ('article', 'main'):
@@ -121,9 +183,9 @@ class _StoryReader(HTMLParser):
             if self.stack[i]['tag'] == tag:
                 for frame in self.stack[i:]:
                     if not frame['hidden'] and frame['tag'] in ('p', 'blockquote'):
-                        text = _plain(''.join(frame['text']))
+                        text = scrub_editorial_paragraph(''.join(frame['text']))
                         cite = _plain(''.join(frame['citation']))
-                        if len(_words(text)) >= 6 and not _BOILERPLATE.search(text):
+                        if len(_words(text)) >= 6:
                             self.sections[frame['section']][1].append((text, cite))
                 del self.stack[i:]
                 break
@@ -413,8 +475,8 @@ def extract_jsonld_article_body(html: str) -> list[tuple[str, str]]:
     out = []
     seen = set()
     for p in parts[:MAX_SOURCE_PARAGRAPHS]:
-        cleaned = _plain(p)
-        if not cleaned or _BOILERPLATE.search(cleaned):
+        cleaned = scrub_editorial_paragraph(p)
+        if not cleaned:
             continue
         key = tuple(_words(cleaned))
         if len(key) < 6 or key in seen:
@@ -424,11 +486,19 @@ def extract_jsonld_article_body(html: str) -> list[tuple[str, str]]:
     return out
 
 
+_PROMO_HEADING_RE = re.compile(
+    r'^(?:related\s+(?:topics|stories|news|articles)|more\s+on\s+this\s+story|more\s+from\b|'
+    r'read\s+(?:also|more)|also\s+read|see\s+also|watch\s*:|listen\s*:|advertisement|sponsored)\b',
+    re.I,
+)
+
+
 def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
     """
     Sanitize AI-fine-tuned or verbatim source blocks without discarding valid reporting.
-    Removes editorial quote placeholders, boilerplate credits, duplicates, and raw HTML tags,
-    while preserving rich paragraphs, subheadings, and genuine source quotations.
+    Removes editorial quote placeholders, adverts, rival-outlet related links, boilerplate
+    credits, dangling trailing headings, duplicates, and raw HTML tags, while preserving
+    rich paragraphs, subheadings, and genuine source quotations.
     """
     authentic = {
         q['quote_id']: q
@@ -454,7 +524,7 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
                     seen_quotes.add(qkey)
                     clean.append({'type': 'quote', 'text': ev['text'], 'attribution': ev['attribution']})
                 continue
-            qtext = _plain(b.get('text') or b.get('content')).strip('“”" ')
+            qtext = scrub_editorial_paragraph(b.get('text') or b.get('content')).strip('“”" ')
             attr = _plain(b.get('attribution')).strip('—–- ')
             if not qtext or is_quote_placeholder(qtext) or len(_words(qtext)) < 4:
                 continue
@@ -473,14 +543,17 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
         if kind not in ('paragraph', 'heading'):
             continue
 
-        text = _plain(b.get('content'))
-        if not text or is_quote_placeholder(text) or _NEWSROOM_CREDIT_RE.search(text) or _BOILERPLATE.search(text):
+        text = scrub_editorial_paragraph(b.get('content'))
+        if not text or is_quote_placeholder(text):
             continue
         tokens = _words(text)
         if kind == 'heading':
-            if len(tokens) < 2 or len(text) > 130:
+            if len(tokens) < 2 or len(text) > 120 or _PROMO_HEADING_RE.search(text):
                 continue
-            clean.append({'type': 'heading', 'content': text})
+            # Never start an article with a heading or place two headings back-to-back
+            if not clean or clean[-1]['type'] == 'heading':
+                continue
+            clean.append({'type': 'heading', 'content': escape(text, quote=False)})
             continue
 
         if len(tokens) < 6:
@@ -490,6 +563,10 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
             continue
         seen_paras.append(tokens)
         clean.append({'type': 'paragraph', 'content': escape(text, quote=False)})
+
+    # Never leave a dangling heading at the very bottom of an article (e.g. scraped related link!)
+    while clean and clean[-1]['type'] == 'heading':
+        clean.pop()
 
     return clean
 

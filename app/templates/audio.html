@@ -12,12 +12,12 @@
                         <span class="bbc-audio-brand-tag">AUDIO</span>
                     </div>
                     <h1>News Podcasts</h1>
-                    <p>Two-host studio discussions breaking down the biggest stories across Nigeria, Africa and the world.</p>
+                    <p>Press play for our daily studio round-up of today’s top stories, or pick any headline below for a deeper two-host discussion.</p>
                 </div>
                 {% if audio_briefing %}
                 <button type="button" class="bbc-audio-playall" id="audio-play-all-btn">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2L20 12 7 19.8Z"/></svg>
-                    <span>Play Latest</span>
+                    <span>Play Daily Show</span>
                 </button>
                 {% endif %}
             </div>
@@ -25,6 +25,7 @@
             {% if audio_briefing %}
             <div class="bbc-audio-deck-wrap">
                 {% set audio_hub = true %}
+                {% set is_roundup = true %}
                 {% include 'partials/player.html' %}
             </div>
             {% endif %}
@@ -42,9 +43,9 @@
     </nav>
 
     <!-- Clean BBC Sounds Episode List -->
-    <section class="psg-container bbc-audio-queue" aria-label="Latest podcast episodes">
+    <section class="psg-container bbc-audio-queue" aria-label="Story deep-dive podcasts">
         <div class="bbc-audio-queue-head">
-            <h2>{% if active_desk %}{{ active_desk|title }}{% else %}Latest Episodes{% endif %}</h2>
+            <h2>{% if active_desk %}{{ active_desk|title }} Episodes{% else %}Story Deep-Dives{% endif %}</h2>
         </div>
 
         <ol class="audio-ep-list">

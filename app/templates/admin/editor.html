@@ -158,15 +158,18 @@
                 <!-- Front-Page & Breaking Placement -->
                 <div class="ed-insp-box">
                     <h3 class="ed-insp-title">Front-Page Placement</h3>
-                    <label class="ed-toggle-row">
-                        <span>Hero Lead / Featured Pool</span>
+                    <p style="font-size:0.72rem;color:var(--nr-ink-muted);margin:0 0 0.5rem;line-height:1.45;">
+                        <strong>Standard News</strong> auto-appears in the right-rail <em>Latest</em> tab &amp; its desk. Choose <strong>Feature / Analysis / Opinion</strong> above to showcase in <em>Only from PSG Global Media</em>.
+                    </p>
+                    <label class="ed-toggle-row" title="Places story into the Top 3 Hero slots at the top of the homepage">
+                        <span>Hero Lead (Top 3 Front Page)</span>
                         <input type="checkbox" name="is_featured" {% if article and article.is_featured %}checked{% endif %}>
                     </label>
-                    <label class="ed-toggle-row">
-                        <span>Spotlight / Editor's Pick (Dark Band)</span>
+                    <label class="ed-toggle-row" title="Places story in the dark #141414 Must Read & Spotlight band">
+                        <span>Spotlight / Must Read (Dark Band)</span>
                         <input type="checkbox" name="is_editors_pick" {% if article and article.is_editors_pick %}checked{% endif %}>
                     </label>
-                    <label class="ed-toggle-row" style="color:var(--nr-crimson);">
+                    <label class="ed-toggle-row" style="color:var(--nr-crimson);" title="Shows urgent crimson Breaking Banner across the entire site">
                         <span>Breaking News Ticker Banner</span>
                         <input type="checkbox" name="is_breaking" id="is-breaking-toggle" {% if article and article.is_breaking %}checked{% endif %}>
                     </label>

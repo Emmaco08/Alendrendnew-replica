@@ -1,12 +1,20 @@
 """
-PSG Global Media — Ultra-Fast Two-Host AI News Podcast Engine & R2 Audio Cache.
+PSG Global Media — Ultra-Natural Human-Style Two-Host AI Podcast Studio & R2 Cache.
 
-Turns every news story into a natural, lively two-host studio podcast discussion
-(like BBC Global News Podcast — NOT robotic word-for-word reading) using:
-- Fast NVIDIA NIM conversational script generation (with instant fallback)
-- Parallel `asyncio.gather()` free Microsoft Edge Neural TTS synthesis (~1.2s!)
-- Auto-selected British (Clara & David) or Nigerian (Amaka & Tunde) presenter duos
-- Permanent Cloudflare R2 CDN MP3 caching for instant (<0.2s) repeat playback
+Delivers authentic, lively, unhurried studio podcast discussions using Microsoft's
+flagship conversational Multilingual HD & British Neural voices (zero robotic TTS):
+- Maya & Liam (en-US-AvaMultilingualNeural + en-US-AndrewMultilingualNeural)
+- Emma & Brian (en-US-EmmaMultilingualNeural + en-US-BrianMultilingualNeural)
+- Clara & Ryan (en-GB-SoniaNeural + en-GB-RyanNeural)
+
+Capabilities:
+1. Single-story deep-dive podcasts (~2.5–3.5 mins, 10–12 turns): real human host
+   introductions, natural chemistry & wit, balanced opinions, and online/social-media
+   public reactions.
+2. Daily Top-Stories Roundup Show (/api/audio/roundup, ~3–4 mins, 12–14 turns):
+   discusses the top 4–5 latest breaking & headline stories seamlessly in one show
+   for the homepage & /audio studio hero (without showing a single news title).
+3. Parallel asyncio.gather() synthesis + permanent Cloudflare R2 CDN MP3 caching.
 """
 
 from __future__ import annotations
@@ -22,46 +30,64 @@ from typing import Any
 
 from flask import current_app
 
-from app.utils.story_quality import public_story_blocks
+from app.utils.story_quality import public_story_blocks, scrub_editorial_paragraph
 
 
-DEFAULT_VOICE_ID = 'en-GB-SoniaNeural'
+DEFAULT_VOICE_ID = 'en-US-AvaMultilingualNeural'
 
+# Flagship conversational Multilingual HD (Copilot-grade) & British BBC-style duos
 PODCAST_DUOS = {
-    'global': {
-        'id': 'global',
-        'hosts_label': 'Clara & David',
-        'A': {'name': 'Clara', 'voice': 'en-GB-SoniaNeural', 'rate': '+4%'},
-        'B': {'name': 'David', 'voice': 'en-GB-RyanNeural', 'rate': '+4%'},
+    'studio_hd': {
+        'id': 'studio_hd',
+        'hosts_label': 'Maya & Liam',
+        'A': {'name': 'Maya', 'voice': 'en-US-AvaMultilingualNeural', 'rate': '+2%'},
+        'B': {'name': 'Liam', 'voice': 'en-US-AndrewMultilingualNeural', 'rate': '+2%'},
     },
-    'nigeria': {
-        'id': 'nigeria',
-        'hosts_label': 'Amaka & Tunde',
-        'A': {'name': 'Amaka', 'voice': 'en-NG-EzinneNeural', 'rate': '+4%'},
-        'B': {'name': 'Tunde', 'voice': 'en-NG-AbeoNeural', 'rate': '+4%'},
+    'conversational_hd': {
+        'id': 'conversational_hd',
+        'hosts_label': 'Emma & Brian',
+        'A': {'name': 'Emma', 'voice': 'en-US-EmmaMultilingualNeural', 'rate': '+2%'},
+        'B': {'name': 'Brian', 'voice': 'en-US-BrianMultilingualNeural', 'rate': '+2%'},
+    },
+    'british_desk': {
+        'id': 'british_desk',
+        'hosts_label': 'Clara & Ryan',
+        'A': {'name': 'Clara', 'voice': 'en-GB-SoniaNeural', 'rate': '+2%'},
+        'B': {'name': 'Ryan', 'voice': 'en-GB-RyanNeural', 'rate': '+2%'},
     },
 }
 
 # Retained for backwards API compatibility
 VOICE_CATALOG: list[dict[str, str]] = [
-    {'id': 'en-GB-SoniaNeural', 'short': 'clara', 'name': 'Clara', 'label': 'Clara · Studio Anchor', 'accent': 'British', 'gender': 'Female', 'role': 'Lead Host'},
-    {'id': 'en-GB-RyanNeural', 'short': 'david', 'name': 'David', 'label': 'David · Senior Analyst', 'accent': 'British', 'gender': 'Male', 'role': 'Co-Host'},
-    {'id': 'en-NG-EzinneNeural', 'short': 'amaka', 'name': 'Amaka', 'label': 'Amaka · Lagos Anchor', 'accent': 'Nigerian', 'gender': 'Female', 'role': 'Lead Host'},
-    {'id': 'en-NG-AbeoNeural', 'short': 'tunde', 'name': 'Tunde', 'label': 'Tunde · Abuja Analyst', 'accent': 'Nigerian', 'gender': 'Male', 'role': 'Co-Host'},
+    {'id': 'en-US-AvaMultilingualNeural', 'short': 'maya', 'name': 'Maya', 'label': 'Maya · Studio Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
+    {'id': 'en-US-AndrewMultilingualNeural', 'short': 'liam', 'name': 'Liam', 'label': 'Liam · Senior Analyst', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
+    {'id': 'en-US-EmmaMultilingualNeural', 'short': 'emma', 'name': 'Emma', 'label': 'Emma · Newsroom Host', 'accent': 'International HD', 'gender': 'Female', 'role': 'Lead Host'},
+    {'id': 'en-US-BrianMultilingualNeural', 'short': 'brian', 'name': 'Brian', 'label': 'Brian · Culture & Policy', 'accent': 'International HD', 'gender': 'Male', 'role': 'Co-Host'},
+    {'id': 'en-GB-SoniaNeural', 'short': 'clara', 'name': 'Clara', 'label': 'Clara · London Desk', 'accent': 'British', 'gender': 'Female', 'role': 'Lead Host'},
+    {'id': 'en-GB-RyanNeural', 'short': 'ryan', 'name': 'Ryan', 'label': 'Ryan · London Analyst', 'accent': 'British', 'gender': 'Male', 'role': 'Co-Host'},
 ]
 
 VOICE_MAP = {v['id']: v for v in VOICE_CATALOG}
 
-_NIGERIA_SIGNALS = (
-    'nigeria', 'nigerian', 'lagos', 'abuja', 'tinubu', 'cbn', 'naira', 'efcc',
-    'nnpc', 'pdp', 'apc', 'super eagles', 'nollywood', 'kano', 'port harcourt',
-    'ibadan', 'enugu', 'anambra', 'rivers state', 'edo state', 'benue', 'kaduna',
-    'dangote', 'afrobeats', 'inec', 'senate', 'nass', 'fct',
+_UK_EUROPE_SIGNALS = (
+    'uk ', 'britain', 'british', 'london', 'premier league', 'arsenal', 'chelsea', 'liverpool',
+    'manchester', 'england', 'scotland', 'wales', 'bbc', 'parliament', 'starmer', 'westminster',
+    'europe', 'eu ', 'france', 'germany', 'spain', 'italy', 'ukraine', 'romania', 'nato',
+    'champions league', 'la liga', 'barcelona', 'real madrid', 'alexandra palace',
+)
+
+_SERIOUS_TONE_SIGNALS = (
+    'killed', 'kills', 'dead', 'death', 'explosion', 'fire', 'crash', 'bomb', 'attack', 'war',
+    'murder', 'massacre', 'abduct', 'kidnap', 'earthquake', 'flood', 'tragedy', 'victims',
+    'hospital', 'mourning', 'died', 'assault', 'abuse', 'jailed', 'rape', 'terror', 'casualties',
 )
 
 _CURRENCY_RE = re.compile(
     r'([₦$£€])\s*(\d+(?:[.,]\d+)?)\s*(tn|trillion|bn|billion|m|million|k|thousand)?\b',
     re.IGNORECASE,
+)
+_NAIRA_PREFIX_RE = re.compile(
+    r'\bN(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(tn|trillion|bn|billion|m|million|k|thousand)?\b'
 )
 _CURRENCY_NAMES = {'₦': 'naira', '$': 'dollars', '£': 'pounds', '€': 'euros'}
 _SCALE_WORDS = {
@@ -70,6 +96,8 @@ _SCALE_WORDS = {
     'm': 'million', 'million': 'million',
     'k': 'thousand', 'thousand': 'thousand',
 }
+
+# Acronyms spoken letter-by-letter vs pronounceable agencies normalized to Title Case
 _ACRONYM_MAP = {
     'PSG': 'P. S. G.', 'CBN': 'C. B. N.', 'EFCC': 'E. F. C. C.', 'NNPC': 'N. N. P. C.',
     'NNPCL': 'N. N. P. C. Limited', 'NFF': 'N. F. F.', 'FCT': 'F. C. T.',
@@ -78,13 +106,31 @@ _ACRONYM_MAP = {
     'GDP': 'G. D. P.', 'CEO': 'C. E. O.', 'CFO': 'C. F. O.', 'AI': 'A. I.',
     'VAT': 'V. A. T.', 'FX': 'foreign exchange', 'NGN': 'naira',
     'USD': 'U. S. dollars', 'GBP': 'British pounds',
+    'NLC': 'N. L. C.', 'TUC': 'T. U. C.', 'PDP': 'P. D. P.', 'APC': 'A. P. C.',
+    'ADC': 'A. D. C.', 'LP': 'Labour Party', 'SSG': 'Secretary to the State Government',
+    'DSS': 'D. S. S.', 'NSCDC': 'Civil Defence Corps', 'CBCN': 'C. B. C. N.',
+    'NPFL': 'N. P. F. L.', 'PVCs': 'P. V. C.s', 'PVC': 'P. V. C.',
+    'NCDMB': 'Nigerian Content Board', 'NISO': 'N. I. S. O.',
+    'CNG': 'C. N. G.', 'LGA': 'local government area', 'LGAs': 'local government areas',
 }
 _ACRONYM_RE = re.compile(r'\b(' + '|'.join(re.escape(k) for k in _ACRONYM_MAP) + r')\b')
+
+# Pronounceable all-caps Nigerian & global names normalized so neural TTS reads them as words, not letters
+_SPOKEN_WORD_ACRONYMS = {
+    'FESTAC': 'Festac', 'LASEMA': 'Lasema', 'NIPCO': 'Nipco', 'INEC': 'Inek',
+    'ASUU': 'Asuu', 'NANS': 'Nans', 'NYSC': 'N. Y. S. C.', 'AFCON': 'Afcon',
+    'ECOWAS': 'Ecowas', 'NASS': 'National Assembly', 'YABATECH': 'Yabatech',
+    'OPEC': 'Opec', 'NATO': 'Nato', 'UNESCO': 'Unesco', 'UNICEF': 'Unicef',
+    'NAFDAC': 'Nafdac', 'NIMASA': 'Nimasa', 'NDLEA': 'N. D. L. E. A.',
+    'WAEC': 'Waec', 'JAMB': 'Jamb', 'NECO': 'Neco', 'FIRS': 'F. I. R. S.',
+}
+_SPOKEN_WORD_RE = re.compile(r'\b(' + '|'.join(re.escape(k) for k in _SPOKEN_WORD_ACRONYMS) + r')\b')
+
 _CREDIT_LINE_RE = re.compile(
     r'^\s*(?:reporting compiled and adapted by psg global media|photo via\b|credit:|image source:)',
     re.IGNORECASE,
 )
-_STAGE_DIR_RE = re.compile(r'\[[^\]]{1,40}\]|\([^)]{1,30}\)')
+_STAGE_DIR_RE = re.compile(r'\[[^\]]{1,50}\]|\([^)]{1,35}\)')
 _TAG_RE = re.compile(r'<[^>]+>')
 _WS_RE = re.compile(r'\s+')
 
@@ -94,21 +140,34 @@ def resolve_voice(voice_id: str | None) -> dict[str, str]:
     return VOICE_MAP.get(vid, VOICE_MAP[DEFAULT_VOICE_ID])
 
 
-def select_podcast_duo(article) -> dict[str, Any]:
-    """Automatically choose Nigerian (Amaka & Tunde) or Global (Clara & David) hosts."""
+def select_podcast_duo(article=None) -> dict[str, Any]:
+    """
+    Choose the most natural UK or US Multilingual HD conversational duo (zero stiff TTS).
+    - UK / European / Premier League stories -> Clara & Ryan (British studio voices)
+    - Nigerian / African / US / Global stories -> Maya & Liam or Emma & Brian (Multilingual HD
+      Copilot conversational voices that handle global & Nigerian names smoothly)
+    """
+    if article is None:
+        return PODCAST_DUOS['studio_hd']
+
     blob = ' '.join([
         str(getattr(article, 'title', '') or ''),
         str(getattr(article, 'subtitle', '') or ''),
         str(getattr(article, 'ai_summary', '') or ''),
         str(getattr(article.category, 'name', '') if getattr(article, 'category', None) else ''),
     ]).lower()
-    if any(sig in blob for sig in _NIGERIA_SIGNALS):
-        return PODCAST_DUOS['nigeria']
-    return PODCAST_DUOS['global']
+
+    if any(sig in blob for sig in _UK_EUROPE_SIGNALS):
+        return PODCAST_DUOS['british_desk']
+
+    art_id = int(getattr(article, 'id', 0) or 0)
+    if art_id % 3 == 2:
+        return PODCAST_DUOS['conversational_hd']
+    return PODCAST_DUOS['studio_hd']
 
 
 def format_duration(seconds: int | float) -> str:
-    """Format seconds as broadcast M:SS (e.g. 1:42 or 0:55)."""
+    """Format seconds as broadcast M:SS (e.g. 2:45 or 3:18)."""
     total = max(0, int(round(float(seconds or 0))))
     hrs, rem = divmod(total, 3600)
     mins, secs = divmod(rem, 60)
@@ -125,7 +184,7 @@ def _clean_plain(text: str | None) -> str:
 
 
 def prepare_broadcast_text(text: str) -> str:
-    """Normalize punctuation, currencies, and acronyms for natural spoken delivery."""
+    """Normalize currencies, Nigerian/global acronyms, and punctuation for natural spoken delivery."""
     if not text:
         return ''
 
@@ -140,11 +199,29 @@ def prepare_broadcast_text(text: str) -> str:
             parts.append(currency)
         return ' '.join(parts)
 
+    def _replace_naira_n(m: re.Match) -> str:
+        num, scale = m.group(1), (m.group(2) or '').lower()
+        scale_word = _SCALE_WORDS.get(scale, '')
+        parts = [num]
+        if scale_word:
+            parts.append(scale_word)
+        parts.append('naira')
+        return ' '.join(parts)
+
     out = _CURRENCY_RE.sub(_replace_currency, text)
+    out = _NAIRA_PREFIX_RE.sub(_replace_naira_n, out)
     out = _STAGE_DIR_RE.sub(' ', out)
+    out = re.sub(r'\bProf\.\s+', 'Professor ', out)
+    out = re.sub(r'\bRev\.\s+', 'Reverend ', out)
+    out = re.sub(r'\bGov\.\s+', 'Governor ', out)
+    out = re.sub(r'\bSen\.\s+', 'Senator ', out)
+    out = re.sub(r'\bHon\.\s+', 'Honourable ', out)
+    out = re.sub(r'\bDr\.\s+', 'Doctor ', out)
     out = out.replace('—', ', ').replace('–', ' to ').replace('&', ' and ').replace('*', '')
+    out = _SPOKEN_WORD_RE.sub(lambda m: _SPOKEN_WORD_ACRONYMS[m.group(1)], out)
     out = _ACRONYM_RE.sub(lambda m: _ACRONYM_MAP[m.group(1)], out)
     out = re.sub(r'https?://\S+', '', out)
+    out = re.sub(r'\s+([,.;!?])', r'\1', out)
     out = _WS_RE.sub(' ', out).strip()
     return out
 
@@ -159,7 +236,7 @@ def _ensure_sentence_end(text: str) -> str:
 
 
 def build_article_narration_script(article, mode: str = 'full') -> str:
-    """Extract clean article prose & quotes (used as source facts for podcast discussion)."""
+    """Extract clean article prose & quotes (used as factual grounding for podcast discussion)."""
     parts: list[str] = []
 
     title = prepare_broadcast_text(_clean_plain(article.title))
@@ -183,7 +260,7 @@ def build_article_narration_script(article, mode: str = 'full') -> str:
     for block in public_story_blocks(getattr(article, 'content_blocks', None) or []):
         kind = block.get('type')
         if kind == 'paragraph':
-            raw = _clean_plain(block.get('content'))
+            raw = scrub_editorial_paragraph(block.get('content'))
             if not raw or _CREDIT_LINE_RE.search(raw):
                 continue
             parts.append(_ensure_sentence_end(prepare_broadcast_text(raw)))
@@ -202,7 +279,7 @@ def build_article_narration_script(article, mode: str = 'full') -> str:
                     parts.append(_ensure_sentence_end(spoken_q))
         elif kind == 'list':
             for item in block.get('items') or []:
-                raw = _clean_plain(item)
+                raw = scrub_editorial_paragraph(item)
                 if raw:
                     parts.append(_ensure_sentence_end(prepare_broadcast_text(raw)))
 
@@ -211,24 +288,115 @@ def build_article_narration_script(article, mode: str = 'full') -> str:
         if fallback:
             parts.append(_ensure_sentence_end(fallback))
 
-    return '\n\n'.join(parts)[:5500].strip()
+    return '\n\n'.join(parts)[:6000].strip()
 
 
 def estimate_audio_duration(article, mode: str = 'full') -> int:
-    """Estimate natural two-host AI podcast duration in seconds."""
+    """Estimate natural two-host studio podcast duration in seconds (~2:30–3:30 for full episodes)."""
+    if mode == 'roundup':
+        return 215
     if mode == 'brief':
-        return 52
+        return 115
     body_words = len(build_article_narration_script(article, mode='full').split())
-    # Crisp 2-host podcast discussion scales smoothly between 1:10 and 2:05
     if body_words >= 450:
-        return 112
-    if body_words >= 250:
-        return 94
-    return 74
+        return 192
+    if body_words >= 240:
+        return 168
+    return 145
+
+
+def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int = 14) -> list[dict[str, str]]:
+    host_a = duo['A']['name']
+    host_b = duo['B']['name']
+    host_a_low, host_b_low = host_a.lower(), host_b.lower()
+
+    s, e = raw_content.find('{'), raw_content.rfind('}')
+    if s == -1 or e == -1:
+        return []
+    parsed = json.loads(raw_content[s:e + 1])
+    raw_turns = parsed.get('turns') or []
+    cleaned = []
+    for t in raw_turns:
+        if not isinstance(t, dict):
+            continue
+        raw_spk = str(t.get('speaker') or '').strip().lower()
+        if raw_spk in ('b', host_b_low) or host_b_low in raw_spk:
+            spk = 'B'
+        elif raw_spk in ('a', host_a_low) or host_a_low in raw_spk:
+            spk = 'A'
+        else:
+            spk = 'B' if (cleaned and cleaned[-1]['speaker'] == 'A') else 'A'
+        txt = _ensure_sentence_end(prepare_broadcast_text(_clean_plain(t.get('text'))))
+        if not txt or len(txt.split()) < 4:
+            continue
+        own_name = host_a if spk == 'A' else host_b
+        other_name = host_b if spk == 'A' else host_a
+        txt = re.sub(rf',\s*{re.escape(own_name)}\b', f', {other_name}', txt)
+        cleaned.append({'speaker': spk, 'text': txt})
+
+    a_turns = sum(1 for t in cleaned if t['speaker'] == 'A')
+    b_turns = sum(1 for t in cleaned if t['speaker'] == 'B')
+    if len(cleaned) >= 6 and a_turns >= 3 and b_turns >= 3:
+        return cleaned[:max_turns]
+    return []
+
+
+def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any], max_tokens: int = 1400, max_turns: int = 14) -> list[dict[str, str]]:
+    from app.models.setting import SiteSetting
+    from app.utils.ai_newsroom import NVIDIA_BASE_URL, NVIDIA_RECOMMENDED_MODELS, _model_extra_kwargs, get_nvidia_api_key
+
+    try:
+        settings = SiteSetting.get_all()
+        api_key = get_nvidia_api_key(settings)
+    except Exception:
+        api_key = (os.getenv('NVIDIA_API_KEY') or '').strip()
+
+    if not api_key:
+        return []
+
+    # Super 120B writes the most genuinely witty, human, non-AI podcast banter (~4.5s),
+    # with Qwen4 & Lightning 30B as fast backups!
+    models = [
+        'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        'qwen/qwen4-35b-a3b',
+        'nvidia/nemotron-3.5-lightning-30b-a3b',
+    ]
+    for cand in models:
+        if cand not in NVIDIA_RECOMMENDED_MODELS:
+            continue
+        try:
+            payload = json.dumps({
+                'model': cand,
+                'messages': [
+                    {'role': 'system', 'content': sys_prompt},
+                    {'role': 'user', 'content': usr_prompt},
+                ],
+                'temperature': 0.72,
+                'max_tokens': max_tokens,
+                **_model_extra_kwargs(cand),
+            }).encode('utf-8')
+            req = urllib.request.Request(
+                f'{NVIDIA_BASE_URL}/chat/completions',
+                data=payload,
+                method='POST',
+                headers={
+                    'Authorization': f'Bearer {api_key}',
+                    'Content-Type': 'application/json',
+                },
+            )
+            with urllib.request.urlopen(req, timeout=14) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
+            turns = _parse_dialogue_turns(content, duo, max_turns=max_turns)
+            if turns:
+                return turns
+        except Exception:
+            continue
+    return []
 
 
 def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
-    """Instant conversational 2-host fallback discussion if LLM is unavailable."""
+    """Warm, human-style two-host fallback conversation if LLM is temporarily unavailable."""
     host_a = duo['A']['name']
     host_b = duo['B']['name']
     cat_name = article.category.name if getattr(article, 'category', None) else 'News'
@@ -238,7 +406,7 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
     raw_paras = []
     for block in public_story_blocks(getattr(article, 'content_blocks', None) or []):
         if block.get('type') == 'paragraph':
-            txt = prepare_broadcast_text(_clean_plain(block.get('content')))
+            txt = prepare_broadcast_text(scrub_editorial_paragraph(block.get('content')))
             if len(txt.split()) >= 10 and not _CREDIT_LINE_RE.search(txt):
                 raw_paras.append(txt)
 
@@ -254,154 +422,181 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
     turns = [
         {
             'speaker': 'A',
-            'text': f"Welcome to P. S. G. Global Media. I'm {host_a}, joined by {host_b} on the {cat_name} desk. Today we're unpacking a major development: {title}.",
+            'text': f"Hey everyone, welcome back to the P. S. G. Global Media Podcast. I'm {host_a}, sitting in the studio with {host_b}, and we've got a big {cat_name} story everyone's talking about today.",
         },
         {
             'speaker': 'B',
-            'text': f"Thanks {host_a}. Here is the core of what is unfolding. {p1}",
+            'text': f"Great to be here, {host_a}. Yeah, this one caught my eye right away — {title}. Here's what actually happened. {p1}",
+        },
+        {
+            'speaker': 'A',
+            'text': "And honestly, if you've opened social media or checked your group chats today, people are already debating this from every angle. What stood out to you most when you dug into the details?",
+        },
+        {
+            'speaker': 'B',
+            'text': p2 or "What stands out is how quickly the conversation shifted from the headline itself to the bigger consequences for ordinary people.",
         },
     ]
-    if p2:
+    if p3:
         turns.append({
             'speaker': 'A',
-            'text': f"That raises an immediate question about the wider picture. What else is driving this story right now?",
+            'text': f"Right, and there's another layer here that a lot of folks online are pointing to. {p3}",
         })
         turns.append({
             'speaker': 'B',
-            'text': p2,
+            'text': f"That's the exact point people on X and across news feeds are debating. Some see it as a turning point, while sceptics are waiting to see whether promises actually translate into real action.",
         })
-    if mode != 'brief' and p3:
+    if p4 and p4 != p2 and p4 != p3:
         turns.append({
             'speaker': 'A',
-            'text': f"And looking closely at the details behind the headlines, {p3}",
+            'text': f"So where does this go next? {p4}",
         })
-    if mode != 'brief' and p4 and p4 != p2 and p4 != p3:
-        turns.append({
-            'speaker': 'B',
-            'text': f"Looking ahead, {p4} It is definitely a story we will keep tracking closely.",
-        })
-    else:
-        turns.append({
-            'speaker': 'B',
-            'text': "We will keep following every development as more details emerge. Thanks for listening to P. S. G. Global Media.",
-        })
+    turns.append({
+        'speaker': 'B',
+        'text': f"We're definitely keeping a close eye on it, {host_a}. Thanks for hanging out with us on P. S. G. Global Media — catch you on the next episode.",
+    })
 
     return [{'speaker': t['speaker'], 'text': _ensure_sentence_end(prepare_broadcast_text(t['text']))} for t in turns if t['text'].strip()]
 
 
 def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
     """
-    Use fast NVIDIA NIM (~1.8s) to craft an authentic, lively two-host BBC-style podcast
-    conversation discussing the story (not reading it verbatim), with instant fallback.
+    Generate a rich, genuinely human 2.5–3.5 minute two-host studio podcast conversation
+    (10–12 alternating turns, ~430–520 words) with warm introductions, authentic banter/wit,
+    personal perspectives, and discussion of what people are debating online/on social media.
     """
-    from app.models.setting import SiteSetting
-    from app.utils.ai_newsroom import NVIDIA_BASE_URL, NVIDIA_RECOMMENDED_MODELS, _model_extra_kwargs, get_nvidia_api_key
-
     source_prose = build_article_narration_script(article, mode='full')
     if not source_prose or len(source_prose.split()) < 12:
-        return _build_fallback_podcast_turns(article, duo, mode=mode)
-
-    try:
-        settings = SiteSetting.get_all()
-        api_key = get_nvidia_api_key(settings)
-    except Exception:
-        api_key = (os.getenv('NVIDIA_API_KEY') or '').strip()
-
-    if not api_key:
         return _build_fallback_podcast_turns(article, duo, mode=mode)
 
     host_a = duo['A']['name']
     host_b = duo['B']['name']
     cat_name = article.category.name if getattr(article, 'category', None) else 'News'
-    turn_target = (
-        'exactly 4 alternating turns (A, B, A, B — around 115 words total)'
-        if mode == 'brief'
-        else 'exactly 6 alternating turns (A, B, A, B, A, B — around 175 to 210 words total)'
+    serious_story = any(sig in f"{article.title} {source_prose[:500]}".lower() for sig in _SERIOUS_TONE_SIGNALS)
+
+    tone_guidance = (
+        "TONE NOTE: This story involves tragedy, harm, or danger — keep the hosts warm, human, empathetic, and respectful (NO jokes about victims or loss, just sincere human chemistry)."
+        if serious_story
+        else "TONE NOTE: Keep the hosts relaxed, sharp, and genuinely fun to listen to — include 1 or 2 natural, dry, human moments of light banter or wit like real studio co-hosts who enjoy talking to each other!"
     )
+
+    if mode == 'brief':
+        length_spec = '8 alternating turns (A, B, A, B, A, B, A, B) totaling around 260 to 310 words (~1.8 minutes).'
+    else:
+        length_spec = '10 to 12 alternating turns (A, B, A, B...) totaling around 430 to 520 words (~2.5 to 3.5 minutes — rich and engaging, NOT rushed and NOT dragging).'
 
     sys_prompt = (
-        f"You are the executive producer of PSG Global Media's BBC-style daily news podcast.\n"
-        f"Write a natural, intelligent, warm two-host studio conversation between {host_a} (speaker 'A', female Lead Anchor) "
-        f"and {host_b} (speaker 'B', male Senior Analyst) discussing this {cat_name} story.\n"
-        "STRICT RULES:\n"
-        "1. DISCUSS the story like real BBC podcast hosts — DO NOT read the article word for word.\n"
-        "2. Use natural conversational flow: open straight into the story, ask sharp follow-up questions, explain WHY it matters and what happens next.\n"
-        f"3. Speaker 'A' is {host_a}; speaker 'B' is {host_b}. Never address yourself by your own name, and NEVER say 'Good morning' or 'Good evening'.\n"
-        "4. Stay 100% factual to the article — never invent facts, quotes, or statistics.\n"
-        f"5. Structure: {turn_target}. Keep each turn crisp (1 to 3 spoken sentences).\n"
-        "6. Write clean spoken English: NO markdown, NO stage directions like [laughs] or (pauses), NO bullet symbols.\n"
+        "You are the showrunner for the flagship PSG Global Media Podcast — think BBC Newscast meets The Daily meets two sharp, charismatic human co-hosts.\n"
+        f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, grounded co-host and analyst).\n"
+        f"{tone_guidance}\n\n"
+        "HOW TO MAKE THIS SOUND 100% HUMAN (ZERO ROBOTIC AI PODCAST VIBES):\n"
+        f"1. REAL HUMAN INTRO: Open naturally by introducing yourselves — e.g. {host_a} welcoming listeners to PSG Global Media and introducing {host_b}, with a quick natural studio exchange before diving straight into the story. NEVER say 'Good morning' or 'Good evening' (listeners play at any hour) and NEVER use clichés like 'Let's unpack this', 'dive deep', 'it's a stark reminder', 'in today's fast-paced world', or 'time will tell'.\n"
+        "2. DISCUSS, DON'T RECITE: Talk like two intelligent friends who just read the report and are breaking it down over coffee in the studio. Use natural contractions (that's, didn't, honestly, wait a second, right?), push back gently on each other, ask real questions.\n"
+        "3. ONLINE & SOCIAL MEDIA PULSE + OPINIONS: Both hosts should give their own thoughtful, balanced takes AND talk naturally about how everyday people and social media timelines (X, WhatsApp groups, online commenters) are reacting and arguing on BOTH sides of the issue — without inventing fake tweets or fake numbers.\n"
+        "4. STAY 100% FACTUAL to the article for all news facts, names, dates, and quotes. Write out tricky symbols cleanly and spell pronounceable names naturally so UK/US voices read them effortlessly.\n"
+        f"5. LENGTH & RHYTHM: {length_spec} Vary turn lengths naturally — mix punchy 1-sentence reactions with richer 3-sentence reflections, ending with a warm, natural sign-off.\n"
+        "6. SPOKEN ENGLISH ONLY: NO markdown, NO asterisks, NO stage directions like [laughs] or (chuckles), NO bullet lists.\n"
         'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
     )
-    usr_prompt = f"STORY TITLE: {article.title}\n\nREPORT FACTS:\n{source_prose[:3600]}"
+    usr_prompt = f"DESK: {cat_name}\nHEADLINE: {article.title}\n\nSOURCE FACTS:\n{source_prose[:4600]}"
 
-    # Prefer ultra-fast Lightning 30B (~2.5s), then Super 120B / Qwen4 (~4.3s)
-    fast_models = [
-        'nvidia/nemotron-3.5-lightning-30b-a3b',
-        'nvidia/nemotron-3.5-super-vl-120b-a12b',
-        'qwen/qwen4-35b-a3b',
-    ]
-    host_a_low, host_b_low = host_a.lower(), host_b.lower()
-    for cand in fast_models:
-        if cand not in NVIDIA_RECOMMENDED_MODELS:
-            continue
-        try:
-            payload = json.dumps({
-                'model': cand,
-                'messages': [
-                    {'role': 'system', 'content': sys_prompt},
-                    {'role': 'user', 'content': usr_prompt},
-                ],
-                'temperature': 0.55,
-                'max_tokens': 650,
-                **_model_extra_kwargs(cand),
-            }).encode('utf-8')
-            req = urllib.request.Request(
-                f'{NVIDIA_BASE_URL}/chat/completions',
-                data=payload,
-                method='POST',
-                headers={
-                    'Authorization': f'Bearer {api_key}',
-                    'Content-Type': 'application/json',
-                },
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
-            s, e = content.find('{'), content.rfind('}')
-            if s == -1 or e == -1:
-                continue
-            parsed = json.loads(content[s:e + 1])
-            raw_turns = parsed.get('turns') or []
-            cleaned = []
-            for t in raw_turns:
-                if not isinstance(t, dict):
-                    continue
-                raw_spk = str(t.get('speaker') or '').strip().lower()
-                if raw_spk in ('b', host_b_low) or host_b_low in raw_spk:
-                    spk = 'B'
-                elif raw_spk in ('a', host_a_low) or host_a_low in raw_spk:
-                    spk = 'A'
-                else:
-                    spk = 'B' if (cleaned and cleaned[-1]['speaker'] == 'A') else 'A'
-                txt = _ensure_sentence_end(prepare_broadcast_text(_clean_plain(t.get('text'))))
-                if not txt or len(txt.split()) < 4:
-                    continue
-                # Guard against host addressing themselves by their own name
-                own_name = host_a if spk == 'A' else host_b
-                other_name = host_b if spk == 'A' else host_a
-                txt = re.sub(rf',\s*{re.escape(own_name)}\b', f', {other_name}', txt)
-                cleaned.append({'speaker': spk, 'text': txt})
-            a_turns = sum(1 for t in cleaned if t['speaker'] == 'A')
-            b_turns = sum(1 for t in cleaned if t['speaker'] == 'B')
-            if len(cleaned) >= 4 and a_turns >= 2 and b_turns >= 2:
-                return cleaned[:8]
-        except Exception:
-            continue
-
+    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=1450, max_turns=12)
+    if turns:
+        return turns
     return _build_fallback_podcast_turns(article, duo, mode=mode)
 
 
-async def _synth_one_turn(text: str, voice_id: str, rate: str = '+4%') -> tuple[bytes, float]:
+def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_label: str = '') -> list[dict[str, str]]:
+    """Fallback multi-story newsroom show if LLM is temporarily unavailable."""
+    host_a = duo['A']['name']
+    host_b = duo['B']['name']
+    show_scope = f"on the {desk_label} desk" if desk_label else "across Nigeria and around the world"
+
+    turns = [
+        {
+            'speaker': 'A',
+            'text': f"Hey everyone, welcome back to the P. S. G. Global Media Podcast. I'm {host_a}, joined in the studio by {host_b}, and we've got a packed lineup of top stories {show_scope}.",
+        },
+        {
+            'speaker': 'B',
+            'text': f"Good to be back on the mic, {host_a}. Honestly, the newsroom barely had time to finish its coffee before headlines started flying in today. Where are we starting?",
+        },
+    ]
+    for idx, art in enumerate(articles[:4]):
+        cat = art.category.name if getattr(art, 'category', None) else 'News'
+        title = prepare_broadcast_text(_clean_plain(art.title))
+        excerpt = prepare_broadcast_text(_clean_plain(art.get_excerpt(180)))
+        if idx % 2 == 0:
+            turns.append({
+                'speaker': 'A',
+                'text': f"Let's start with {cat}. {title}. {excerpt}",
+            })
+            turns.append({
+                'speaker': 'B',
+                'text': "And you can already see why timelines online are buzzing about this. People are split between those welcoming the development and sceptics asking what actually changes on the ground.",
+            })
+        else:
+            turns.append({
+                'speaker': 'B',
+                'text': f"Shifting over to {cat}, another huge talking point right now: {title}. {excerpt}",
+            })
+            turns.append({
+                'speaker': 'A',
+                'text': "Yeah, that's definitely one folks are going to keep debating in group chats all week. It touches way more people than the headline alone suggests.",
+            })
+    turns.append({
+        'speaker': 'A',
+        'text': f"That's our round-up of the biggest stories right now. {host_b}, always fun breaking it down with you.",
+    })
+    turns.append({
+        'speaker': 'B',
+        'text': "Always a pleasure. Thanks for listening to P. S. G. Global Media — stay sharp and we'll talk soon.",
+    })
+    return [{'speaker': t['speaker'], 'text': _ensure_sentence_end(prepare_broadcast_text(t['text']))} for t in turns]
+
+
+def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_label: str = '') -> list[dict[str, str]]:
+    """
+    Generate a flagship 3–4 minute multi-story studio podcast show where two charismatic
+    human hosts introduce themselves, joke naturally, and discuss the top 4–5 latest news
+    stories together — including opinions and online social-media debate on each topic!
+    """
+    if not articles:
+        return []
+
+    host_a = duo['A']['name']
+    host_b = duo['B']['name']
+    show_title = f"PSG Global Media {desk_label} Podcast" if desk_label else "PSG Global Media Daily Newsroom Podcast"
+
+    briefs = []
+    for idx, art in enumerate(articles[:5], 1):
+        cat = art.category.name if getattr(art, 'category', None) else 'News'
+        title = prepare_broadcast_text(_clean_plain(art.title))
+        sub = prepare_broadcast_text(_clean_plain(getattr(art, 'subtitle', '') or art.get_excerpt(220)))
+        body_snip = build_article_narration_script(art, mode='full')[:750]
+        briefs.append(f"STORY {idx} [{cat}]: {title}\nSummary: {sub}\nKey Facts: {body_snip}")
+
+    sys_prompt = (
+        f"You are the executive producer of the '{show_title}', a lively, smart, human two-host daily news round-up show.\n"
+        f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, funny, grounded co-host).\n\n"
+        "SHOW FORMAT & HUMAN CHEMISTRY RULES:\n"
+        f"1. WARM STUDIO INTRO: Open like real human podcasters — {host_a} and {host_b} introduce themselves naturally, share one quick lighthearted studio moment or relatable remark, and set up today's biggest stories. NEVER say 'Good morning' or 'Good evening'.\n"
+        "2. SEAMLESS MULTI-STORY FLOW: Cover ALL the top stories provided below in one smooth, engaging conversation — transitioning naturally between topics (e.g. 'Alright, speaking of pressure on the ground, let's jump to...', 'Before we wrap, I have to get your take on...').\n"
+        "3. BANTER, OPINIONS & SOCIAL MEDIA PULSE: Do NOT read headlines like a news bulletin! Have real back-and-forth opinions, light wit where appropriate (stay respectful on tragedies/explosions/deaths!), and weave in what everyday people and online social media timelines (X, WhatsApp groups, public reactions) are debating on each story.\n"
+        "4. ZERO AI CLICHÉS: Never say 'let's unpack', 'dive deep', 'stark reminder', 'it remains to be seen', or 'only time will tell'. Use natural contractions and conversational pacing.\n"
+        "5. LENGTH & CLOSING: Write 14 to 16 alternating turns (A, B, A, B...), with most turns containing 2–3 lively conversational sentences (~35–45 words per turn, totaling ~520 to 620 words, about 3 to 3.5 minutes). You MUST touch on ALL stories listed below AND finish the final 2 turns with a warm, complete human studio sign-off — never cut off mid-topic.\n"
+        "6. SPOKEN ENGLISH ONLY: No markdown, no stage directions like [laughs], no bullets.\n"
+        'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
+    )
+    usr_prompt = "TODAY'S TOP STORIES TO DISCUSS ON THE SHOW:\n\n" + "\n\n---\n\n".join(briefs)
+
+    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=2100, max_turns=16)
+    if turns:
+        return turns
+    return _build_fallback_roundup_turns(articles, duo, desk_label=desk_label)
+
+
+async def _synth_one_turn(text: str, voice_id: str, rate: str = '+2%') -> tuple[bytes, float]:
     import edge_tts
 
     comm = edge_tts.Communicate(text, voice=voice_id, rate=rate)
@@ -421,11 +616,11 @@ async def _synth_one_turn(text: str, voice_id: str, rate: str = '+4%') -> tuple[
 
 
 async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, Any]) -> tuple[bytes, float]:
-    """Synthesize ALL two-host turns in parallel via asyncio.gather (~1.2s total!)."""
+    """Synthesize ALL two-host turns concurrently via asyncio.gather (~2.5–3.8s total!)."""
     tasks = []
     for t in turns:
         host = duo['B'] if t['speaker'] == 'B' else duo['A']
-        tasks.append(_synth_one_turn(t['text'], host['voice'], host.get('rate', '+4%')))
+        tasks.append(_synth_one_turn(t['text'], host['voice'], host.get('rate', '+2%')))
 
     results = await asyncio.gather(*tasks)
     combined = bytearray()
@@ -439,7 +634,6 @@ async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, 
     if not mp3_bytes:
         raise RuntimeError('Podcast synthesis produced empty audio.')
 
-    # Use accurate MP3 CBR byte length check as floor so scrubber matches real duration
     cbr_dur = len(mp3_bytes) / 6000.0
     final_dur = round(max(total_dur, cbr_dur * 0.92), 2)
     return mp3_bytes, final_dur
@@ -475,25 +669,18 @@ def _r2_audio_public_url(object_key: str) -> str:
     return f'{get_r2_endpoint_url()}/{bucket}/{object_key}'
 
 
-def get_or_generate_article_audio(article, voice_id: str | None = None, mode: str = 'full') -> dict[str, Any]:
-    """
-    Return a permanently cached Cloudflare R2 (or local fallback) MP3 URL for an article's
-    two-host AI Podcast discussion. First run takes ~2.5-3.8s via parallel synthesis;
-    all subsequent plays stream instantly (<0.2s) from R2 CDN.
-    """
+def _serve_or_store_podcast(
+    object_key: str,
+    duo: dict[str, Any],
+    mode_label: str,
+    est_seconds: int,
+    turns_builder,
+    extra_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Shared permanent Cloudflare R2 + local fallback cache for both single-story & daily roundup podcasts."""
     from app.utils.r2_helper import get_r2_client, is_r2_configured
 
-    clean_mode = 'brief' if str(mode or '').strip().lower() == 'brief' else 'full'
-    duo = select_podcast_duo(article)
-    source_prose = build_article_narration_script(article, mode='full')
-    if not source_prose or len(source_prose) < 12:
-        return {'ok': False, 'error': 'Story does not contain enough text for podcast discussion.'}
-
-    # Content-addressed deterministic key so repeat hits skip BOTH LLM and TTS completely!
-    digest = hashlib.sha1(f"podcast-v3|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
-    safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
-    object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
-    est_seconds = estimate_audio_duration(article, mode=clean_mode)
+    extras = extra_fields or {}
 
     # 1. Cloudflare R2 permanent CDN cache
     if is_r2_configured():
@@ -516,14 +703,15 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
                 'duration_label': format_duration(cached_dur),
                 'hosts': duo['hosts_label'],
                 'format': 'podcast',
-                'mode': clean_mode,
+                'mode': mode_label,
                 'cached': True,
                 'storage': 'r2',
+                **extras,
             }
         except Exception:
             pass
 
-        turns = generate_podcast_dialogue(article, duo, mode=clean_mode)
+        turns = turns_builder()
         mp3_bytes, duration_sec = synthesize_podcast_mp3(turns, duo)
         s3.put_object(
             Bucket=bucket,
@@ -540,9 +728,10 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
             'duration_label': format_duration(duration_sec),
             'hosts': duo['hosts_label'],
             'format': 'podcast',
-            'mode': clean_mode,
+            'mode': mode_label,
             'cached': False,
             'storage': 'r2',
+            **extras,
         }
 
     # 2. Local filesystem cache fallback (development & tests)
@@ -559,12 +748,13 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
             'duration_label': format_duration(cached_dur),
             'hosts': duo['hosts_label'],
             'format': 'podcast',
-            'mode': clean_mode,
+            'mode': mode_label,
             'cached': True,
             'storage': 'local',
+            **extras,
         }
 
-    turns = generate_podcast_dialogue(article, duo, mode=clean_mode)
+    turns = turns_builder()
     mp3_bytes, duration_sec = synthesize_podcast_mp3(turns, duo)
     with open(local_abs, 'wb') as fh:
         fh.write(mp3_bytes)
@@ -576,7 +766,59 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
         'duration_label': format_duration(duration_sec),
         'hosts': duo['hosts_label'],
         'format': 'podcast',
-        'mode': clean_mode,
+        'mode': mode_label,
         'cached': False,
         'storage': 'local',
+        **extras,
     }
+
+
+def get_or_generate_article_audio(article, voice_id: str | None = None, mode: str = 'full') -> dict[str, Any]:
+    """Return permanently cached R2 MP3 for an article's 2.5–3.5 minute two-host studio podcast."""
+    clean_mode = 'brief' if str(mode or '').strip().lower() == 'brief' else 'full'
+    duo = select_podcast_duo(article)
+    source_prose = build_article_narration_script(article, mode='full')
+    if not source_prose or len(source_prose) < 12:
+        return {'ok': False, 'error': 'Story does not contain enough text for podcast discussion.'}
+
+    digest = hashlib.sha1(f"podcast-v4|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
+    safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
+    object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
+
+    return _serve_or_store_podcast(
+        object_key=object_key,
+        duo=duo,
+        mode_label=clean_mode,
+        est_seconds=estimate_audio_duration(article, mode=clean_mode),
+        turns_builder=lambda: generate_podcast_dialogue(article, duo, mode=clean_mode),
+    )
+
+
+def get_or_generate_daily_roundup_audio(articles: list, desk_slug: str = '', desk_name: str = '') -> dict[str, Any]:
+    """
+    Return permanently cached R2 MP3 for the flagship multi-story PSG Daily Newsroom Podcast
+    discussing today's top 4–5 latest stories (used on the homepage & /audio studio hero).
+    """
+    top_stories = list(articles or [])[:5]
+    if not top_stories:
+        return {'ok': False, 'error': 'No published stories available for the daily podcast show.'}
+
+    duo = PODCAST_DUOS['studio_hd']
+    sig_parts = [f"{a.id}:{(a.title or '')[:60]}" for a in top_stories]
+    safe_desk = re.sub(r'[^a-z0-9-]+', '-', (desk_slug or 'all').lower()).strip('-') or 'all'
+    digest = hashlib.sha1(f"roundup-v4|{duo['id']}|{safe_desk}|{'|'.join(sig_parts)}".encode('utf-8')).hexdigest()[:12]
+    object_key = f"audio/podcast/roundup-{safe_desk}-{digest}.mp3"
+
+    show_title = f"PSG {desk_name} Podcast Round-Up" if desk_name else "PSG Daily Newsroom Podcast"
+    return _serve_or_store_podcast(
+        object_key=object_key,
+        duo=duo,
+        mode_label='roundup',
+        est_seconds=215,
+        turns_builder=lambda: generate_daily_roundup_dialogue(top_stories, duo, desk_label=desk_name),
+        extra_fields={
+            'title': show_title,
+            'stories_covered': len(top_stories),
+            'desk': safe_desk,
+        },
+    )

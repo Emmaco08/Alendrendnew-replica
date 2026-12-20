@@ -198,10 +198,11 @@
         </div>
         {% endif %}
 
-        {% set related_inserted = false %}
+        {% set ns = namespace(para_count=0, related_inserted=false) %}
 
         {% for block in article.public_content_blocks %}
             {% if block.type == 'paragraph' %}
+            {% set ns.para_count = ns.para_count + 1 %}
             <p class="bbc-p">{{ block.content | safe }}</p>
 
             {% elif block.type == 'heading' %}
@@ -272,30 +273,37 @@
             {% endif %}
             {% endif %}
 
-            {# Full-bleed BBC Inline Advertisement Band after 3rd block #}
-            {% if loop.index == 3 %}
+            {# Full-bleed BBC Inline Advertisement Band after 2nd paragraph #}
+            {% if block.type == 'paragraph' and ns.para_count == 2 %}
             </div>
             {{ bbc_ad_slot('article_inline', 'ad-inline') }}
             <div class="bbc-article-body">
             {% endif %}
 
-            {# Exact BBC Inline Related Box with Thumbnail after 4th block #}
-            {% if loop.index == 4 and not related_inserted and related %}
-            {% set related_inserted = true %}
-            {% set rel = related[0] %}
-            <aside class="bbc-inline-related" aria-label="Related story">
-                <span class="bbc-inline-related-label">Related</span>
-                <a href="{{ url_for('main.article', slug=rel.slug) }}" class="bbc-inline-related-link bbc-inline-related-link--media">
-                    <span class="bbc-inline-related-thumb">
-                        {% if rel.featured_image %}
-                        <img src="{{ rel.featured_image }}" data-psg-cover="{{ rel.featured_image|cover_image_badge }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
-                        {% else %}
-                        <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
-                        {% endif %}
-                    </span>
-                    <span class="bbc-inline-related-title">{{ rel.title }}</span>
-                    <span aria-hidden="true">&rsaquo;</span>
-                </a>
+            {# Upgraded BBC Mid-Story "More on this story" Box — inserted cleanly after 4th paragraph (never after a heading) #}
+            {% if block.type == 'paragraph' and ns.para_count == 4 and not ns.related_inserted and related %}
+            {% set ns.related_inserted = true %}
+            <aside class="bbc-inline-related bbc-inline-related--rich" aria-label="More on this story">
+                <div class="bbc-inline-related-head">
+                    <span class="bbc-inline-related-label">More on this story</span>
+                </div>
+                <div class="bbc-inline-related-grid">
+                    {% for rel in related[:2] %}
+                    <a href="{{ url_for('main.article', slug=rel.slug) }}" class="bbc-inline-rel-card">
+                        <span class="bbc-inline-rel-media">
+                            {% if rel.featured_image %}
+                            <img src="{{ rel.featured_image }}" data-psg-cover="{{ rel.featured_image|cover_image_badge }}" alt="{{ rel.featured_image_alt or rel.title }}" loading="lazy">
+                            {% else %}
+                            <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
+                            {% endif %}
+                        </span>
+                        <span class="bbc-inline-rel-body">
+                            <span class="bbc-inline-rel-title">{{ rel.title }}</span>
+                            <span class="bbc-inline-rel-meta">{{ rel.published_at|timeago }}{% if rel.category %} &middot; {{ rel.category.name }}{% endif %}</span>
+                        </span>
+                    </a>
+                    {% endfor %}
+                </div>
             </aside>
             {% endif %}
         {% endfor %}
@@ -380,14 +388,14 @@
     <!-- Exact BBC Bottom Advertisement Band -->
     {{ bbc_ad_slot('article_bottom', 'ad-bottom') }}
 
-    <!-- 4. Exact BBC Full-Width "RELATED" 3-Column Strip + "MORE FROM PSG GLOBAL MEDIA" Liverpool Feed -->
+    <!-- 4. Upgraded BBC Full-Width "RELATED STORIES" 3-Column Cards + Zero-Duplicate "MORE FROM PSG GLOBAL MEDIA" Feed -->
     <aside class="bbc-article-below" aria-label="Related and more stories">
         <div class="psg-container">
 
             {% if desk_latest %}
             <section class="bbc-below-block">
                 <div class="ed-band-head">
-                    <h2 class="ed-band-title">Related</h2>
+                    <h2 class="ed-band-title">Related Stories</h2>
                 </div>
                 <div class="bbc-related-3">
                     {% for item in desk_latest[:3] %}
@@ -399,22 +407,26 @@
                             <div class="ed-media-placeholder ed-media-placeholder--mini"></div>
                             {% endif %}
                         </div>
-                        <h3 class="bbc-related-card-title">{{ item.title }}</h3>
-                        <span class="ed-meta-time">{{ item.published_at|timeago }}{% if item.category %} | {{ item.category.name }}{% endif %}</span>
+                        <div class="bbc-related-card-body">
+                            {% if item.category %}<span class="bbc-related-card-desk">{{ item.category.name }}</span>{% endif %}
+                            <h3 class="bbc-related-card-title">{{ item.title }}</h3>
+                            <p class="bbc-related-card-excerpt">{{ item.get_excerpt(110) | safe }}</p>
+                            <span class="ed-meta-time">{{ item.published_at|timeago }} &middot; {{ item.get_reading_time() }}</span>
+                        </div>
                     </a>
                     {% endfor %}
                 </div>
             </section>
             {% endif %}
 
-            {% set more_stories = article.get_related_stories() %}
-            {% if more_stories or most_read %}
+            {% set below_list = more_stories if (more_stories is defined and more_stories) else article.get_related_stories() %}
+            {% if below_list or most_read %}
             <section class="bbc-below-block">
                 <div class="ed-band-head">
                     <h2 class="ed-band-title">More from {{ site_name }}</h2>
                 </div>
                 <div class="bbc-liverpool-list">
-                    {% for story in (more_stories[:5] if more_stories else most_read[:5]) %}
+                    {% for story in (below_list[:5] if below_list else most_read[:5]) %}
                     <a href="{{ url_for('main.article', slug=story.slug) }}" class="bbc-liverpool-row">
                         <span class="bbc-liverpool-time">{{ story.published_at|timeago }}</span>
                         <div class="bbc-liverpool-thumb">

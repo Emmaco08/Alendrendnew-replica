@@ -305,3 +305,71 @@ def test_scheduled_run_emails_all_active_admins_and_superadmins(app, monkeypatch
         telemetry = ai.get_schedule_telemetry()
         assert telemetry['enabled'] is True
         assert telemetry['seconds_remaining'] > 3500
+
+
+def test_advert_scrubber_and_dangling_heading_removal():
+    from app.utils.story_quality import sanitize_polished_blocks, scrub_editorial_paragraph
+
+    # Glued Punch/BusinessDay ads and WhatsApp/Forex spam must be completely scrubbed
+    assert scrub_editorial_paragraph(
+        'NEWS FLASH: Nigerians can now earn $3000-$10,000 with premium domains, monthly salary is no longer enough.'
+    ) == ''
+    assert scrub_editorial_paragraph(
+        'Follow The Punch Newspaper on WhatsApp for real-time updates, breaking news, and exclusive content.'
+    ) == ''
+    assert scrub_editorial_paragraph('Read also: 2027: When the ballot becomes a battlefield') == ''
+    assert scrub_editorial_paragraph(
+        'The bishops urged citizens to vote peacefully. AdvertisementAdvertisement'
+    ) == 'The bishops urged citizens to vote peacefully.'
+    assert scrub_editorial_paragraph(
+        'Three firefighters were treated at the clinic.Make PUNCH part of your everyday routine.'
+    ) == 'Three firefighters were treated at the clinic.'
+
+    # Dangling trailing heading (scraped related link at article bottom) must be stripped
+    blocks = sanitize_polished_blocks(
+        {'quote_evidence': []},
+        {
+            'blocks': [
+                {'type': 'heading', 'content': 'Leading heading should be dropped'},
+                {'type': 'paragraph', 'content': 'Arsenal manager Mikel Arteta spoke warmly about his early career alongside Mauricio Pochettino.'},
+                {'type': 'paragraph', 'content': 'Both coaches now prepare to meet on opposite sides of the touchline in the Premier League this weekend.'},
+                {'type': 'heading', 'content': 'The evolution of Arsenal - what is the next step for Arteta?'},
+            ]
+        },
+    )
+    assert [b['type'] for b in blocks] == ['paragraph', 'paragraph']
+
+
+def test_top_latest_news_ranked_ahead_of_stale_and_fluff():
+    import time
+    from app.utils.ai_newsroom import _score_candidate_priority
+
+    now = time.time()
+    fresh_breaking = {
+        'title': 'CBN raises benchmark rate as President Tinubu reviews inflation plan',
+        'description': 'Central Bank officials in Abuja unveiled urgent monetary measures.',
+        'source_name': 'Channels TV',
+        'published_ts': now - 1800,  # 30 mins ago
+        'feed_rank': 0,
+        'image': 'https://cdn.example.org/img.jpg',
+    }
+    stale_story = {
+        'title': 'Old regional meeting concludes in London',
+        'description': 'Delegates met last week.',
+        'source_name': 'BBC News — Top Stories & World',
+        'published_ts': now - (96 * 3600),  # 4 days old
+        'feed_rank': 0,
+    }
+    fluff_story = {
+        'title': 'Pundit predicts weekend score and hints at transfer rumour',
+        'description': 'Video game sequel and darts predictions.',
+        'source_name': 'Complete Sports Nigeria',
+        'published_ts': now - 7200,  # 2 hours ago
+        'feed_rank': 3,
+    }
+    s_fresh = _score_candidate_priority(fresh_breaking, now_ts=now)
+    s_stale = _score_candidate_priority(stale_story, now_ts=now)
+    s_fluff = _score_candidate_priority(fluff_story, now_ts=now)
+    assert s_fresh > s_fluff + 30
+    assert s_fresh > s_stale + 80
+

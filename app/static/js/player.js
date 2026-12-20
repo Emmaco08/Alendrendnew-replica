@@ -1,11 +1,11 @@
 /**
- * PSG Global Media — Fast Two-Host BBC AI Podcast Player v3.0
+ * PSG Global Media — Human Two-Host BBC AI Podcast Player v4.0
  *
- * - Instant background prefetching on load (warm R2 MP3 ready before user clicks Play)
- * - Two-host natural studio discussions (no voice picker clutter)
- * - Continuous 60fps monochrome waveform animation + crimson sweeping playhead
- * - Real MM:SS elapsed / total duration, -15s/+15s skip, 1x–2x speed, Media Session API
- * - Floating BBC sticky mini-player when scrolled past the main deck
+ * - Homepage & /audio flagship hero: Multi-story Daily Newsroom Podcast Show (/api/audio/roundup)
+ *   discussing today's top breaking & latest stories (never displaying a single news title).
+ * - Article pages & /audio episode cards: Deep-dive 2.5–3.5 minute two-host studio podcast.
+ * - Silent idle background prefetching -> warm Cloudflare R2 MP3 plays immediately on click.
+ * - Continuous 60fps monochrome waveform animation, crimson playhead, -15s/+15s, 1×–2× speed, sticky mini-bar.
  */
 (function () {
     'use strict';
@@ -70,12 +70,10 @@
         return bar;
     }
 
-    function fetchPodcastTrack(slug, mode) {
-        const key = `${slug}|${mode}`;
+    function fetchJsonAudio(key, url) {
         if (audioCache.has(key)) return Promise.resolve(audioCache.get(key));
         if (inflight.has(key)) return inflight.get(key);
 
-        const url = `/api/audio/article/${encodeURIComponent(slug)}?mode=${encodeURIComponent(mode)}`;
         const p = fetch(url, { headers: { Accept: 'application/json' } })
             .then(async res => {
                 const data = await res.json();
@@ -91,7 +89,22 @@
         return p;
     }
 
+    function fetchPodcastTrack(slug, mode) {
+        const cleanMode = mode === 'brief' ? 'brief' : 'full';
+        const url = `/api/audio/article/${encodeURIComponent(slug)}?mode=${encodeURIComponent(cleanMode)}`;
+        return fetchJsonAudio(`story|${slug}|${cleanMode}`, url);
+    }
+
+    function fetchRoundupShow(desk) {
+        const d = (desk || '').trim();
+        const url = d ? `/api/audio/roundup?desk=${encodeURIComponent(d)}` : '/api/audio/roundup';
+        return fetchJsonAudio(`roundup|${d || 'all'}`, url);
+    }
+
     function mountVoice(root) {
+        const supportsRoundup = root.dataset.roundup === '1';
+        const deskSlug = (root.dataset.desk || '').trim();
+        const showTitle = root.dataset.showTitle || 'PSG Daily Newsroom Podcast';
         const isBriefing = Boolean(root.dataset.briefing);
         let tracks = [];
 
@@ -100,15 +113,14 @@
         } else if (root.dataset.slug) {
             tracks = [{
                 slug: root.dataset.slug,
-                title: root.dataset.title || document.querySelector('.bbc-article-headline')?.textContent?.trim() || 'AI Podcast',
+                title: root.dataset.title || document.querySelector('.bbc-article-headline')?.textContent?.trim() || 'PSG Podcast',
                 category: root.dataset.category || 'News',
                 image: root.dataset.image || '',
-                duration_seconds: Number(root.dataset.duration) || 88,
-                brief_seconds: 52,
+                duration_seconds: Number(root.dataset.duration) || 175,
             }];
         }
 
-        if (!tracks.length) {
+        if (!supportsRoundup && !tracks.length) {
             root.hidden = true;
             return;
         }
@@ -126,12 +138,14 @@
         const hostsEl = q('.voice-hosts');
         const statusEl = q('.voice-status');
         const titleLink = q('.voice-title');
+        const kickerTitle = q('.voice-kicker strong');
         const trackButtons = isBriefing ? [...document.querySelectorAll('[data-track]')] : [];
 
         const audio = new Audio();
         audio.preload = 'auto';
 
-        const mode = root.dataset.mode || (isBriefing ? 'brief' : 'full');
+        let playingRoundup = supportsRoundup;
+        let roundupDuration = Number(root.dataset.duration) || 215;
         let currentIdx = 0;
         let rateIdx = getSavedRateIndex();
         let state = 'idle'; // idle | loading | playing | paused
@@ -140,7 +154,7 @@
         let isSeeking = false;
         let preloadedIdx = -1;
 
-        // Deterministic broadcast waveform bars
+        // Deterministic monochrome broadcast waveform bars
         const barElements = [];
         for (let i = 0; i < BAR_COUNT; i++) {
             const bar = document.createElement('i');
@@ -163,13 +177,19 @@
         }
 
         function currentTrack() {
-            return tracks[currentIdx] || tracks[0];
+            return tracks[currentIdx] || tracks[0] || null;
         }
 
-        function estimatedDuration(t) {
-            const tr = t || currentTrack();
-            if (!tr) return 75;
-            return mode === 'brief' ? (Number(tr.brief_seconds) || 52) : (Number(tr.duration_seconds) || 90);
+        function activeTitle() {
+            if (playingRoundup) return showTitle;
+            const tr = currentTrack();
+            return tr ? tr.title : showTitle;
+        }
+
+        function estimatedDuration() {
+            if (playingRoundup) return roundupDuration;
+            const tr = currentTrack();
+            return (tr && Number(tr.duration_seconds)) || 175;
         }
 
         function activeDuration() {
@@ -186,7 +206,7 @@
             stickyBar.hidden = !show;
             stickyBar.classList.toggle('is-playing', state === 'playing');
             if (show) {
-                stickyBar.querySelector('.psg-mini-title').textContent = currentTrack().title;
+                stickyBar.querySelector('.psg-mini-title').textContent = activeTitle();
                 stickyBar.querySelector('.psg-mini-play').setAttribute('aria-label', state === 'playing' ? 'Pause podcast' : 'Resume podcast');
             }
         }
@@ -222,10 +242,11 @@
                 document.querySelectorAll('.audio-ep-card').forEach(card => {
                     const idx = Number(card.dataset.epIndex);
                     const fill = card.querySelector('.audio-ep-progress-fill');
-                    card.classList.toggle('is-active', idx === currentIdx);
-                    card.classList.toggle('is-playing', idx === currentIdx && state === 'playing');
+                    const isCardActive = !playingRoundup && idx === currentIdx;
+                    card.classList.toggle('is-active', isCardActive);
+                    card.classList.toggle('is-playing', isCardActive && state === 'playing');
                     if (fill) {
-                        fill.style.width = (idx === currentIdx && state !== 'idle') ? (pct * 100).toFixed(1) + '%' : '0%';
+                        fill.style.width = (isCardActive && state !== 'idle') ? (pct * 100).toFixed(1) + '%' : '0%';
                     }
                 });
             }
@@ -237,10 +258,10 @@
                 if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
             }
 
-            // Gapless pre-fetch of next episode at 55%
-            if (isBriefing && state === 'playing' && pct >= 0.55 && currentIdx + 1 < tracks.length && preloadedIdx !== currentIdx + 1) {
+            // Gapless prefetch of next story deep-dive when listening to /audio episode queue
+            if (isBriefing && !playingRoundup && state === 'playing' && pct >= 0.55 && currentIdx + 1 < tracks.length && preloadedIdx !== currentIdx + 1) {
                 preloadedIdx = currentIdx + 1;
-                fetchPodcastTrack(tracks[currentIdx + 1].slug, mode).catch(() => {});
+                fetchPodcastTrack(tracks[currentIdx + 1].slug, 'full').catch(() => {});
             }
         }
 
@@ -265,10 +286,10 @@
             const tr = currentTrack();
             try {
                 navigator.mediaSession.metadata = new MediaMetadata({
-                    title: tr.title,
-                    artist: `PSG Global Media · ${hostsEl?.textContent || 'AI Podcast'}`,
-                    album: isBriefing ? 'News Podcasts' : tr.category,
-                    artwork: tr.image ? [{ src: tr.image, sizes: '512x512', type: 'image/webp' }] : [],
+                    title: activeTitle(),
+                    artist: `PSG Global Media · ${hostsEl?.textContent || 'Podcast Studio'}`,
+                    album: playingRoundup ? 'Daily Newsroom Show' : (tr?.category || 'News Podcasts'),
+                    artwork: (!playingRoundup && tr?.image) ? [{ src: tr.image, sizes: '512x512', type: 'image/webp' }] : [],
                 });
                 navigator.mediaSession.playbackState = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : 'none';
                 navigator.mediaSession.setActionHandler('play', () => togglePlay());
@@ -295,15 +316,23 @@
             speedBtn.textContent = RATES[rateIdx] + '×';
             speedBtn.setAttribute('aria-label', `Playback speed ${RATES[rateIdx]}×`);
 
-            if (titleLink && tr) {
-                titleLink.textContent = tr.title;
-                titleLink.href = '/article/' + encodeURIComponent(tr.slug);
+            if (kickerTitle && supportsRoundup) {
+                kickerTitle.textContent = playingRoundup ? showTitle : 'Story Deep-Dive';
+            }
+            if (titleLink) {
+                if (playingRoundup || !tr) {
+                    titleLink.hidden = true;
+                } else {
+                    titleLink.hidden = false;
+                    titleLink.textContent = tr.title;
+                    titleLink.href = '/article/' + encodeURIComponent(tr.slug);
+                }
             }
 
             trackButtons.forEach(btn => {
                 const idx = Number(btn.dataset.track);
-                const isThisPlaying = idx === currentIdx && state === 'playing';
-                const isThisLoading = idx === currentIdx && state === 'loading';
+                const isThisPlaying = !playingRoundup && idx === currentIdx && state === 'playing';
+                const isThisLoading = !playingRoundup && idx === currentIdx && state === 'loading';
                 btn.setAttribute('aria-pressed', String(isThisPlaying));
                 const lbl = btn.querySelector('.ep-btn-label');
                 if (lbl) lbl.textContent = isThisLoading ? 'Loading…' : isThisPlaying ? 'Pause' : 'Listen';
@@ -323,24 +352,31 @@
 
         async function playCurrent(resumeTime = 0) {
             claimExclusive();
-            const tr = currentTrack();
             const myGen = ++loadGen;
-            const cached = audioCache.has(`${tr.slug}|${mode}`);
+            const tr = currentTrack();
+            const cacheKey = playingRoundup
+                ? `roundup|${deskSlug || 'all'}`
+                : `story|${tr?.slug || ''}|full`;
+            const cached = audioCache.has(cacheKey);
 
             state = 'loading';
-            statusEl.textContent = cached ? '' : 'Starting studio podcast…';
+            statusEl.textContent = cached ? '' : (playingRoundup ? 'Tuning into studio show…' : 'Starting studio podcast…');
             syncUI();
 
             try {
-                const payload = await fetchPodcastTrack(tr.slug, mode);
+                const payload = playingRoundup
+                    ? await fetchRoundupShow(deskSlug)
+                    : await fetchPodcastTrack(tr.slug, 'full');
                 if (myGen !== loadGen) return;
 
                 if (payload.duration_seconds) {
-                    if (mode === 'brief') tr.brief_seconds = payload.duration_seconds;
-                    else tr.duration_seconds = payload.duration_seconds;
+                    if (playingRoundup) roundupDuration = payload.duration_seconds;
+                    else if (tr) tr.duration_seconds = payload.duration_seconds;
                 }
                 if (hostsEl && payload.hosts) {
-                    hostsEl.textContent = `${payload.hosts} · Studio Podcast`;
+                    hostsEl.textContent = playingRoundup
+                        ? `${payload.hosts} · Top Stories Round-Up`
+                        : `${payload.hosts} · Studio Podcast`;
                 }
 
                 const targetSrc = new URL(payload.audio_url, window.location.origin).href;
@@ -398,47 +434,100 @@
             try { audio.currentTime = 0; } catch {}
             state = 'idle';
             statusEl.textContent = '';
-            if (activeController === controller) stickyBar.hidden = true;
+            if (activeController === controller) {
+                stickyBar.hidden = true;
+            }
             syncUI();
         }
 
         function togglePlay() {
-            if (state === 'playing' || state === 'loading') pausePlayback();
-            else if (state === 'paused') resumePlayback();
-            else playCurrent(0);
+            if (state === 'playing' || state === 'loading') {
+                pausePlayback();
+            } else if (state === 'paused') {
+                resumePlayback();
+            } else {
+                playCurrent(0);
+            }
+        }
+
+        function playDailyShow() {
+            if (playingRoundup && state === 'playing') {
+                pausePlayback();
+                return;
+            }
+            if (!playingRoundup) {
+                playingRoundup = true;
+                audio.pause();
+                audio.removeAttribute('src');
+                audio.load();
+                state = 'idle';
+            }
+            playCurrent(0);
+            root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
 
         function skipBy(deltaSeconds) {
-            const dur = activeDuration();
-            if (audio.src && audio.readyState >= 1 && dur > 0) {
-                audio.currentTime = Math.max(0, Math.min(dur - 0.3, (audio.currentTime || 0) + deltaSeconds));
+            if (!audio.src || !Number.isFinite(audio.duration)) return;
+            audio.currentTime = Math.max(0, Math.min(audio.duration - 0.1, audio.currentTime + deltaSeconds));
+            updateProgressUI();
+        }
+
+        function selectTrack(index, autoplay) {
+            if (!tracks.length) return;
+            const next = Math.max(0, Math.min(tracks.length - 1, index));
+            if (!playingRoundup && next === currentIdx && state === 'playing' && autoplay) {
+                pausePlayback();
+                return;
+            }
+            playingRoundup = false;
+            currentIdx = next;
+            preloadedIdx = -1;
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            state = 'idle';
+            syncUI();
+            if (autoplay) playCurrent(0);
+        }
+
+        audio.addEventListener('loadedmetadata', () => {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                if (playingRoundup) roundupDuration = audio.duration;
+                else if (currentTrack()) currentTrack().duration_seconds = audio.duration;
                 updateProgressUI();
             }
-        }
-
-        function selectTrack(index, autoplay = true) {
-            if (!tracks.length) return;
-            currentIdx = (index + tracks.length) % tracks.length;
-            audio.pause();
-            try { audio.currentTime = 0; } catch {}
-            if (autoplay) playCurrent(0);
-            else {
-                state = 'idle';
-                syncUI();
-            }
-        }
-
-        audio.addEventListener('loadedmetadata', () => updateProgressUI());
-        audio.addEventListener('timeupdate', () => {
-            if (state !== 'playing') updateProgressUI();
         });
+
+        audio.addEventListener('waiting', () => {
+            if (state === 'playing') root.classList.add('is-buffering');
+        });
+
+        audio.addEventListener('playing', () => {
+            root.classList.remove('is-buffering');
+        });
+
         audio.addEventListener('ended', () => {
             stopRaf();
-            if (isBriefing && currentIdx + 1 < tracks.length) selectTrack(currentIdx + 1, true);
-            else stopAll();
+            if (isBriefing && !playingRoundup && currentIdx + 1 < tracks.length) {
+                selectTrack(currentIdx + 1, true);
+            } else {
+                state = 'idle';
+                try { audio.currentTime = 0; } catch {}
+                syncUI();
+            }
+        });
+
+        audio.addEventListener('error', () => {
+            if (state === 'playing' || state === 'loading') {
+                stopRaf();
+                state = 'idle';
+                statusEl.textContent = 'Stream interrupted. Tap play to reconnect.';
+                syncUI();
+            }
         });
 
         playBtn.addEventListener('click', togglePlay);
+
         speedBtn.addEventListener('click', () => {
             rateIdx = (rateIdx + 1) % RATES.length;
             saveRateIndex(rateIdx);
@@ -447,92 +536,113 @@
         });
 
         root.querySelectorAll('[data-seek]').forEach(btn => {
-            btn.addEventListener('click', () => skipBy(Number(btn.dataset.seek)));
-        });
-        root.querySelectorAll('[data-step]').forEach(btn => {
-            btn.addEventListener('click', () => selectTrack(currentIdx + Number(btn.dataset.step), state === 'playing' || state === 'loading'));
+            btn.addEventListener('click', () => skipBy(Number(btn.dataset.seek) || 0));
         });
 
+        root.querySelectorAll('[data-step]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (playingRoundup && tracks.length) {
+                    selectTrack(0, state === 'playing');
+                } else {
+                    selectTrack(currentIdx + (Number(btn.dataset.step) || 0), state === 'playing');
+                }
+            });
+        });
+
+        seekInput.addEventListener('pointerdown', () => { isSeeking = true; });
         seekInput.addEventListener('input', () => {
-            isSeeking = true;
             const pct = Number(seekInput.value) / 1000;
             updateProgressUI(pct);
             if (scrubTip) {
                 scrubTip.hidden = false;
                 scrubTip.textContent = fmtTime(pct * activeDuration());
-                scrubTip.style.left = Math.max(6, Math.min(94, pct * 100)) + '%';
+                scrubTip.style.left = (pct * 100).toFixed(1) + '%';
             }
         });
-        seekInput.addEventListener('change', () => {
-            const pct = Number(seekInput.value) / 1000;
+        const finishSeek = () => {
+            if (!isSeeking) return;
             isSeeking = false;
             if (scrubTip) scrubTip.hidden = true;
-            if (audio.src && audio.readyState >= 1) {
-                audio.currentTime = pct * activeDuration();
+            const pct = Number(seekInput.value) / 1000;
+            if (audio.src && Number.isFinite(audio.duration) && audio.duration > 0) {
+                audio.currentTime = pct * audio.duration;
                 updateProgressUI();
-            } else if (state === 'idle') {
-                playCurrent(pct * activeDuration());
             }
-        });
-        seekInput.addEventListener('pointerleave', () => {
-            if (!isSeeking && scrubTip) scrubTip.hidden = true;
-        });
+        };
+        seekInput.addEventListener('change', finishSeek);
+        seekInput.addEventListener('pointerup', finishSeek);
+        seekInput.addEventListener('pointercancel', finishSeek);
 
-        trackButtons.forEach(btn => {
-            btn.addEventListener('click', () => {
-                const idx = Number(btn.dataset.track);
-                if (idx === currentIdx && (state === 'playing' || state === 'paused' || state === 'loading')) {
-                    togglePlay();
-                } else {
+        if (isBriefing) {
+            trackButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const idx = Number(btn.dataset.track);
+                    if (!Number.isFinite(idx)) return;
                     selectTrack(idx, true);
-                }
+                    root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
             });
-        });
-
-        const playAllBtn = document.getElementById('audio-play-all-btn');
-        if (playAllBtn && isBriefing) {
-            playAllBtn.addEventListener('click', () => {
-                selectTrack(0, true);
-                root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            });
+            const playAllBtn = document.getElementById('audio-play-all-btn');
+            if (playAllBtn) {
+                playAllBtn.addEventListener('click', () => {
+                    if (supportsRoundup) playDailyShow();
+                    else if (state === 'playing') pausePlayback();
+                    else selectTrack(0, true);
+                });
+            }
         }
 
-        const controller = { togglePlay, pausePlayback, skipBy, stopAll };
         if (!stickyBar.dataset.bound) {
             stickyBar.dataset.bound = '1';
-            stickyBar.querySelector('.psg-mini-play').addEventListener('click', () => activeController?.togglePlay());
-            stickyBar.querySelector('.psg-mini-close').addEventListener('click', () => activeController?.stopAll());
+            stickyBar.querySelector('.psg-mini-play').addEventListener('click', () => {
+                if (activeController) activeController.togglePlay();
+            });
             stickyBar.querySelectorAll('[data-mini-seek]').forEach(btn => {
-                btn.addEventListener('click', () => activeController?.skipBy(Number(btn.dataset.miniSeek)));
+                btn.addEventListener('click', () => {
+                    if (activeController) activeController.skipBy(Number(btn.dataset.miniSeek) || 0);
+                });
+            });
+            stickyBar.querySelector('.psg-mini-close').addEventListener('click', () => {
+                if (activeController) activeController.stopAll();
             });
         }
 
-        window.addEventListener('pagehide', () => audio.pause());
+        const controller = { togglePlay, pausePlayback, stopAll, skipBy };
+        syncUI();
 
-        // Silent idle prefetch of Track 0 so clicking Play is instantaneous!
-        const warmFirst = () => {
-            const tr0 = tracks[0];
-            if (!tr0 || !tr0.slug) return;
-            fetchPodcastTrack(tr0.slug, mode).then(data => {
-                if (data.duration_seconds) {
-                    if (mode === 'brief') tr0.brief_seconds = data.duration_seconds;
-                    else tr0.duration_seconds = data.duration_seconds;
+        // Silent idle prefetch so clicking Play starts instantaneously from Cloudflare R2!
+        const prefetchPrimary = () => {
+            const req = supportsRoundup
+                ? fetchRoundupShow(deskSlug)
+                : (tracks[0]?.slug ? fetchPodcastTrack(tracks[0].slug, 'full') : null);
+            if (!req) return;
+            req.then(payload => {
+                if (payload?.duration_seconds) {
+                    if (supportsRoundup) roundupDuration = payload.duration_seconds;
+                    else if (tracks[0]) tracks[0].duration_seconds = payload.duration_seconds;
                 }
-                if (hostsEl && data.hosts) hostsEl.textContent = `${data.hosts} · Studio Podcast`;
-                if (state === 'idle' && currentIdx === 0) {
-                    audio.src = data.audio_url;
-                    updateProgressUI();
+                if (hostsEl && payload?.hosts) {
+                    hostsEl.textContent = supportsRoundup
+                        ? `${payload.hosts} · Top Stories Round-Up`
+                        : `${payload.hosts} · Studio Podcast`;
                 }
+                if (state === 'idle') updateProgressUI();
             }).catch(() => {});
         };
         if ('requestIdleCallback' in window) {
-            requestIdleCallback(warmFirst, { timeout: 1400 });
+            window.requestIdleCallback(prefetchPrimary, { timeout: 1400 });
         } else {
-            setTimeout(warmFirst, 450);
+            window.setTimeout(prefetchPrimary, 450);
         }
-
-        syncUI();
     }
 
-    document.querySelectorAll('.voice').forEach(mountVoice);
+    function boot() {
+        document.querySelectorAll('.voice[data-slug], .voice[data-briefing], .voice[data-roundup]').forEach(mountVoice);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
 })();

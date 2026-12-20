@@ -27,6 +27,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from html import escape, unescape
 
 from slugify import slugify
@@ -35,6 +36,7 @@ from app.utils.story_quality import (
     EditorialReviewRequired, depth_gap, editorial_depth,
     extract_jsonld_article_body, extract_readable_story,
     has_enough_source, prepare_ai_blocks, sanitize_polished_blocks,
+    scrub_editorial_paragraph,
 )
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -254,6 +256,112 @@ _STUB_URL_RE = re.compile(
     re.I,
 )
 
+_TIER1_WIRE_SIGNALS = (
+    "bbc news — top", "bbc news — world", "bbc news — africa", "bbc news — business", "bbc news — politics",
+    "channels tv", "the punch", "punch", "premium times", "vanguard", "arise news", "thisday",
+    "cnn", "al jazeera", "the guardian", "sky news", "reuters", "associated press", "businessday",
+    "daily trust", "leadership", "nairametrics",
+)
+
+_TOP_STORY_KEYWORDS = (
+    "breaking", "urgent", "president", "tinubu", "senate", "national assembly", "governor", "minister",
+    "cbn", "central bank", "naira", "inflation", "economy", "budget", "oil", "fuel", "nnpc", "dangote",
+    "explosion", "attack", "killed", "kills", "dead", "fire", "crash", "flood", "earthquake", "war",
+    "strike", "protest", "court", "supreme court", "efcc", "police", "arrest", "military", "army",
+    "summit", "nato", "trump", "un ", "g20", "election", "inec", "tariff", "sanctions", "trillion",
+    "billion", "crisis", "emergency", "ceasefire", "hostage", "abduct", "kidnap", "outage", "grid",
+)
+
+_LOW_PRIORITY_KEYWORDS = (
+    "predicts", "prediction", "hints", "rumour", "rumor", "gossip", "video game", "sequel", "trailer",
+    "darts", "snooker", "horoscope", "quiz", "fashion", "cows", "birthday", "celebrates", "tribute",
+    "how to watch", "tv channel", "live stream", "fantasy", "transfer rumour", "red carpet",
+)
+
+
+def _parse_pub_ts(pub_str: str) -> float:
+    """Parse RSS RFC-2822 or Atom ISO-8601 date string into UTC epoch seconds (0.0 if absent)."""
+    raw = (pub_str or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        pass
+    try:
+        iso = raw.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def _score_candidate_priority(item: dict, now_ts: float | None = None) -> float:
+    """
+    Rank wire candidates so the FRESHEST, HIGHEST-IMPACT top news ALWAYS comes first,
+    and older or minor/fluff stories only surface after top breaking & recent news is covered.
+    """
+    now = now_ts if now_ts is not None else time.time()
+    pub_ts = float(item.get("published_ts") or 0.0)
+    if pub_ts <= 0.0 and item.get("published"):
+        pub_ts = _parse_pub_ts(item.get("published", ""))
+
+    # 1. Freshness dominates — latest breaking news (0–6h) first, stale (>72h) heavily demoted
+    if pub_ts > 0.0:
+        age_hours = max(0.0, (now - pub_ts) / 3600.0)
+        if age_hours <= 3.0:
+            score = 62.0 - (age_hours * 1.5)
+        elif age_hours <= 8.0:
+            score = 52.0 - ((age_hours - 3.0) * 1.6)
+        elif age_hours <= 20.0:
+            score = 40.0 - ((age_hours - 8.0) * 1.2)
+        elif age_hours <= 40.0:
+            score = 22.0 - ((age_hours - 20.0) * 0.7)
+        elif age_hours <= 72.0:
+            score = 6.0 - ((age_hours - 40.0) * 0.35)
+        else:
+            score = -35.0 - min(40.0, (age_hours - 72.0) * 0.25)
+    else:
+        # Unknown date — neutral baseline below verified fresh stories
+        score = 16.0
+
+    # 2. Publisher top-slot rank (publishers place their biggest story at rank 0–1)
+    rank = int(item.get("feed_rank", 4))
+    if rank == 0:
+        score += 14.0
+    elif rank == 1:
+        score += 9.0
+    elif rank == 2:
+        score += 5.0
+    elif rank >= 5:
+        score -= 4.0
+
+    # 3. Tier-1 flagship news wire vs niche/entertainment/sports-blog feed
+    src_low = (item.get("source_name") or "").lower()
+    if any(t in src_low for t in _TIER1_WIRE_SIGNALS):
+        score += 14.0
+    elif any(k in src_low for k in ("notjustok", "complete sports", "techcabal", "techcrunch")):
+        score -= 4.0
+
+    # 4. Headline & summary hard-news vs fluff signals
+    text_low = f"{item.get('title', '')} {item.get('description', '')[:180]}".lower()
+    top_hits = sum(1 for kw in _TOP_STORY_KEYWORDS if kw in text_low)
+    score += min(22.0, top_hits * 7.5)
+
+    fluff_hits = sum(1 for kw in _LOW_PRIORITY_KEYWORDS if kw in text_low)
+    score -= min(28.0, fluff_hits * 12.0)
+
+    # 5. Slight boost when candidate already carries a clean cover photo
+    if item.get("image"):
+        score += 3.0
+
+    return round(score, 2)
+
 
 def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> list[dict]:
     items: list[dict] = []
@@ -289,7 +397,7 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
                     stripped = _strip_tags(raw_desc)
                     if len(stripped) > len(desc):
                         desc = stripped
-                elif cname == "pubdate" and child.text:
+                elif cname in ("pubdate", "date", "published", "updated") and child.text and not pub:
                     pub = child.text.strip()
                 elif cname in ("thumbnail", "content", "enclosure"):
                     url_attr = child.attrib.get("url", "").strip()
@@ -310,6 +418,8 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
                     "image": img,
                     "video": video,
                     "published": pub,
+                    "published_ts": _parse_pub_ts(pub),
+                    "feed_rank": len(items),
                 }
                 if _STUB_URL_RE.search(full_url):
                     stub_items.append(rec)
@@ -329,6 +439,7 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
             link = ""
             desc = ""
             img = ""
+            pub = ""
             for child in el:
                 cname = _local(child.tag)
                 if cname == "title" and child.text:
@@ -344,6 +455,8 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
                         if im:
                             img = unescape(im.group(1))
                     desc = _strip_tags(child.text)[:1500]
+                elif cname in ("published", "updated") and child.text and not pub:
+                    pub = child.text.strip()
                 elif cname == "thumbnail":
                     img = img or child.attrib.get("url", "").strip()
             if title and link:
@@ -353,7 +466,9 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
                     "description": desc,
                     "image": img,
                     "video": "",
-                    "published": "",
+                    "published": pub,
+                    "published_ts": _parse_pub_ts(pub),
+                    "feed_rank": len(items),
                 })
             if len(items) >= limit:
                 break
@@ -839,14 +954,15 @@ def _build_verbatim_fallback_doc(
     site_ctx: dict,
 ) -> dict:
     """
-    Build a complete, publication-grade BBC-formatted PSG article directly from the full
-    source text (word-for-word reporting) whenever AI fine-tuning fails or returns thin prose.
+    Last-resort safety net: build a clean, scrubbed, publication-grade BBC-formatted PSG
+    article directly from the full source text ONLY if all AI fine-tuning models fail.
     """
-    raw_paras = [
-        re.sub(r"\s+", " ", p).strip()
-        for p in re.split(r"\n\s*\n+", story.get("text") or "")
-        if len(p.split()) >= 7
-    ]
+    raw_paras = []
+    for p in re.split(r"\n\s*\n+", story.get("text") or ""):
+        cleaned = scrub_editorial_paragraph(p)
+        if len(cleaned.split()) >= 7:
+            raw_paras.append(cleaned)
+
     title = (story.get("title") or "").strip() or (raw_paras[0][:95] if raw_paras else "Latest news update")
     headline = _editorial_headline(title, title)[:240]
 
@@ -854,7 +970,7 @@ def _build_verbatim_fallback_doc(
     quotes = list(story.get("quote_evidence") or [])
     inserted_quote = False
 
-    for idx, para in enumerate(raw_paras[:26]):
+    for idx, para in enumerate(raw_paras[:34]):
         blocks.append({"type": "paragraph", "content": para})
         if idx == 3 and quotes and not inserted_quote:
             q = quotes[0]
@@ -862,7 +978,6 @@ def _build_verbatim_fallback_doc(
             inserted_quote = True
 
     lead_para = raw_paras[0] if raw_paras else headline
-    # Build crisp 1-sentence standfirst & summary from lead paragraphs
     lead_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", lead_para) if s.strip()]
     subtitle = (lead_sents[0] if lead_sents else lead_para)[:240]
     summary = " ".join(lead_sents[:2])[:360] if lead_sents else lead_para[:360]
@@ -882,11 +997,10 @@ def _build_verbatim_fallback_doc(
     if any(w in low_head for w in _BREAKING_SIGNAL_WORDS):
         score, placement = 82, "hero_lead"
     elif len(raw_paras) >= 7:
-        score, placement = 74, "spotlight"
+        score, placement = 72, "spotlight"
     else:
-        score, placement = 64, "standard"
+        score, placement = 62, "standard"
 
-    # Extract simple topical tags from proper nouns in headline
     tag_words = [
         w.strip(".,:;!?\"'()[]")
         for w in headline.split()
@@ -922,13 +1036,14 @@ def _fine_tune_story(
     fallback_cat_slug: str | None = None,
 ) -> tuple[dict, str]:
     """
-    Desk AI v3.0 Editorial Fine-Tuner with Automatic Word-for-Word Fallback:
-    1) Takes the FULL source report and fine-tunes/polishes it with NVIDIA AI into crisp,
-       authoritative, full-length BBC-style PSG journalism (preserving ALL facts, depth,
-       and genuine source quotes — zero false paragraph drops).
-    2) If AI fine-tuning fails, times out, or produces a draft noticeably shorter than the
-       source article, seamlessly returns the cleanly structured full word-for-word report
-       so great news from BBC, CNN, Premium Times, Channels TV, etc. is NEVER skipped.
+    Desk AI v3.5 Editorial Rewriter with Automatic Clean Fallback:
+    1) Rewrites & enriches the FULL scrubbed source report in PSG Global Media's own vivid,
+       authoritative BBC journalistic voice — original phrasing, crisp context, structured
+       subheadings, authentic quotes, ZERO adverts or rival-site related links.
+    2) Educated on every PSG Global Media homepage zone (Breaking, Hero Lead, Only from PSG
+       Global Media [feature/article/opinion], Spotlight Dark Band, and Latest/Category Desks).
+    3) Only if every AI model fails or times out does it fall back cleanly to the scrubbed
+       word-for-word full source report so great journalism is NEVER skipped.
     """
     source_text = (story.get("text") or "").strip()
     source_words = len(source_text.split())
@@ -942,40 +1057,42 @@ def _fine_tune_story(
     hero_list = " | ".join(site_ctx["current_hero"][:4]) or "None yet"
     breaking_list = " | ".join(site_ctx["current_breaking"][:3]) or "None active"
 
-    min_target_words = max(120, min(int(source_words * 0.62), 480))
+    min_target_words = max(160, min(int(source_words * 0.72), 620))
     system_prompt = (
-        "You are the Chief Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
+        "You are the Senior Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
         "Nigeria's premier BBC-style international digital newsroom.\n\n"
-        f"VOICE & STYLE: {tone or 'Authoritative BBC broadcast journalism.'}\n\n"
+        f"VOICE & STYLE: {tone or 'Authoritative, vivid, deeply readable BBC broadcast journalism.'}\n\n"
         f"NEWSROOM PLAYBOOK:\n{playbook}\n\n"
-        "LIVE SITE STRUCTURE:\n"
+        "PSG GLOBAL MEDIA HOMEPAGE ARCHITECTURE (ASSIGN ACCURATELY — ZERO GUESSING):\n"
         f"- Active News Desks (category_slug): {desks_desc}\n"
         f"- Current Hero Headlines: {hero_list}\n"
         f"- Current Breaking Ticker: {breaking_list}\n"
-        "- Homepage Zones:\n"
-        "  * 'breaking' (importance_score 88-100): ONLY genuinely urgent breaking national/global crises or major shocks.\n"
-        "  * 'hero_lead' (importance_score 76-87): Top BBC Front-Page Hero Lead & Featured Pool.\n"
-        "  * 'spotlight' (importance_score 65-75): Dark Spotlight showcase (deep features, economy, tech, sports, politics).\n"
-        "  * 'standard' (importance_score 1-64): Desk-specific beat reporting.\n\n"
-        "EDITORIAL TASK (FINE-TUNE FULL REPORT — NEVER SHORTEN OR SUMMARIZE AWAY DETAILS):\n"
-        "Take the full source report below and fine-tune it into polished, complete, BBC-grade journalism for PSG Global Media.\n"
-        "- Preserve EVERY important fact, name, timeline, location, figure, background context, and authentic quotation from the source.\n"
-        "- You may keep accurate phrasings and real quotes from the source while polishing transitions, clarity, and journalistic flow.\n"
-        f"- LENGTH REQUIREMENT: Produce a thorough, complete report of at least {min_target_words} words across well-paced paragraphs, with 2–3 informative subheadings (`heading` blocks) for longer stories.\n"
-        "- Add a genuine `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY if a real speaker quote appears in the source; never invent quotes or write placeholder notes.\n"
+        "- Homepage Zones & Content Types:\n"
+        "  1. 'breaking' (importance_score 88-100, content_type='news'): ONLY major breaking crises, attacks, disasters, urgent presidential/CBN/global shocks happening right now.\n"
+        "  2. 'hero_lead' (importance_score 76-87, content_type='news'): Top 3 Front-Page Lead stories (major national/global developments of the hour).\n"
+        "  3. 'only_from_psg' showcase (content_type='feature' or 'article' or 'opinion', placement='spotlight' or 'standard'): In-depth features, explainers, investigations, policy analyses, human-interest profiles, or commentary (500+ words). NEVER label routine short news updates as feature/opinion.\n"
+        "  4. 'spotlight' (importance_score 66-75, content_type='news' or 'feature'): Dark Spotlight & Must-Read band — compelling economy, diplomacy, tech, culture, or major sports stories.\n"
+        "  5. 'standard' (importance_score 1-65, content_type='news'): Timely beat dispatches that populate the right-rail 'Latest' feed, 4-column 'Latest News' strip, and their assigned desk.\n\n"
+        "EDITORIAL CRAFT RULES (ORIGINAL, RICH PSG JOURNALISM — NOT LAZY COPY-PASTE):\n"
+        "- REWRITE the report in PSG Global Media's own authoritative, crisp, vivid BBC journalistic prose. Use fresh sentence structure, sharper transitions, and clearer background context rather than copying the source word for word.\n"
+        "- Preserve EVERY verified fact, name, title, timeline, location, figure, and authentic speaker quote from the source. Never invent facts, quotes, or statistics.\n"
+        f"- DEPTH & RICHNESS: Write a complete, well-paced report of at least {min_target_words} words across clear paragraphs, with 2–3 descriptive subheadings (`heading` blocks) for stories over 350 words.\n"
+        "- STRICT ANTI-CONTAMINATION RULE: Completely IGNORE and EXCLUDE any scraped advertisements, forex/crypto/domain spam, 'Read also / Also read / Related stories / More on this story' teasers, WhatsApp/app download plugs, newsletter prompts, photo credits, or rival outlet promos.\n"
+        "- STRUCTURAL INTEGRITY: NEVER start with a heading, NEVER put two headings in a row, and NEVER end an article with a heading — every heading MUST be followed by at least 2 substantial paragraphs.\n"
+        "- Add a `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY for real speaker quotes present in the source.\n"
         "- NEVER add credit footers like 'Reporting compiled and adapted by...'.\n"
         "- Return ONLY valid JSON (no markdown fences) with exact keys:\n"
         "{\n"
-        '  "title": "Sharp BBC-style headline in sentence case (55-100 chars)",\n'
-        '  "subtitle": "1-2 crisp sentences summarizing the key development",\n'
+        '  "title": "Original, sharp BBC-style headline in sentence case (55-100 chars)",\n'
+        '  "subtitle": "1-2 crisp sentences capturing the core significance",\n'
         '  "category_slug": "Exact matching slug from Active News Desks",\n'
         '  "content_type": "news | feature | article | opinion",\n'
         '  "importance_score": 78,\n'
         '  "placement": "breaking | hero_lead | spotlight | standard",\n'
         '  "breaking_hours": 3,\n'
-        '  "placement_reason": "1-sentence editorial rationale",\n'
+        '  "placement_reason": "1-sentence editorial rationale explaining zone & desk fit",\n'
         '  "summary": "Crisp 1-2 sentence At-a-Glance summary",\n'
-        '  "bullets": ["Takeaway 1", "Takeaway 2", "Takeaway 3"],\n'
+        '  "bullets": ["Key takeaway 1", "Key takeaway 2", "Key takeaway 3"],\n'
         '  "tags": ["Tag1", "Tag2", "Tag3", "Tag4"],\n'
         '  "blocks": [\n'
         '    {"type": "paragraph", "content": "..."},\n'
@@ -988,13 +1105,13 @@ def _fine_tune_story(
     user_prompt = (
         f"Source Desk: {source_name} ({source_region.upper()})\n"
         f"Original Headline: {story.get('title', '')}\n\n"
-        f"FULL SOURCE REPORT:\n{source_text[:7200]}"
+        f"CLEANED SOURCE REPORT (rewrite richly in PSG Global Media's own BBC voice):\n{source_text[:7800]}"
     )
 
-    deadline = time.monotonic() + 28
+    deadline = time.monotonic() + 38
     for attempt, cand in enumerate(models_to_try[:2]):
         remaining = deadline - time.monotonic()
-        if remaining < 4:
+        if remaining < 5:
             break
         try:
             payload = json.dumps({
@@ -1003,8 +1120,8 @@ def _fine_tune_story(
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                "temperature": 0.35,
-                "max_tokens": 3400,
+                "temperature": 0.42,
+                "max_tokens": 3600,
                 **_model_extra_kwargs(cand),
             }).encode("utf-8")
 
@@ -1018,7 +1135,7 @@ def _fine_tune_story(
                     "Accept": "application/json",
                 },
             )
-            with urllib.request.urlopen(req, timeout=min(18 if attempt == 0 else 10, remaining)) as resp:
+            with urllib.request.urlopen(req, timeout=min(24 if attempt == 0 else 14, remaining)) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
 
             choice = (data.get("choices") or [{}])[0]
@@ -1039,14 +1156,14 @@ def _fine_tune_story(
                 for b in polished
                 if b.get("type") in ("paragraph", "quote")
             )
-            min_acceptable = max(90, int(source_words * 0.48)) if source_words >= 160 else max(45, int(source_words * 0.55))
+            min_acceptable = max(100, int(source_words * 0.50)) if source_words >= 180 else max(45, int(source_words * 0.55))
             if polished and polished_words >= min_acceptable:
                 parsed["blocks"] = polished
                 return parsed, cand
         except Exception:
             continue
 
-    # Seamless full word-for-word fallback when AI fine-tuning fails or times out!
+    # Clean last-resort word-for-word fallback ONLY when all AI models fail or time out
     return fallback_doc, "source-verbatim"
 
 
@@ -1318,18 +1435,105 @@ def generate_from_single_url(
     return {"ok": True, "article": art_info}
 
 
+def _sort_sources_tier1_first(sources: list) -> list:
+    """Keep flagship breaking/top-news wires ahead of secondary niche feeds."""
+    def _key(s):
+        name_low = (s.name or "").lower()
+        is_t1 = 0 if any(t in name_low for t in _TIER1_WIRE_SIGNALS) else 1
+        return (is_t1, s.id)
+    return sorted(sources, key=_key)
+
+
+def _rank_and_interleave_candidates(
+    raw_items: list[dict],
+    region_mode: str,
+    seen_urls: set[str],
+    recent_token_sets: list[set[str]],
+    limit: int,
+    single_source: bool = False,
+) -> list[dict]:
+    """
+    Deduplicate and rank candidates so the FRESHEST, HIGHEST-IMPACT top news ALWAYS comes first,
+    balancing Nigeria + Global top stories while keeping diversity across outlets.
+    """
+    now_ts = time.time()
+    scored = []
+    for it in raw_items:
+        u = (it.get("url") or "").strip()
+        t = (it.get("title") or "").strip()
+        if not u.startswith(("https://", "http://")) or len(t) < 14:
+            continue
+        if u in seen_urls:
+            continue
+        it["priority_score"] = _score_candidate_priority(it, now_ts=now_ts)
+        scored.append(it)
+
+    scored.sort(key=lambda x: (x["priority_score"], float(x.get("published_ts") or 0.0)), reverse=True)
+
+    # Deduplicate while capping per-source repetition in the top tier unless pulling from a single source
+    def _filter_pool(pool: list[dict], cap: int) -> list[dict]:
+        chosen = []
+        src_counts: dict[str, int] = {}
+        local_seen = set(seen_urls)
+        toks = list(recent_token_sets)
+        # Pass 1: max 1 top story per wire so top slots span diverse flagship outlets
+        # Pass 2: allow additional fresh stories from any wire once diverse top tier is filled
+        for max_per_src in ((99,) if single_source else (1, 2, 5)):
+            for it in pool:
+                if len(chosen) >= cap:
+                    return chosen
+                u = it["url"]
+                if u in local_seen:
+                    continue
+                sname = it.get("source_name") or "wire"
+                if src_counts.get(sname, 0) >= max_per_src:
+                    continue
+                if _is_duplicate_title(it["title"], toks):
+                    continue
+                local_seen.add(u)
+                toks.append(_title_tokens(it["title"]))
+                src_counts[sname] = src_counts.get(sname, 0) + 1
+                chosen.append(it)
+        return chosen
+
+    if region_mode in ("nigeria", "international") or single_source:
+        return _filter_pool(scored, limit)
+
+    # Balanced Nigeria + Global: take top-ranked from each region and interleave 1:1
+    ng_pool = [it for it in scored if it.get("region") == "nigeria"]
+    intl_pool = [it for it in scored if it.get("region") != "nigeria"]
+    ng_pick = _filter_pool(ng_pool, (limit + 1) // 2 + 4)
+    intl_pick = _filter_pool(intl_pool, (limit + 1) // 2 + 4)
+
+    out = []
+    used_urls: set[str] = set()
+    used_toks = list(recent_token_sets)
+    for i in range(max(len(ng_pick), len(intl_pick))):
+        for bucket in (ng_pick, intl_pick):
+            if i < len(bucket):
+                cand = bucket[i]
+                if cand["url"] in used_urls or _is_duplicate_title(cand["title"], used_toks):
+                    continue
+                used_urls.add(cand["url"])
+                used_toks.append(_title_tokens(cand["title"]))
+                out.append(cand)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
 def scout_live_headlines(region: str = "balanced", limit: int = 24) -> dict:
     """
-    Fast parallel scan of Nigerian & International sources (~3s) returning fresh,
-    non-duplicate headlines with thumbnails so admins can cherry-pick stories to write!
+    Fast parallel scan of flagship Nigerian & International sources (~3s) returning the
+    FRESHEST, TOP-PRIORITY uncovered headlines with thumbnails.
     """
     from app.extensions import db
     from app.models.article import Article
     from app.models.ai_news import AISource, AIRunLog
 
     AISource.ensure_defaults(sync_missing=False)
-    all_active = AISource.query.filter_by(is_active=True).order_by(AISource.last_fetched_at.asc().nullsfirst(), AISource.id.asc()).all()
-    ordered = _order_sources_by_region(all_active, region)[:12]
+    all_active = _sort_sources_tier1_first(AISource.query.filter_by(is_active=True).all())
+    ordered = _order_sources_by_region(all_active, region)[:16]
 
     seen_urls = {r[0] for r in db.session.query(AIRunLog.source_url).all() if r[0]}
     recent_token_sets = [
@@ -1340,13 +1544,17 @@ def scout_live_headlines(region: str = "balanced", limit: int = 24) -> dict:
 
     def _scan_one(src):
         try:
-            items = discover_source_items(src.url, limit=5)
+            items = discover_source_items(src.url, limit=6)
             out = []
             for it in items:
                 out.append({
                     "title": it["title"],
                     "url": it["url"],
+                    "description": it.get("description", ""),
                     "image": it.get("image", ""),
+                    "published": it.get("published", ""),
+                    "published_ts": it.get("published_ts", 0.0),
+                    "feed_rank": it.get("feed_rank", 4),
                     "source_id": src.id,
                     "source_name": src.name,
                     "region": src.region or "international",
@@ -1356,28 +1564,14 @@ def scout_live_headlines(region: str = "balanced", limit: int = 24) -> dict:
         except Exception:
             return []
 
-    raw_batches = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        raw_batches = list(ex.map(_scan_one, ordered))
+    raw_items = []
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for batch in ex.map(_scan_one, ordered):
+            raw_items.extend(batch)
 
-    # Interleave results across sources so the Scout Board shows rich diversity
-    candidates = []
-    local_seen = set(seen_urls)
-    for round_idx in range(5):
-        for batch in raw_batches:
-            if round_idx >= len(batch):
-                continue
-            item = batch[round_idx]
-            if not item["url"].startswith(("https://", "http://")) or item["url"] in local_seen:
-                continue
-            if _is_duplicate_title(item["title"], recent_token_sets):
-                continue
-            local_seen.add(item["url"])
-            recent_token_sets.append(_title_tokens(item["title"]))
-            candidates.append(item)
-            if len(candidates) >= limit:
-                return {"ok": True, "count": len(candidates), "items": candidates}
-
+    candidates = _rank_and_interleave_candidates(
+        raw_items, region, seen_urls, recent_token_sets, limit=limit, single_source=False
+    )
     return {"ok": True, "count": len(candidates), "items": candidates}
 
 
@@ -1659,8 +1853,9 @@ def discover_batch_candidates(
     limit: int = 36,
 ) -> list[dict]:
     """
-    Ultra-fast parallel scan across Nigerian & International wires (~1.5-2.5s).
-    Returns deduplicated, interleaved candidate items ready for concurrent drafting.
+    Ultra-fast parallel scan across flagship Nigerian & International wires (~2s).
+    Always prioritizes the FRESHEST, HIGHEST-IMPACT breaking & top news FIRST before
+    falling back to secondary/older stories.
     """
     from app.extensions import db
     from app.models.article import Article
@@ -1670,13 +1865,8 @@ def discover_batch_candidates(
     if source_id:
         ordered = AISource.query.filter_by(id=source_id).all()
     else:
-        raw_sources = (
-            AISource.query
-            .filter_by(is_active=True)
-            .order_by(AISource.last_fetched_at.asc().nullsfirst(), AISource.id.asc())
-            .all()
-        )
-        ordered = _order_sources_by_region(raw_sources, region_mode)[:16]
+        raw_sources = _sort_sources_tier1_first(AISource.query.filter_by(is_active=True).all())
+        ordered = _order_sources_by_region(raw_sources, region_mode)[:20]
 
     if not ordered:
         return []
@@ -1698,7 +1888,7 @@ def discover_batch_candidates(
         }
         for s in ordered
     ]
-    per_source_limit = 12 if source_id else 5
+    per_source_limit = 12 if source_id else 6
 
     def _scan_one(smeta: dict):
         try:
@@ -1716,6 +1906,9 @@ def discover_batch_candidates(
                     "feed_html": (it.get("feed_html") or "")[:12000],
                     "image": it.get("image", ""),
                     "video": it.get("video", ""),
+                    "published": it.get("published", ""),
+                    "published_ts": it.get("published_ts", 0.0),
+                    "feed_rank": it.get("feed_rank", 4),
                     "source_id": smeta["id"],
                     "source_name": smeta["name"],
                     "region": smeta["region"],
@@ -1725,38 +1918,27 @@ def discover_batch_candidates(
         except Exception:
             return smeta["id"], []
 
-    raw_batches = []
+    raw_items = []
     fetched_ids = []
-    with ThreadPoolExecutor(max_workers=min(10, max(1, len(src_snapshots)))) as ex:
+    with ThreadPoolExecutor(max_workers=min(12, max(1, len(src_snapshots)))) as ex:
         for sid, batch in ex.map(_scan_one, src_snapshots):
             if batch:
                 fetched_ids.append(sid)
-                raw_batches.append(batch)
+                raw_items.extend(batch)
 
     if fetched_ids:
         now = datetime.now(timezone.utc)
         AISource.query.filter(AISource.id.in_(fetched_ids)).update({"last_fetched_at": now}, synchronize_session=False)
         db.session.commit()
 
-    candidates = []
-    local_seen = set(seen_urls)
-    max_rounds = 12 if source_id else 5
-    for round_idx in range(max_rounds):
-        for batch in raw_batches:
-            if round_idx >= len(batch):
-                continue
-            item = batch[round_idx]
-            if item["url"] in local_seen:
-                continue
-            if _is_duplicate_title(item["title"], recent_token_sets):
-                continue
-            local_seen.add(item["url"])
-            recent_token_sets.append(_title_tokens(item["title"]))
-            candidates.append(item)
-            if len(candidates) >= limit:
-                return candidates
-
-    return candidates
+    return _rank_and_interleave_candidates(
+        raw_items,
+        region_mode=region_mode,
+        seen_urls=seen_urls,
+        recent_token_sets=recent_token_sets,
+        limit=limit,
+        single_source=bool(source_id),
+    )
 
 
 def kick_cloud_worker(job_id: int | None = None, site_origin: str | None = None) -> bool:
@@ -2090,6 +2272,11 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
             break
         it = payload["item"]
         ai_doc = payload["ai_doc"]
+        item_url = (payload.get("details") or {}).get("url") or it.get("url") or ""
+
+        if item_url and AIRunLog.query.filter_by(source_url=item_url).filter(AIRunLog.article_id.isnot(None)).first():
+            job.append_event(f"Skipped already-covered URL from {it.get('source_name', 'Wire')}.", "info")
+            continue
 
         if _is_duplicate_title(ai_doc.get("title", ""), recent_token_sets):
             job.append_event(f"Skipped near-duplicate story from {it.get('source_name', 'Wire')}.", "info")

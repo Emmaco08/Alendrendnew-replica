@@ -1,13 +1,15 @@
 {% set single = article is defined %}
 {% set is_hub = audio_hub is defined and audio_hub %}
-{% set first_track = audio_briefing[0] if (not single and audio_briefing) else None %}
-{% set init_dur_sec = (article|audio_seconds) if single else (first_track.duration_seconds if (is_hub and first_track) else (first_track.brief_seconds if first_track else 0)) %}
-{% set init_dur_lbl = (article|audio_duration) if single else (first_track.duration_label if (is_hub and first_track) else (first_track.brief_label if first_track else '0:00')) %}
-<div class="voice{% if is_hub %} voice--hub{% endif %}"
+{% set roundup_mode = (is_roundup is defined and is_roundup) or is_hub %}
+{% set desk_slug = active_desk if (active_desk is defined and active_desk) else '' %}
+{% set show_label = ('PSG ' ~ (desk_slug|title) ~ ' Podcast Round-Up') if (roundup_mode and desk_slug) else 'PSG Daily Newsroom Podcast' %}
+{% set init_dur_sec = (article|audio_seconds) if single else 215 %}
+{% set init_dur_lbl = (article|audio_duration) if single else '3:35' %}
+<div class="voice{% if is_hub %} voice--hub{% endif %}{% if roundup_mode %} voice--roundup{% endif %}"
      id="{{ 'psg-article-audio' if single else 'psg-audio-briefing' }}"
      role="region"
-     aria-label="{{ 'Listen to AI Podcast' if single else 'PSG Audio Podcast Briefing' }}"
-     data-mode="{{ 'full' if (single or is_hub) else 'brief' }}"
+     aria-label="{{ 'Listen to AI Podcast' if single else show_label }}"
+     data-mode="{{ 'full' if single else 'roundup' }}"
      {% if single %}
      data-slug="{{ article.slug }}"
      data-title="{{ article.title }}"
@@ -15,7 +17,13 @@
      data-image="{{ article.featured_image or '' }}"
      data-duration="{{ init_dur_sec }}"
      {% else %}
+     data-roundup="1"
+     data-desk="{{ desk_slug }}"
+     data-show-title="{{ show_label }}"
+     data-duration="{{ init_dur_sec }}"
+     {% if is_hub and audio_briefing %}
      data-briefing='{{ audio_briefing|tojson }}'
+     {% endif %}
      {% endif %}>
 
     <div class="voice-top">
@@ -36,15 +44,15 @@
             <div class="voice-line">
                 <span class="voice-kicker">
                     <span class="voice-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <strong>{{ 'Listen to AI Podcast' if single else 'Audio Podcast' }}</strong>
+                    <strong>{{ 'Listen to Podcast' if single else show_label }}</strong>
                 </span>
                 <span class="voice-time" aria-live="off">
                     <span class="voice-elapsed" hidden>0:00</span><span class="voice-sep" hidden> / </span><span class="voice-total">{{ init_dur_lbl }}</span>
                 </span>
             </div>
 
-            {% if not single and first_track %}
-            <a class="voice-title" href="{{ url_for('main.article', slug=first_track.slug) }}">{{ first_track.title }}</a>
+            {% if is_hub %}
+            <a class="voice-title" href="{{ url_for('main.audio') }}" hidden></a>
             {% endif %}
 
             <div class="voice-waveform" title="Click or drag to seek">
@@ -58,7 +66,7 @@
 
     <div class="voice-controls">
         <div class="voice-controls-left">
-            {% if not single %}
+            {% if is_hub %}
             <button type="button" class="voice-ctrl-btn" data-step="-1" title="Previous episode" aria-label="Previous episode">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2.5v14H5zm14 0L8.5 12 19 19z"/></svg>
             </button>
@@ -75,7 +83,7 @@
                 </svg>
                 <span>15</span>
             </button>
-            {% if not single %}
+            {% if is_hub %}
             <button type="button" class="voice-ctrl-btn" data-step="1" title="Next episode" aria-label="Next episode">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.5 5H19v14h-2.5zM5 5l10.5 7L5 19z"/></svg>
             </button>
@@ -83,7 +91,7 @@
         </div>
 
         <div class="voice-controls-right">
-            <span class="voice-hosts" aria-live="polite">Two-host discussion</span>
+            <span class="voice-hosts" aria-live="polite">{{ 'Two-host discussion' if single else 'Today’s top stories · Two-host discussion' }}</span>
             <button type="button" class="voice-speed" title="Playback speed" aria-label="Playback speed 1×">1×</button>
         </div>
     </div>

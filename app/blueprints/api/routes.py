@@ -487,6 +487,48 @@ def api_audio_article(slug):
     return resp
 
 
+@api_bp.route('/audio/roundup', methods=['GET'])
+def api_audio_roundup():
+    """Synthesize (or serve cached R2 MP3) flagship two-host Daily Newsroom Podcast discussing top latest stories."""
+    from app.models.setting import SiteSetting
+    from app.utils.audio_narrator import get_or_generate_daily_roundup_audio
+
+    if SiteSetting.get_all().get('enable_audio_briefing', '1') != '1':
+        return jsonify({'ok': False, 'error': 'Audio podcasts are currently disabled.'}), 404
+
+    desk_slug = (request.args.get('desk') or '').strip().lower()
+    desk_name = ''
+    query = Article.query.filter_by(status='published')
+    if desk_slug:
+        cat = Category.query.filter_by(slug=desk_slug, is_active=True).first()
+        if cat:
+            query = query.filter_by(category_id=cat.id)
+            desk_name = cat.name
+        else:
+            desk_slug = ''
+
+    # Pull top 5 freshest & highest-priority stories (breaking/featured first, then newest)
+    articles = (
+        query.order_by(Article.is_breaking.desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(5)
+        .all()
+    )
+    if not articles:
+        return jsonify({'ok': False, 'error': 'No published stories available yet.'}), 404
+
+    try:
+        result = get_or_generate_daily_roundup_audio(articles, desk_slug=desk_slug, desk_name=desk_name)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': f'Daily podcast temporarily unavailable: {str(exc)[:140]}'}), 503
+
+    if not result.get('ok'):
+        return jsonify(result), 400
+
+    resp = jsonify(result)
+    resp.headers['Cache-Control'] = 'public, max-age=1800'
+    return resp
+
+
 @api_bp.route('/audio/briefing', methods=['GET'])
 def api_audio_briefing():
     """Return latest published audio briefing tracks with durations & cover art."""

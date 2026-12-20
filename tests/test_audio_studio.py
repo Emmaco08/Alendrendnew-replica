@@ -85,58 +85,99 @@ def test_broadcast_script_pronunciation_and_credit_stripping(app):
         assert format_duration(45) == '0:45'
 
 
-def test_audio_api_synthesizes_and_caches_two_host_podcast(client, app, monkeypatch):
+def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, app, monkeypatch):
+    from types import SimpleNamespace
     from app.utils import audio_narrator as narrator
 
     synth_calls = []
 
     def fake_dialogue(article, duo, mode='full'):
         return [
-            {'speaker': 'A', 'text': 'Welcome to our briefing on the Central Bank liquidity plan.'},
+            {'speaker': 'A', 'text': "Hey everyone, welcome back to P. S. G. Global Media. I'm Maya here with Liam."},
             {'speaker': 'B', 'text': 'This five hundred billion naira window targets commercial lenders.'},
-            {'speaker': 'A', 'text': 'How quickly could businesses feel the relief?'},
+            {'speaker': 'A', 'text': 'People online are debating how quickly businesses feel the relief.'},
             {'speaker': 'B', 'text': 'Analysts expect calmer market conditions within weeks.'},
+        ]
+
+    def fake_roundup(articles, duo, desk_label=''):
+        return [
+            {'speaker': 'A', 'text': "Welcome to the P. S. G. Daily Newsroom Podcast. I'm Maya alongside Liam."},
+            {'speaker': 'B', 'text': 'Huge stories to unpack today across Nigeria and the global economy.'},
+            {'speaker': 'A', 'text': 'First up is the Central Bank liquidity move everyone on social media is debating.'},
+            {'speaker': 'B', 'text': 'Right, and here is what everyday citizens are really watching for next.'},
         ]
 
     def fake_synth_podcast(turns, duo):
         synth_calls.append((duo['hosts_label'], len(turns)))
-        return b'ID3' + (b'\x00' * 18000), 68.4
+        return b'ID3' + (b'\x00' * 18000), 178.4
 
     monkeypatch.setattr(narrator, 'generate_podcast_dialogue', fake_dialogue)
+    monkeypatch.setattr(narrator, 'generate_daily_roundup_dialogue', fake_roundup)
     monkeypatch.setattr(narrator, 'synthesize_podcast_mp3', fake_synth_podcast)
+
+    # Pronunciation rules normalize all-caps Nigerian agencies into natural spoken words
+    spoken = narrator.prepare_broadcast_text('LASEMA responded at FESTAC near NIPCO with N20 billion relief.')
+    assert 'Lasema' in spoken and 'Festac' in spoken and 'Nipco' in spoken and '20 billion naira' in spoken
 
     with app.app_context():
         art = Article.query.first()
-        # Nigerian story auto-selects Amaka & Tunde (zero user voice picking needed!)
-        assert narrator.select_podcast_duo(art)['hosts_label'] == 'Amaka & Tunde'
+        # Uses ultra-natural Multilingual HD duo (never robotic en-NG!)
+        duo = narrator.select_podcast_duo(art)
+        assert duo['hosts_label'] in ('Maya & Liam', 'Emma & Brian')
+        assert 'MultilingualNeural' in duo['A']['voice']
+        # UK/European story chooses British desk duo Clara & Ryan
+        uk_art = SimpleNamespace(id=5, title='Premier League: Arsenal beat Chelsea in London', subtitle='', ai_summary='', category=None)
+        assert narrator.select_podcast_duo(uk_art)['hosts_label'] == 'Clara & Ryan'
 
-    # First call synthesizes & caches two-host podcast MP3
+    # 1. Single-story deep-dive podcast synthesizes & caches
     r1 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan')
     assert r1.status_code == 200
     d1 = r1.json
     assert d1['ok'] is True
     assert d1['cached'] is False
     assert d1['format'] == 'podcast'
-    assert d1['hosts'] == 'Amaka & Tunde'
+    assert d1['hosts'] in ('Maya & Liam', 'Emma & Brian')
     assert d1['audio_url'].startswith('/uploads/audio/podcast/')
-    assert d1['duration_label'] == '1:08'
+    assert d1['duration_label'] == '2:58'
     assert len(synth_calls) == 1
 
     # Second call serves from cache with ZERO re-synthesis
     r2 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan')
     assert r2.status_code == 200
     assert r2.json['cached'] is True
-    assert r2.json['hosts'] == 'Amaka & Tunde'
     assert len(synth_calls) == 1
 
-    # Audio briefing endpoint
+    # 2. Multi-story Daily Newsroom Roundup Show endpoint synthesizes & caches
+    rr1 = client.get('/api/audio/roundup')
+    assert rr1.status_code == 200
+    rd1 = rr1.json
+    assert rd1['ok'] is True
+    assert rd1['format'] == 'podcast'
+    assert rd1['mode'] == 'roundup'
+    assert rd1['hosts'] == 'Maya & Liam'
+    assert rd1['stories_covered'] == 1
+    assert rd1['cached'] is False
+    assert len(synth_calls) == 2
+
+    rr2 = client.get('/api/audio/roundup')
+    assert rr2.status_code == 200
+    assert rr2.json['cached'] is True
+    assert len(synth_calls) == 2
+
+    # 3. Audio briefing endpoint
     brief = client.get('/api/audio/briefing?category=business').json
     assert brief['ok'] is True
     assert brief['count'] == 1
     assert brief['tracks'][0]['duration_label']
 
 
-def test_bbc_podcast_ui_is_clean_minimal_with_zero_voice_picker_or_credit(client):
+def test_bbc_podcast_ui_is_clean_minimal_with_roundup_on_home_and_zero_clutter(client):
+    home_html = client.get('/').get_data(as_text=True)
+    assert 'data-roundup="1"' in home_html
+    assert 'PSG Daily Newsroom Podcast' in home_html
+    # Homepage podcast player MUST NOT display a single news article headline link
+    assert 'class="voice-title"' not in home_html
+
     for path in ('/', '/audio', '/article/cbn-unveils-500bn-liquidity-plan'):
         res = client.get(path)
         assert res.status_code == 200
@@ -145,13 +186,13 @@ def test_bbc_podcast_ui_is_clean_minimal_with_zero_voice_picker_or_credit(client
         assert 'data-seek="-15"' in html
         assert 'data-seek="15"' in html
         assert 'Two-host discussion' in html
-        # Zero voice selector clutter, zero fraction counters, zero newsroom credit boilerplate
         assert 'voice-select' not in html
         assert '1 / 1' not in html
         assert '1 / 5' not in html
         assert 'Reporting compiled and adapted' not in html
 
     audio_html = client.get('/audio').get_data(as_text=True)
+    assert 'data-roundup="1"' in audio_html
     assert 'data-track="0"' in audio_html
-    assert 'Play Latest' in audio_html
+    assert 'Play Daily Show' in audio_html
     assert '>All<' in audio_html
