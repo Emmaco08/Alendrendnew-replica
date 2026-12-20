@@ -1265,6 +1265,7 @@ def site_settings():
         ]
         toggle_keys = [
             'enable_audio_briefing', 'enable_dark_mode', 'enable_comments', 'ads_enabled',
+            'show_article_advertise_card', 'show_article_follow_card',
             'subscribe_popup_enabled',
         ]
         updates = {}

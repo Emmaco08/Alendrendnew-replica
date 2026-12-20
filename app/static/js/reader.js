@@ -10,6 +10,7 @@
         let current = 0;
         let animation;
         let timer;
+        let lastWidth = 0;
 
         function advance() {
             links[current].hidden = true;
@@ -21,19 +22,23 @@
         function render() {
             animation?.cancel();
             clearTimeout(timer);
-            const span = links[current].firstElementChild;
+            const activeLink = links[current];
+            const span = activeLink && activeLink.firstElementChild;
+            if (!span) return;
+            lastWidth = viewport.clientWidth;
             const still = reduced.matches || paused || viewport.matches(':focus-within');
             flash.classList.toggle('rolling', !still);
-            toggle.hidden = reduced.matches || (!next && !still);
-            if (!reduced.matches && !next && !still && span.scrollWidth > viewport.clientWidth) toggle.hidden = false;
+            const overflowPx = Math.ceil(span.getBoundingClientRect().width - viewport.clientWidth);
+            if (toggle) {
+                toggle.hidden = reduced.matches || (!next && (still ? false : overflowPx <= 0));
+            }
             if (still || document.hidden) return;
-            const distance = Math.ceil(span.getBoundingClientRect().width - viewport.clientWidth);
-            if (distance > 0) {
-                const duration = distance * 30 + 3200;
+            if (overflowPx > 0) {
+                const duration = overflowPx * 30 + 3200;
                 animation = span.animate([
                     {transform: 'translateX(0)', offset: 1400 / duration},
-                    {transform: 'translateX(-' + distance + 'px)', offset: 1 - 1800 / duration},
-                    {transform: 'translateX(-' + distance + 'px)', offset: 1}
+                    {transform: 'translateX(-' + overflowPx + 'px)', offset: 1 - 1800 / duration},
+                    {transform: 'translateX(-' + overflowPx + 'px)', offset: 1}
                 ], {duration, fill: 'both'});
                 animation.onfinish = advance;
             } else if (next) {
@@ -44,18 +49,22 @@
             next.hidden = false;
             next.onclick = advance;
         }
-        toggle.onclick = () => {
-            paused = !paused;
-            toggle.setAttribute('aria-label', paused ? 'Resume headlines' : 'Pause headlines');
-            toggle.querySelector('path').setAttribute('d', paused ? 'M3 1l11 7L3 15Z' : 'M3 2h3v12H3zm7 0h3v12h-3z');
-            render();
-        };
+        if (toggle) {
+            toggle.onclick = () => {
+                paused = !paused;
+                toggle.setAttribute('aria-label', paused ? 'Resume headlines' : 'Pause headlines');
+                toggle.querySelector('path').setAttribute('d', paused ? 'M3 1l11 7L3 15Z' : 'M3 2h3v12H3zm7 0h3v12h-3z');
+                render();
+            };
+        }
         viewport.addEventListener('focusin', render);
         viewport.addEventListener('focusout', () => requestAnimationFrame(render));
         document.addEventListener('visibilitychange', render);
         reduced.addEventListener('change', render);
-        window.addEventListener('resize', render);
-        document.fonts.ready.then(render);
+        window.addEventListener('resize', () => {
+            if (viewport.clientWidth !== lastWidth) render();
+        });
+        document.fonts?.ready?.then(render);
         render();
     }
 

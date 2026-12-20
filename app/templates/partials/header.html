@@ -139,6 +139,26 @@
             {% endif %}
         </div>
     </nav>
+
+    <!-- Admin Global Breaking Alert Strip (controlled from /admin/settings) -->
+    {% if breaking_alert_text %}
+    <div class="bbc-global-alert" role="region" aria-label="Breaking news alert">
+        <div class="psg-container bbc-global-alert-inner">
+            <span class="bbc-global-alert-badge">Breaking</span>
+            {% if breaking_alert_url %}
+            <a href="{{ breaking_alert_url }}" class="bbc-global-alert-link">
+                <span>{{ breaking_alert_text }}</span>
+                <span aria-hidden="true">&rsaquo;</span>
+            </a>
+            {% else %}
+            <span class="bbc-global-alert-text">{{ breaking_alert_text }}</span>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Sticky Breaking News Bar (shown when active timed breaking stories exist) -->
+    {% include 'partials/breaking_banner.html' %}
 </header>
 
 <!-- Exact BBC Left Slide-Out Accordion Menu Drawer (Opens below sticky masthead, 312px desktop / 100vw mobile) -->

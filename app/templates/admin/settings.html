@@ -178,6 +178,22 @@
                     </div>
                     <input type="checkbox" name="ads_enabled" {% if settings.ads_enabled == '1' %}checked{% endif %}>
                 </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Article "Advertise With Us" Card</div>
+                        <div class="nr-switch-desc">Shows or hides the commercial partnership banner beneath articles.</div>
+                    </div>
+                    <input type="checkbox" name="show_article_advertise_card" {% if settings.get('show_article_advertise_card', '1') == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Article "Follow Us" Social Card</div>
+                        <div class="nr-switch-desc">Shows or hides the social follow links bar beneath articles.</div>
+                    </div>
+                    <input type="checkbox" name="show_article_follow_card" {% if settings.get('show_article_follow_card', '1') == '1' %}checked{% endif %}>
+                </label>
             </div>
         </div>
     </section>

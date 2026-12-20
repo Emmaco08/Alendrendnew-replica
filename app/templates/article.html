@@ -478,26 +478,35 @@ window.psgArticleCsrf = articleCsrf;
     } catch (e) {}
 })();
 
-// Font Size Controls
+// Font Size Controls (A- / A / A+)
 (function() {
+    const articleEl = document.querySelector('.bbc-article');
     const bodies = document.querySelectorAll('.bbc-article-body');
     const btns = document.querySelectorAll('.story-font-btn');
-    if (!bodies.length || !btns.length) return;
-    const saved = localStorage.getItem('psg_font_size') || 'md';
+    if ((!articleEl && !bodies.length) || !btns.length) return;
+    const VALID = { sm: true, md: true, lg: true };
+    let saved = 'md';
+    try {
+        const stored = localStorage.getItem('psg_font_size');
+        if (stored && VALID[stored]) saved = stored;
+    } catch (e) {}
     function applySize(sz) {
+        const size = VALID[sz] ? sz : 'md';
+        if (articleEl) articleEl.setAttribute('data-font-size', size);
         bodies.forEach(body => {
             body.classList.remove('story-body--sm', 'story-body--md', 'story-body--lg');
-            body.classList.add('story-body--' + sz);
+            body.classList.add('story-body--' + size);
         });
         btns.forEach(b => {
-            b.classList.toggle('is-active', b.dataset.fontSize === sz);
-            b.setAttribute('aria-pressed', String(b.dataset.fontSize === sz));
+            const active = b.dataset.fontSize === size;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', String(active));
         });
     }
     applySize(saved);
     btns.forEach(b => b.addEventListener('click', () => {
-        const sz = b.dataset.fontSize;
-        localStorage.setItem('psg_font_size', sz);
+        const sz = VALID[b.dataset.fontSize] ? b.dataset.fontSize : 'md';
+        try { localStorage.setItem('psg_font_size', sz); } catch (e) {}
         applySize(sz);
     }));
 })();

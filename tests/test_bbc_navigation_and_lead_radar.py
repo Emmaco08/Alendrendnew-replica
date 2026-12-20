@@ -836,5 +836,143 @@ def test_cdn_caching_headers_zero_anonymous_cookies_beacon_and_private_auth(bbc_
     assert "no-store" in r_nav_auth.headers.get("Cache-Control", "")
 
 
+def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_app, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.setting import SiteSetting
+    from app.models.user import User
+    from app.utils import audio_narrator
+    from app.utils.ttl_cache import ttl_invalidate
+
+    with bbc_app.app_context():
+        art = Article.query.filter_by(slug="cbn-naira-liquidity-rally").first()
+        art.is_breaking = True
+        art.breaking_until = datetime.now(timezone.utc) + timedelta(hours=6)
+        db.session.commit()
+        ttl_invalidate("breaking_strip")
+        admin_id = User.query.filter_by(email="editor@psgglobalmedia.com.ng").first().id
+
+    client = bbc_app.test_client()
+
+    # 1. Sticky breaking news bar MUST sit inside <header class="bbc-header" id="psg-header"> (and NOT duplicated outside)
+    r_home = client.get("/")
+    assert r_home.status_code == 200
+    home_html = r_home.get_data(as_text=True)
+    header_start = home_html.index('<header class="bbc-header" id="psg-header"')
+    header_end = home_html.index("</header>", header_start)
+    header_slice = home_html[header_start:header_end]
+    assert 'class="newsflash"' in header_slice, "Breaking news bar must live inside sticky <header class='bbc-header'>"
+    assert home_html.count('class="newsflash"') == 1, "Breaking news bar must render exactly once"
+
+    # 2. Audio card must NOT display 'AI presenters' or 'Links open in a new tab'
+    r_art = client.get("/article/cbn-naira-liquidity-rally")
+    assert r_art.status_code == 200
+    art_html = r_art.get_data(as_text=True)
+    for html in (home_html, art_html):
+        assert "AI presenters" not in html
+        assert "Links open in a new tab" not in html
+
+    # 3. CSS checks: glitch-free single-line breaking bar, dark-mode fixes, and A-/A/A+ font scales
+    repo = Path(__file__).resolve().parents[1]
+    reader_css = (repo / "app/static/css/reader.css").read_text(encoding="utf-8")
+    assert ".flash-inner {display:flex;align-items:center;gap:10px;height:44px;min-height:44px;padding-block:0;overflow:hidden}" in reader_css
+    assert "white-space:nowrap;overflow:hidden;text-overflow:ellipsis" in reader_css
+    assert "html[data-theme=dark] .story-comment-form {background:transparent!important;border:0!important}" in reader_css
+    assert "html[data-theme=dark] .story-comments :is(.story-comment-submit,.story-comment-register-btn) {background:#ffffff!important;color:#000000!important" in reader_css
+    assert ".story-nav-link {padding:14px 16px;" in reader_css
+    assert ".bbc-article[data-font-size=sm]" in reader_css and "font-size:15px!important" in reader_css
+    assert ".bbc-article[data-font-size=md]" in reader_css and "font-size:18px!important" in reader_css
+    assert ".bbc-article[data-font-size=lg]" in reader_css and "font-size:22px!important" in reader_css
+
+    # 4. Article font-size script sets data-font-size on .bbc-article
+    assert "articleEl.setAttribute('data-font-size', size)" in art_html
+
+    # 5. Admin toggles for 'Advertise With PSG Global Media' & 'Follow PSG Global Media' cards
+    assert 'class="atn-ads-banner"' in art_html
+    assert 'class="atn-follow"' in art_html
+
+    authed = bbc_app.test_client()
+    with authed.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    r_settings = authed.get("/admin/settings")
+    assert r_settings.status_code == 200
+    settings_html = r_settings.get_data(as_text=True)
+    assert 'name="show_article_advertise_card"' in settings_html
+    assert 'name="show_article_follow_card"' in settings_html
+
+    # Turn OFF Advertise card only -> Follow stays visible, Advertise disappears
+    r_post = authed.post("/admin/settings", data={
+        "site_name": "PSG Global Media",
+        "enable_audio_briefing": "on",
+        "enable_dark_mode": "on",
+        "enable_comments": "on",
+        "ads_enabled": "on",
+        "show_article_follow_card": "on",
+        "subscribe_popup_enabled": "on",
+    }, follow_redirects=False)
+    assert r_post.status_code in (302, 303)
+    art_no_adv = client.get("/article/cbn-naira-liquidity-rally").get_data(as_text=True)
+    assert 'class="atn-ads-banner"' not in art_no_adv
+    assert 'class="atn-follow"' in art_no_adv
+
+    # Turn OFF both cards -> entire .atn-engage wrapper disappears cleanly
+    authed.post("/admin/settings", data={
+        "site_name": "PSG Global Media",
+        "enable_audio_briefing": "on",
+        "enable_dark_mode": "on",
+        "enable_comments": "on",
+        "ads_enabled": "on",
+        "subscribe_popup_enabled": "on",
+    }, follow_redirects=False)
+    art_neither = client.get("/article/cbn-naira-liquidity-rally").get_data(as_text=True)
+    assert 'class="atn-ads-banner"' not in art_neither
+    assert 'class="atn-follow"' not in art_neither
+    assert 'class="atn-engage"' not in art_neither
+
+    # Restore both ON
+    with bbc_app.app_context():
+        SiteSetting.set_many({"show_article_advertise_card": "1", "show_article_follow_card": "1"})
+
+    # 6. Restored & broadcast-professional two-host podcast AI
+    captured_prompts = []
+
+    def fake_llm(sys_prompt, usr_prompt, duo, max_tokens=1500, max_turns=16):
+        captured_prompts.append(sys_prompt)
+        return []  # exercise fallback path as well!
+
+    monkeypatch.setattr(audio_narrator, "_call_fast_podcast_llm", fake_llm)
+    with bbc_app.app_context():
+        art = Article.query.filter_by(slug="cbn-naira-liquidity-rally").first()
+        duo = audio_narrator.PODCAST_DUOS["studio_hd"]
+        single_turns = audio_narrator.generate_podcast_dialogue(art, duo, mode="full")
+        roundup_turns = audio_narrator.generate_daily_roundup_dialogue([art], duo)
+
+    assert len(captured_prompts) == 2
+    assert "NATURAL PROFESSIONAL INTRODUCTION" in captured_prompts[0]
+    assert "BBC Newscast" in captured_prompts[0]
+    assert "WARM, POLISHED STUDIO OPENING" in captured_prompts[1]
+    assert "No studio banter" not in captured_prompts[0]
+
+    # Fallback must still sound like two realistic professional hosts introducing themselves by name!
+    assert len(single_turns) >= 5
+    assert duo["A"]["name"] in single_turns[0]["text"]
+    assert duo["B"]["name"] in single_turns[0]["text"]
+    assert "PSG Global Media" in single_turns[0]["text"]
+    assert duo["A"]["name"] in single_turns[1]["text"]
+    assert len(roundup_turns) >= 5
+    assert duo["A"]["name"] in roundup_turns[0]["text"]
+    assert duo["B"]["name"] in roundup_turns[0]["text"]
+
+    # Cache keys bumped to podcast-v8 / roundup-v8
+    narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
+    assert "podcast-v8|" in narrator_src
+    assert "roundup-v8|" in narrator_src
+
+
+
 
 

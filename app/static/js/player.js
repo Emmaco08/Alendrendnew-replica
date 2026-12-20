@@ -444,7 +444,8 @@
                 }
             }
 
-            q('.listen-hint').hidden = state !== 'playing';
+            const hint = q('.listen-hint');
+            if (hint) hint.hidden = state !== 'playing';
             const daily = document.getElementById('audio-play-all-btn');
             if (daily) daily.hidden = playingRoundup;
             trackButtons.forEach(btn => {
@@ -582,7 +583,7 @@
                 return;
             }
             if (!playingRoundup) {
-                hostsEl.textContent = 'Two-host discussion';
+                if (hostsEl) hostsEl.textContent = 'Two-host discussion';
                 setRecording();
                 playingRoundup = true;
                 audio.pause();
@@ -609,7 +610,7 @@
                 return;
             }
             loadGen++;
-            hostsEl.textContent = 'Two-host discussion';
+            if (hostsEl) hostsEl.textContent = 'Two-host discussion';
             setRecording();
             playingRoundup = false;
             currentIdx = next;

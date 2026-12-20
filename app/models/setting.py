@@ -37,6 +37,8 @@ DEFAULT_SETTINGS = {
     'enable_dark_mode': '1',
     'enable_comments': '1',
     'ads_enabled': '1',
+    'show_article_advertise_card': '1',
+    'show_article_follow_card': '1',
     'ads_txt_content': '# PSG Global Media (psgglobalmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
     'google_analytics_id': '',
     'og_card_style': 'auto',
