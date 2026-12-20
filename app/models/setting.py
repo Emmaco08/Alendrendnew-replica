@@ -59,8 +59,8 @@ DEFAULT_SETTINGS = {
     # BBC-Style Smart Newsletter Subscribe Popup
     'subscribe_popup_enabled': '1',
     'subscribe_popup_delay_sec': '18',
-    'subscribe_popup_headline': 'Get Nigeria & world breaking news, straight to your inbox',
-    'subscribe_popup_subtext': 'Get the day’s top stories and breaking news from PSG Global Media. Choose your topics and unsubscribe anytime.',
+    'subscribe_popup_headline': 'The day’s news, in your inbox',
+    'subscribe_popup_subtext': 'Choose the stories you follow, from breaking news in Nigeria to business and sport around the world.',
 
     # Automated AI News Desk (NVIDIA NIM + Global & Nigerian Sources)
     'ai_enabled': '0',

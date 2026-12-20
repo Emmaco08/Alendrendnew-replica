@@ -152,15 +152,8 @@ html[data-theme=dark] .bbc-article .story-font-btn.is-active {color:#111!importa
 @keyframes arrive {from {opacity:0;transform:translateY(12px)}}
 .bbc-footer-bottom {justify-content:flex-start;padding-block:20px}
 .bbc-footer-legal {row-gap:14px}
-#psg-sub-popup .bbc-sub-dialog {border-radius:0;border:0;border-top:4px solid var(--accent);width:min(92vw,510px);max-height:88dvh;overflow:auto;background:var(--bbc-white);color:var(--bbc-black);box-shadow:0 20px 80px #0004}
-#psg-sub-popup.is-open .bbc-sub-dialog,#sponsor-dialog[open] {animation:sheet-in .38s cubic-bezier(.2,.8,.2,1)}
+#sponsor-dialog[open] {animation:sheet-in .38s cubic-bezier(.2,.8,.2,1)}
 @keyframes sheet-in {from {opacity:0;translate:0 24px;scale:.985}}
-#psg-sub-popup .bbc-sub-topbar {background:transparent;color:inherit;border-color:var(--bbc-border)}
-#psg-sub-popup :is(.bbc-sub-heading,.bbc-sub-copy,.bbc-sub-close,.bbc-sub-kicker,summary,.bbc-sub-dismiss-link,.bbc-sub-legal) {color:inherit}
-#psg-sub-popup .bbc-sub-heading {font:700 clamp(28px,4vw,38px)/1.08 var(--font-serif)}
-#psg-sub-popup .bbc-sub-body {padding:clamp(18px,5vw,32px)}
-#psg-sub-popup .bbc-sub-form input[type=email] {border:1px solid currentColor;background:var(--bbc-white);color:var(--bbc-black);font-size:16px;border-radius:0}
-#psg-sub-popup button[type=submit] {background:var(--bbc-black);color:var(--bbc-white);border-radius:0}
 #sponsor-dialog {border:0;padding:0;max-height:90dvh;width:min(92vw,640px);background:var(--bbc-white);color:var(--bbc-black);border-radius:0}
 #sponsor-dialog::backdrop {background:rgb(0 0 0 / .68);backdrop-filter:blur(4px)}
 #sponsor-dialog form {display:flex;align-items:center;justify-content:space-between;padding:2px 5px 2px 16px;font:700 11px/1 var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--bbc-ink-body)}
@@ -247,4 +240,50 @@ html[data-theme=dark] .bbc-related-card-desk {color:#ff909b!important}
 @media(prefers-reduced-motion:no-preference){
     .bbc-ad-slide.active.creative-motion img {animation:sponsor-entry 1.2s cubic-bezier(.18,.7,.2,1)}
     @keyframes sponsor-entry {from {opacity:.4;transform:scale(.94)}}
+}
+
+/* Newsletter invitation */
+#psg-sub-popup {padding:12px;align-items:center;isolation:isolate;z-index:2050}
+#psg-sub-popup .bbc-sub-backdrop {overflow:hidden;background:rgb(7 10 15 / 73%);backdrop-filter:blur(6px)}
+#psg-sub-popup .bbc-sub-backdrop::before {content:"";position:absolute;inset:-22%;background:radial-gradient(ellipse at 30% 16%,#aa1b3445,transparent 45%),radial-gradient(ellipse at 83% 90%,#d2d8e029,transparent 42%);pointer-events:none}
+#psg-sub-popup .bbc-sub-dialog {width:min(100%,482px);max-height:calc(100dvh - 28px);border:0;border-radius:12px;background:var(--bbc-white);color:var(--bbc-black);box-shadow:0 28px 96px #0006;outline:none;overscroll-behavior:contain;scrollbar-width:thin;--pad:clamp(18px,5vw,30px)}
+#psg-sub-popup .bbc-sub-topbar {position:relative;overflow:hidden;background:#111216;color:white;border:0;padding:20px var(--pad);height:96px;isolation:isolate}
+#psg-sub-popup .brief-orbit {position:absolute;top:-64px;right:clamp(-66px,calc(100% - 380px),-18px);transform:rotate(16deg);color:#fff5;z-index:-1;pointer-events:none}
+#psg-sub-popup .bbc-sub-brand-mini {display:grid;grid-template-columns:repeat(3,28px);gap:4px}
+#psg-sub-popup .bbc-sub-tile {background:white;color:#101010;width:28px;height:28px;font:bold 21px/1 Arial}
+#psg-sub-popup .bbc-sub-kicker {grid-column:1/-1;margin:3px 0 0;color:white;text-transform:uppercase;font:700 10px/1.2 var(--font-sans);letter-spacing:.115em}
+#psg-sub-popup .bbc-sub-close {position:absolute;top:12px;right:12px;background:#15161a;border:1px solid #ffffff70;color:white;border-radius:50%;width:38px;height:38px}
+#psg-sub-popup .bbc-sub-close:hover {background:white;color:black}
+#psg-sub-popup .bbc-sub-body {padding:var(--pad);color:var(--bbc-black)}
+#psg-sub-popup [hidden] {display:none!important}
+#psg-sub-popup .bbc-sub-heading {font:700 clamp(26px,5vw,34px)/1.12 var(--font-serif);letter-spacing:-.025em;margin:0 0 12px;color:inherit;text-wrap:balance}
+#psg-sub-popup .bbc-sub-copy {font:400 15px/1.48 var(--font-sans);color:var(--bbc-ink-body);margin:0 0 18px}
+#psg-sub-popup .bbc-sub-form {display:grid;gap:7px}
+#psg-sub-popup .bbc-sub-form>label {font:650 14px var(--font-sans)}
+#psg-pop-email {display:block;width:100%;background:var(--bbc-white);color:var(--bbc-black);border:1px solid #898989;border-radius:5px;padding:13px;font:400 16px var(--font-sans)}
+#psg-pop-email::placeholder {color:var(--bbc-muted)}
+#psg-sub-popup summary {display:flex;gap:8px;align-items:center;cursor:pointer;color:inherit;min-height:42px;list-style:none;font:600 14px var(--font-sans)}
+#psg-sub-popup summary::-webkit-details-marker {display:none}
+.brief-count {margin-left:auto;font:400 13px var(--font-sans);color:var(--bbc-ink-body)}
+#psg-sub-popup details[open] summary svg {transform:rotate(180deg)}
+#psg-sub-popup .bbc-sub-topics {display:grid;grid-template-columns:repeat(3,1fr);margin:4px 0 10px;gap:7px}
+#psg-sub-popup .bbc-topic-pill span {width:100%;display:flex;align-items:center;justify-content:center;padding:9px 4px;border-radius:4px;font-size:13px}
+#psg-sub-popup .bbc-topic-pill input:checked+span::before {content:"✓";margin-right:4px}
+#psg-sub-popup .bbc-auth-primary-btn {background:var(--bbc-black);color:var(--bbc-white);border-radius:5px;min-height:48px;font:700 16px var(--font-sans)}
+#psg-sub-popup .bbc-sub-foot {margin:16px 0 0;padding:0;border:0;gap:6px;flex-wrap:wrap}
+#psg-sub-popup :is(.bbc-sub-dismiss-link,.bbc-sub-legal,.bbc-sub-legal a) {color:var(--bbc-ink-body);font-size:12px}
+#psg-sub-popup .bbc-sub-eyebrow--ok {color:var(--bbc-black)}
+#psg-sub-popup .bbc-auth-secondary-btn {display:flex;justify-content:center;align-items:center;border-radius:5px;min-height:44px}
+@media(max-width:360px){#psg-sub-popup .bbc-sub-topics {grid-template-columns:repeat(2,1fr)}}
+@media(max-height:670px){#psg-sub-popup .bbc-sub-topbar {height:74px}#psg-sub-popup .bbc-sub-dialog {--pad:16px}}
+@media(prefers-reduced-motion:no-preference) {
+    #psg-sub-popup.is-open .bbc-sub-backdrop::before {animation:brief-light 4.6s ease-out both}
+    #psg-sub-popup.is-open .brief-orbit {animation:brief-orbit 4.6s cubic-bezier(.18,.68,.26,1) both}
+    #psg-sub-popup.is-open .brief-route ellipse {stroke-dasharray:500;animation:brief-route 1.45s ease-out both}
+    #psg-sub-popup.is-open .bbc-sub-body:not([hidden]),#psg-sub-popup details[open] .bbc-sub-topics {animation:brief-arrive .4s ease-out both}
+    #psg-sub-popup summary svg {transition:transform .2s}
+    @keyframes brief-light {from {transform:translate(-12%,6%) scale(.88);opacity:.1} to {transform:translate(5%,-3%);opacity:1}}
+    @keyframes brief-orbit {from {transform:translate(16px,10px) rotate(-14deg);opacity:0}}
+    @keyframes brief-route {from {stroke-dashoffset:500} to {stroke-dashoffset:0}}
+    @keyframes brief-arrive {from {opacity:0;transform:translateY(9px)}}
 }

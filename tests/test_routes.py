@@ -1133,3 +1133,22 @@ def test_programme_preparation_is_bounded(app, client, monkeypatch):
         assert generated == ['show', 1]
         _prepare_next_programme()
         assert generated == ['show', 1]
+
+
+def test_extended_writer_tour_replaces_short_guide_and_can_reopen(client, app):
+    from app.models.studio import TourVisit
+
+    sign_in(client)
+    with app.app_context():
+        db.session.add(TourVisit(user_id=1, page='guided:new_article'))
+        db.session.commit()
+
+    writer = '/admin/articles/new'
+    assert b'data-tour="yes"' in client.get(writer).data
+    assert client.post('/admin/tours/new_article').json['ok']
+    completed = client.get(writer).data
+    assert b'data-tour="no"' in completed
+    assert b'data-guide-start' in completed
+    assert b'data-tour="yes"' in client.get('/admin/articles/1/edit').data
+    assert client.post('/admin/tours/reset').json['ok']
+    assert b'data-tour="yes"' in client.get(writer).data

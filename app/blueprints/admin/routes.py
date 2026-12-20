@@ -91,8 +91,8 @@ def _require_staff_role():
     return None
 
 
-# The earlier text-only introduction did not demonstrate any controls.
-_TOUR_PREFIX = 'guided:'
+# Give users of the short guide a first visit to the expanded walkthrough.
+_TOUR_PREFIX = 'walkthrough:'
 
 @admin_bp.context_processor
 def _inject_admin_nav_metrics():

@@ -12,8 +12,8 @@
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v22') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='4') }}">
-    <script defer src="{{ url_for('static', filename='js/studio.js', v='3') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='5') }}">
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='4') }}"></script>
     <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
 <body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
@@ -161,6 +161,9 @@
                     <svg width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h13"/></svg>
                 </button>
                 <h1 class="nr-page-title">{% block page_title %}Editorial Studio{% endblock %}</h1>
+                <button type="button" class="tour-start" data-guide-start aria-label="Take a tour of this page" title="Take a tour of this page" hidden>
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.6 2.5Q12 12.4 12 14m0 3h.01"/></svg>
+                </button>
             </div>
 
             <div class="nr-topbar-right">

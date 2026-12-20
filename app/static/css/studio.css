@@ -133,3 +133,26 @@ dialog.studio-guide {position:fixed;inset:0;margin:0;padding:0;border:0;width:10
     .tour-meter i::after {transition:transform .22s ease}
     @keyframes tour-in {from {opacity:0}}
 }
+
+.nr-topbar .tour-start {display:inline-grid;place-items:center;flex:none;width:32px;height:36px;background:transparent;border:0;cursor:pointer;color:#474747;border-radius:50%}
+.nr-topbar .tour-start:hover {color:var(--studio-accent);background:#f4f4f4}
+.nr-topbar .tour-start:focus-visible {outline:2px solid currentColor}
+.tour-open .ed-inspector {transition:none!important;scroll-behavior:auto}
+.tour-light {outline:2px solid transparent}
+.tour-body [aria-live] {transform-origin:left center}
+.tour-card::before {transition:top .22s ease,left .22s ease}
+.tour-meter i {width:76px}
+@media(max-width:520px) {
+    .nr-shell .nr-topbar-left {gap:4px}
+    .nr-topbar .tour-start {width:28px}
+    .tour-body {padding:7px 16px 15px}
+    .tour-body h2 {font-size:21px}
+    .tour-body p {margin-bottom:12px}
+}
+@media(prefers-reduced-motion:reduce){.tour-card::before {transition:none}}
+
+.tour-jump {position:relative;display:inline-flex;align-items:center;min-height:40px;gap:5px;color:var(--studio-accent)}
+.tour-jump select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.tour-jump:focus-within {outline:2px solid #333;outline-offset:2px}
+.tour-ready .tour-card {transition:top .24s ease,left .24s ease}
+@media(prefers-reduced-motion:reduce){.tour-ready .tour-card {transition:none}}
