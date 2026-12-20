@@ -610,8 +610,12 @@
         const controller = { togglePlay, pausePlayback, stopAll, skipBy };
         syncUI();
 
-        // Silent idle prefetch so clicking Play starts instantaneously from Cloudflare R2!
+        // Intent-based prefetch (hover/focus only) so casual readers trigger zero background function calls,
+        // while listeners hovering or focusing Play still start instantaneously from Cloudflare R2.
+        let prefetched = false;
         const prefetchPrimary = () => {
+            if (prefetched) return;
+            prefetched = true;
             const req = supportsRoundup
                 ? fetchRoundupShow(deskSlug)
                 : (tracks[0]?.slug ? fetchPodcastTrack(tracks[0].slug, 'full') : null);
@@ -627,13 +631,10 @@
                         : `${payload.hosts} · Studio Podcast`;
                 }
                 if (state === 'idle') updateProgressUI();
-            }).catch(() => {});
+            }).catch(() => { prefetched = false; });
         };
-        if ('requestIdleCallback' in window) {
-            window.requestIdleCallback(prefetchPrimary, { timeout: 1400 });
-        } else {
-            window.setTimeout(prefetchPrimary, 450);
-        }
+        root.addEventListener('pointerenter', prefetchPrimary, { once: true });
+        if (playBtn) playBtn.addEventListener('focus', prefetchPrimary, { once: true });
     }
 
     function boot() {

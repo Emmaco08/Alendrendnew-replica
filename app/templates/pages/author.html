@@ -24,58 +24,20 @@
         </div>
 
         {% if articles %}
-        <div class="bbc-feed-list">
-            {% for article in articles %}
-            <article class="bbc-feed-row">
-                <div class="bbc-feed-time">
-                    <time>{{ article.published_at|timeago }}</time>
-                </div>
-                <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-feed-link">
-                    <div class="bbc-feed-copy">
-                        <h3 class="bbc-feed-headline">{{ article.title }}</h3>
-                        <p class="bbc-feed-summary">{{ article.get_excerpt(145) | safe }}</p>
-                        <div class="bbc-meta-line">
-                            <time class="bbc-feed-mobile-time">{{ article.published_at|timeago }}</time>
-                            <span class="bbc-meta-pipe bbc-feed-mobile-time" aria-hidden="true">|</span>
-                            <span>{{ article.category.name if article.category else 'News' }}</span>
-                        </div>
-                    </div>
-                    <div class="bbc-feed-thumb">
-                        {% if article.featured_image %}
-                        <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
-                        {% else %}
-                        <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
-                        {% endif %}
-                    </div>
-                </a>
-            </article>
-            {% endfor %}
+        <div class="bbc-feed-list" id="author-feed">
+            {% include 'partials/category_grid_items.html' with context %}
         </div>
 
-        {% set total_pages = ((total - 1) // per_page) + 1 %}
-        {% if total_pages > 1 %}
-        <nav class="bbc-pagination" aria-label="Correspondent pages">
-            {% if page > 1 %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.author', user_id=author.id, page=page - 1) }}" aria-label="Previous page">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-            </a>
-            {% else %}
-            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-            </span>
-            {% endif %}
-            <span class="bbc-page-btn is-active">{{ page }}</span>
-            <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
-            {% if page * per_page < total %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.author', user_id=author.id, page=page + 1) }}" aria-label="Next page">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-            </a>
-            {% else %}
-            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            {% endif %}
-        </nav>
+        {% if has_more and next_partial_url %}
+        <div class="bbc-infinite-sentinel"
+             data-infinite-sentinel
+             data-feed-target="#author-feed"
+             data-next-url="{{ next_partial_url }}">
+            <div class="bbc-infinite-loader" hidden aria-hidden="true"><span></span><span></span></div>
+            <noscript>
+                <a class="bbc-noscript-next" href="{{ next_page_url }}">Next page &rsaquo;</a>
+            </noscript>
+        </div>
         {% endif %}
         {% else %}
         <div class="bbc-empty-desk">

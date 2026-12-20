@@ -99,19 +99,25 @@ class SiteSetting(db.Model):
 
     @classmethod
     def get_all(cls):
-        """Return merged dict of DEFAULT_SETTINGS overlaid with saved DB settings."""
-        merged = dict(DEFAULT_SETTINGS)
-        try:
-            rows = cls.query.all()
-            for row in rows:
-                merged[row.key] = row.value if row.value is not None else ''
-        except Exception:
-            pass
-        return merged
+        """Return merged dict of DEFAULT_SETTINGS overlaid with saved DB settings (60s TTL cached on warm workers)."""
+        from app.utils.ttl_cache import ttl_get_or_set
+
+        def _load():
+            merged = dict(DEFAULT_SETTINGS)
+            try:
+                rows = cls.query.all()
+                for row in rows:
+                    merged[row.key] = row.value if row.value is not None else ''
+            except Exception:
+                pass
+            return merged
+
+        return dict(ttl_get_or_set('site_settings', 60.0, _load))
 
     @classmethod
     def set_many(cls, updates: dict):
         """Upsert multiple allowed setting keys in a single transaction."""
+        from app.utils.ttl_cache import ttl_invalidate
         now = datetime.now(timezone.utc)
         for key, raw_val in updates.items():
             if key not in DEFAULT_SETTINGS:
@@ -124,6 +130,7 @@ class SiteSetting(db.Model):
             else:
                 db.session.add(cls(key=key, value=val, updated_at=now))
         db.session.commit()
+        ttl_invalidate('site_settings', 'active_ads')
 
     def __repr__(self):
         return f'<SiteSetting {self.key}>'

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import os
 from flask import Flask, request, session
+from flask.sessions import SecureCookieSessionInterface
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -8,8 +9,20 @@ from app.config import get_config
 from app.extensions import db, migrate, login_manager, mail, cache, csrf
 
 
+class _CDNSafeSessionInterface(SecureCookieSessionInterface):
+    """Prevent Flask-Login's anonymous session read from adding Vary: Cookie to CDN-cacheable public responses."""
+
+    def save_session(self, app, session, response):
+        super().save_session(app, session, response)
+        cdn_cc = response.headers.get('Vercel-CDN-Cache-Control', '')
+        if 's-maxage=' in cdn_cc and 'Set-Cookie' not in response.headers:
+            if 'Cookie' in response.vary:
+                response.vary.discard('Cookie')
+
+
 def create_app(config_name=None):
     app = Flask(__name__)
+    app.session_interface = _CDNSafeSessionInterface()
 
     from flask import send_from_directory
 
@@ -57,6 +70,7 @@ def create_app(config_name=None):
     )
     csrf.exempt('app.blueprints.admin.routes.upload_media')
     csrf.exempt('app.blueprints.api.routes.ad_impression')
+    csrf.exempt('app.blueprints.api.routes.track_article_view_beacon')
     csrf.exempt('app.blueprints.api.routes.cron_ai_news')
     csrf.exempt('app.blueprints.api.routes.cron_ai_worker')
 
@@ -66,40 +80,42 @@ def create_app(config_name=None):
     login_manager.login_message = 'Please log in to access this page.'
     login_manager.login_message_category = 'info'
 
-    # Import models so they're registered with SQLAlchemy
+    # Import models so they're registered with SQLAlchemy.
+    # Skip expensive DDL / pg_catalog schema inspection on Vercel serverless cold starts
+    # (production Neon schema is already initialized; still runs in local dev and tests).
     with app.app_context():
         from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news, auth_otp
-        try:
-            db.create_all()
-            # Safely add upgraded columns on existing databases
-            from sqlalchemy import text, inspect
-            insp = inspect(db.engine)
-            tables = set(insp.get_table_names())
-            schema_upgrades = {
-                'advertisements': {
-                    'ad_type': "VARCHAR(20) NOT NULL DEFAULT 'image'",
-                    'mobile_image_url': "VARCHAR(500)",
-                    'html_code': "TEXT",
-                    'starts_at': "TIMESTAMP",
-                    'ends_at': "TIMESTAMP",
-                },
-                'ai_sources': {
-                    'region': "VARCHAR(30) NOT NULL DEFAULT 'international'",
-                },
-                'ai_run_logs': {
-                    'placement': "VARCHAR(30)",
-                    'importance_score': "INTEGER",
-                },
-            }
-            for tbl, col_map in schema_upgrades.items():
-                if tbl in tables:
-                    existing_cols = {c['name'] for c in insp.get_columns(tbl)}
-                    for col_name, col_def in col_map.items():
-                        if col_name not in existing_cols:
-                            db.session.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}"))
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
+        if not os.getenv('VERCEL'):
+            try:
+                db.create_all()
+                from sqlalchemy import text, inspect
+                insp = inspect(db.engine)
+                tables = set(insp.get_table_names())
+                schema_upgrades = {
+                    'advertisements': {
+                        'ad_type': "VARCHAR(20) NOT NULL DEFAULT 'image'",
+                        'mobile_image_url': "VARCHAR(500)",
+                        'html_code': "TEXT",
+                        'starts_at': "TIMESTAMP",
+                        'ends_at': "TIMESTAMP",
+                    },
+                    'ai_sources': {
+                        'region': "VARCHAR(30) NOT NULL DEFAULT 'international'",
+                    },
+                    'ai_run_logs': {
+                        'placement': "VARCHAR(30)",
+                        'importance_score': "INTEGER",
+                    },
+                }
+                for tbl, col_map in schema_upgrades.items():
+                    if tbl in tables:
+                        existing_cols = {c['name'] for c in insp.get_columns(tbl)}
+                        for col_name, col_def in col_map.items():
+                            if col_name not in existing_cols:
+                                db.session.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}"))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -107,22 +123,104 @@ def create_app(config_name=None):
         user = db.session.get(User, int(user_id))
         return user if user and user.is_active else None
 
+    _SKIP_QUEUE_ENDPOINTS = frozenset({
+        'static', 'main.og_site_image', 'main.og_article_image', 'main.og_category_image',
+        'main.og_topic_image', 'main.robots', 'main.ads_txt',
+        'api.search_suggest', 'api.nav_state', 'api.track_article_view_beacon', 'api.ad_impression',
+        'api.get_comments', 'api.api_audio_article', 'api.api_audio_roundup',
+        'api.api_audio_briefing', 'api.api_audio_voices',
+    })
+
     @app.before_request
     def check_publication_queue():
         # Serverless deployments have no resident worker. Promote due stories
-        # atomically before the first request that could display them.
-        if request.method in ('GET', 'HEAD') and (
+        # (throttled to once/120s per warm Lambda inside release_due_articles).
+        if request.method in ('GET', 'HEAD') and request.args.get('partial') != '1' and (
+            request.endpoint not in _SKIP_QUEUE_ENDPOINTS
+        ) and (
             request.blueprint in ('main', 'api') or request.endpoint in ('admin.articles', 'admin.dashboard')
         ):
             from app.services.article_service import release_due_articles
-            release_due_articles()
+            release_due_articles(force=request.blueprint == 'admin')
+
+    _CDN_CACHE_RULES = {
+        'main.index': ('public, max-age=0, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
+        'main.category': ('public, max-age=0, must-revalidate', 'public, s-maxage=90, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=900'),
+        'main.topic': ('public, max-age=0, must-revalidate', 'public, s-maxage=90, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=900'),
+        'main.author': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=900', 'public, s-maxage=180, stale-while-revalidate=1200'),
+        'main.article': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=900', 'public, s-maxage=180, stale-while-revalidate=1800'),
+        'main.search': ('public, max-age=0, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
+        'main.audio': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=600', 'public, s-maxage=180, stale-while-revalidate=900'),
+        'api.search_suggest': ('public, max-age=30, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
+        'api.get_comments': ('public, max-age=15, must-revalidate', 'public, s-maxage=45, stale-while-revalidate=180', 'public, s-maxage=45, stale-while-revalidate=180'),
+        'api.api_audio_article': ('public, max-age=300, must-revalidate', 'public, s-maxage=900, stale-while-revalidate=3600', 'public, s-maxage=1800, stale-while-revalidate=7200'),
+        'api.api_audio_roundup': ('public, max-age=180, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=1800', 'public, s-maxage=900, stale-while-revalidate=3600'),
+        'api.api_audio_briefing': ('public, max-age=60, must-revalidate', 'public, s-maxage=180, stale-while-revalidate=600', 'public, s-maxage=300, stale-while-revalidate=900'),
+        'api.api_audio_voices': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.news_feed': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'main.llms_txt': ('public, max-age=300', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
+        'main.sitemap': ('public, max-age=300, must-revalidate', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
+        'main.news_sitemap': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'main.robots': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.ads_txt': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.og_site_image': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.og_article_image': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.og_category_image': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.og_topic_image': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.about_us': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.contact': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.privacy_policy': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.terms_of_service': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.editorial_policy': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.corrections': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.advertise': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+    }
 
     @app.after_request
-    def protect_private_pages(response):
+    def apply_cache_and_security_headers(response):
+        is_logged_in = '_user_id' in session
         if request.blueprint in ('admin', 'account', 'auth') or (
-            request.blueprint in ('main', 'api') and '_user_id' in session
+            request.blueprint in ('main', 'api') and is_logged_in
         ):
             response.headers['Cache-Control'] = 'no-store, private'
+            response.headers['CDN-Cache-Control'] = 'no-store'
+            response.headers['Vercel-CDN-Cache-Control'] = 'no-store'
+        elif (
+            request.method in ('GET', 'HEAD')
+            and response.status_code == 200
+            and request.endpoint in _CDN_CACHE_RULES
+            and 'Set-Cookie' not in response.headers
+            and request.cookies.get('psg_logged_in') != '1'
+        ):
+            cc, cdn_cc, vercel_cc = _CDN_CACHE_RULES[request.endpoint]
+            if request.args.get('partial') == '1':
+                cc = 'public, max-age=30, must-revalidate'
+                cdn_cc = 'public, s-maxage=120, stale-while-revalidate=600'
+                vercel_cc = 'public, s-maxage=180, stale-while-revalidate=900'
+            response.headers['Cache-Control'] = cc
+            response.headers['CDN-Cache-Control'] = cdn_cc
+            response.headers['Vercel-CDN-Cache-Control'] = vercel_cc
+            # Never emit Vary: Cookie on anonymous cacheable responses so Vercel/Cloudflare achieve high HIT rates.
+            vary_val = response.headers.get('Vary', '')
+            if 'cookie' in vary_val.lower():
+                parts = [p.strip() for p in vary_val.split(',') if p.strip() and p.strip().lower() != 'cookie']
+                if parts:
+                    response.headers['Vary'] = ', '.join(parts)
+                else:
+                    response.headers.pop('Vary', None)
+
+        # Keep lightweight non-secret display hint cookie synced for logged-in header hydration on CDN-cached pages.
+        if is_logged_in and request.cookies.get('psg_logged_in') != '1':
+            response.set_cookie(
+                'psg_logged_in', '1',
+                max_age=7 * 86400,
+                httponly=False,
+                samesite='Lax',
+                secure=bool(app.config.get('SESSION_COOKIE_SECURE')),
+            )
+        elif not is_logged_in and request.cookies.get('psg_logged_in') == '1' and request.blueprint in ('auth', 'main', 'account', 'admin'):
+            response.delete_cookie('psg_logged_in')
+
         if request.blueprint == 'auth':
             response.headers['Referrer-Policy'] = 'no-referrer'
         return response
@@ -147,64 +245,102 @@ def create_app(config_name=None):
 
     @app.context_processor
     def inject_ads():
+        from types import SimpleNamespace
         from app.models.ad import Advertisement
         from app.models.setting import SiteSetting
-        active = None
+        from app.utils.ttl_cache import ttl_get_or_set
+
+        def _load_ads():
+            grouped = {}
+            if SiteSetting.get_all().get('ads_enabled', '1') == '1':
+                now = datetime.now(timezone.utc)
+                rows = Advertisement.query.filter(
+                    Advertisement.is_active.is_(True),
+                    db.or_(Advertisement.starts_at.is_(None), Advertisement.starts_at <= now),
+                    db.or_(Advertisement.ends_at.is_(None), Advertisement.ends_at >= now)
+                ).order_by(Advertisement.priority.desc(), Advertisement.id).all()
+                for ad in rows:
+                    grouped.setdefault(ad.position, []).append(SimpleNamespace(
+                        id=ad.id,
+                        position=ad.position,
+                        ad_type=ad.ad_type,
+                        html_code=ad.html_code,
+                        image_url=ad.image_url,
+                        mobile_image_url=ad.mobile_image_url,
+                        title=ad.title,
+                    ))
+            return grouped
 
         def get_active_ads(position):
-            # Resolve all slots together, once per rendered page.
-            nonlocal active
-            if active is None:
-                active = {}
-                if SiteSetting.get_all().get('ads_enabled', '1') == '1':
-                    now = datetime.now(timezone.utc)
-                    rows = Advertisement.query.filter(
-                        Advertisement.is_active.is_(True),
-                        db.or_(Advertisement.starts_at.is_(None), Advertisement.starts_at <= now),
-                        db.or_(Advertisement.ends_at.is_(None), Advertisement.ends_at >= now)
-                    ).order_by(Advertisement.priority.desc(), Advertisement.id).all()
-                    for ad in rows:
-                        active.setdefault(ad.position, []).append(ad)
-            return active.get(position, [])[:3]
+            if request.args.get('partial') == '1':
+                return []
+            grouped = ttl_get_or_set('active_ads', 60.0, _load_ads)
+            return grouped.get(position, [])[:3]
+
         return {'get_active_ads': get_active_ads}
 
     @app.context_processor
     def inject_globals():
+        from types import SimpleNamespace
         from app.models.category import Category
         from app.models.article import Article
         from app.models.setting import SiteSetting
         from app.utils.r2_helper import is_r2_configured
+        from app.utils.ttl_cache import ttl_get_or_set
+
+        # Lightweight ?partial=1 infinite-scroll fragment renders need zero global shell DB queries!
+        if request.args.get('partial') == '1':
+            return {
+                'site_name': app.config['SITE_NAME'],
+                'categories': [],
+                'breaking': [],
+            }
 
         now = datetime.now(timezone.utc)
-        breaking = []
-        cats = []
         settings = SiteSetting.get_all()
-        try:
+
+        def _load_breaking():
             from datetime import timedelta
-            fresh_cutoff = now - timedelta(hours=18)
-            breaking_raw = (
-                Article.query
-                .filter(Article.status == 'published')
-                .filter(Article.is_breaking == True)
-                .filter(Article.published_at >= fresh_cutoff)
-                .filter(Article.breaking_until.isnot(None))
-                .filter(Article.breaking_until > now)
-                .order_by(Article.published_at.desc())
-                .limit(5)
-                .all()
-            )
-            for art in breaking_raw:
-                try:
-                    bu = art.breaking_until
+            cur_now = datetime.now(timezone.utc)
+            fresh_cutoff = cur_now - timedelta(hours=18)
+            out = []
+            try:
+                rows = (
+                    Article.query
+                    .with_entities(Article.id, Article.slug, Article.title, Article.featured_image, Article.breaking_until)
+                    .filter(Article.status == 'published')
+                    .filter(Article.is_breaking == True)
+                    .filter(Article.published_at >= fresh_cutoff)
+                    .filter(Article.breaking_until.isnot(None))
+                    .filter(Article.breaking_until > cur_now)
+                    .order_by(Article.published_at.desc())
+                    .limit(5)
+                    .all()
+                )
+                for aid, slug, title, img, bu in rows:
                     if bu:
                         bu_utc = bu if bu.tzinfo else bu.replace(tzinfo=timezone.utc)
-                        if bu_utc > now:
-                            breaking.append(art)
-                except Exception:
-                    pass
-            cats = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
-        except Exception:
-            pass
+                        if bu_utc > cur_now:
+                            out.append(SimpleNamespace(id=aid, slug=slug, title=title, featured_image=img))
+            except Exception:
+                pass
+            return out
+
+        def _load_categories():
+            try:
+                rows = (
+                    Category.query
+                    .with_entities(Category.id, Category.name, Category.slug, Category.sort_order, Category.description)
+                    .filter_by(is_active=True)
+                    .order_by(Category.sort_order, Category.name)
+                    .all()
+                )
+                return [SimpleNamespace(id=r[0], name=r[1], slug=r[2], sort_order=r[3], description=r[4]) for r in rows]
+            except Exception:
+                return []
+
+        breaking = ttl_get_or_set('breaking_strip', 45.0, _load_breaking)
+        cats = ttl_get_or_set('active_categories', 120.0, _load_categories)
 
         social_links = [
             {'key': 'x', 'label': 'X (Twitter)', 'url': settings.get('social_x', '').strip()},

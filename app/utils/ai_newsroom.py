@@ -2325,6 +2325,9 @@ def _persist_generated_story(
         message=(f"For review: {review_note} {reason}" if review_note else reason)[:500],
     ))
     db.session.commit()
+    if auto_publish:
+        from app.utils.ttl_cache import ttl_invalidate
+        ttl_invalidate("breaking_strip")
 
     return {
         "id": article.id,

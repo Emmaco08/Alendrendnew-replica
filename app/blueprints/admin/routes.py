@@ -1010,6 +1010,8 @@ def add_category():
     )
     db.session.add(category)
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_categories')
 
     log_activity(current_user.id, 'created', 'category', category.id, f'Created category: {category.name}')
     flash(f'Category "{category.name}" added!', 'success')
@@ -1036,6 +1038,8 @@ def edit_category(category_id):
     category.sort_order = request.form.get('sort_order', category.sort_order, type=int)
 
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_categories')
     log_activity(current_user.id, 'edited', 'category', category.id, f'Edited category: {category.name}')
     flash(f'Category "{category.name}" updated!', 'success')
     return redirect(url_for('admin.manage_categories'))
@@ -1054,6 +1058,8 @@ def delete_category(category_id):
     name = category.name
     db.session.delete(category)
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_categories')
     log_activity(current_user.id, 'deleted', 'category', category_id, f'Deleted category: {name}')
     flash(f'Category "{name}" deleted.', 'info')
     return redirect(url_for('admin.manage_categories'))
@@ -1132,6 +1138,8 @@ def add_ad():
         return redirect(url_for('admin.manage_ads'))
     db.session.add(ad)
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
 
     flash(f'Ad campaign "{ad.title}" saved.', 'success')
     return redirect(url_for('admin.manage_ads'))
@@ -1149,6 +1157,8 @@ def edit_ad(ad_id):
         flash(str(error), 'error')
         return redirect(url_for('admin.manage_ads'))
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
     flash(f'Ad campaign "{ad.title}" updated!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1160,6 +1170,8 @@ def toggle_ad(ad_id):
     ad = Advertisement.query.get_or_404(ad_id)
     ad.is_active = not ad.is_active
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
     status = 'activated' if ad.is_active else 'paused'
     flash(f'Ad "{ad.title}" {status}.', 'info')
     return redirect(url_for('admin.manage_ads'))
@@ -1171,6 +1183,8 @@ def toggle_ad(ad_id):
 def activate_all_ads():
     count = Advertisement.query.filter_by(is_active=False).update({'is_active': True})
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
     flash(f'{count} ad campaign(s) activated live!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1181,6 +1195,8 @@ def activate_all_ads():
 def pause_all_ads():
     count = Advertisement.query.filter_by(is_active=True).update({'is_active': False})
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
     flash(f'{count} ad(s) paused.', 'info')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1193,6 +1209,8 @@ def delete_ad(ad_id):
     title = ad.title
     db.session.delete(ad)
     db.session.commit()
+    from app.utils.ttl_cache import ttl_invalidate
+    ttl_invalidate('active_ads')
     flash(f'Ad "{title}" deleted.', 'info')
     return redirect(url_for('admin.manage_ads'))
 

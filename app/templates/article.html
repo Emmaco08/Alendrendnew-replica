@@ -456,9 +456,27 @@
 
 {% block extra_scripts %}
 <script>
-const articleCsrf = {{ csrf_token() | tojson }};
+const articleCsrf = {{ (csrf_token() if (current_user.is_authenticated or config.get('WTF_CSRF_ENABLED')) else '') | tojson }};
 const articleId = {{ article.id }};
 const articleTitleText = {{ article.title | tojson }};
+window.psgArticleId = articleId;
+window.psgIsAuthenticated = {{ 'true' if current_user.is_authenticated else 'false' }};
+window.psgArticleCsrf = articleCsrf;
+
+// Deduplicated human view beacon (fires at most once per article per browser session so /article HTML stays 100% CDN-cacheable)
+(function() {
+    try {
+        const k = 'psg_viewed_' + articleId;
+        if (sessionStorage.getItem(k)) return;
+        sessionStorage.setItem(k, '1');
+        const url = `/api/articles/${articleId}/view`;
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon(url);
+        } else {
+            fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
+        }
+    } catch (e) {}
+})();
 
 // Font Size Controls
 (function() {
@@ -485,15 +503,15 @@ const articleTitleText = {{ article.title | tojson }};
 })();
 
 async function toggleLike() {
-    {% if not current_user.is_authenticated %}
-    startAccount('login');
-    return;
-    {% endif %}
+    if (!window.psgIsAuthenticated) {
+        startAccount('login');
+        return;
+    }
     const buttons = document.querySelectorAll('[data-like]');
     buttons.forEach(button => button.disabled = true);
     try {
         const response = await fetch(`/api/articles/${articleId}/like`, {
-            method: 'POST', headers: {'X-CSRFToken': articleCsrf}
+            method: 'POST', headers: {'X-CSRFToken': window.psgArticleCsrf || articleCsrf}
         });
         if (response.redirected) return startAccount('login');
         if (!response.ok) throw Error();
@@ -513,11 +531,11 @@ async function toggleLike() {
 }
 
 function toggleBookmark() {
-    {% if not current_user.is_authenticated %}
-    startAccount('register');
-    return;
-    {% endif %}
-    fetch(`/api/articles/${articleId}/bookmark`, { method: 'POST', headers: {'X-CSRFToken': articleCsrf} })
+    if (!window.psgIsAuthenticated) {
+        startAccount('register');
+        return;
+    }
+    fetch(`/api/articles/${articleId}/bookmark`, { method: 'POST', headers: {'X-CSRFToken': window.psgArticleCsrf || articleCsrf} })
         .then(r => { if (!r.ok) throw new Error(); return r.json(); })
         .then(data => {
             const btn = document.getElementById('bookmark-btn');
@@ -592,18 +610,18 @@ function cancelCommentEdit(id) {
 function saveCommentEdit(id) {
     const body = document.getElementById('comment-edit-input-' + id).value.trim();
     if (!body || body.length < 3) { if (window.psgToast) window.psgToast('Comment must be at least 3 characters.'); return; }
-    fetch(`/api/comments/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json', 'X-CSRFToken': articleCsrf}, body: JSON.stringify({body}) })
+    fetch(`/api/comments/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.psgArticleCsrf || articleCsrf}, body: JSON.stringify({body}) })
         .then(r => r.json()).then(d => { if (d.success) loadComments(); });
 }
 function deleteComment(id) {
     if (!confirm('Delete this comment? This cannot be undone.')) return;
-    fetch(`/api/comments/${id}`, { method: 'DELETE', headers: {'X-CSRFToken': articleCsrf} }).then(r => r.json()).then(d => { if (d.success) loadComments(); });
+    fetch(`/api/comments/${id}`, { method: 'DELETE', headers: {'X-CSRFToken': window.psgArticleCsrf || articleCsrf} }).then(r => r.json()).then(d => { if (d.success) loadComments(); });
 }
 function postComment() {
     const input = document.getElementById('comment-input');
     const body = input.value.trim();
     if (!body || body.length < 3) { if (window.psgToast) window.psgToast('Comment must be at least 3 characters.'); return; }
-    fetch(`/api/articles/${articleId}/comments`, { method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': articleCsrf}, body: JSON.stringify({body}) })
+    fetch(`/api/articles/${articleId}/comments`, { method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.psgArticleCsrf || articleCsrf}, body: JSON.stringify({body}) })
         .then(r => r.json()).then(d => { if (!d.error) { input.value = ''; loadComments(); } else if (window.psgToast) window.psgToast(d.error); });
 }
 
@@ -625,8 +643,20 @@ function shareStory(platform) {
     }
 }
 function escapeHtml(t) { const d = document.createElement('div'); d.textContent = String(t); return d.innerHTML; }
-if (document.getElementById('comments-list')) {
-    loadComments();
-}
+(function initLazyComments() {
+    const list = document.getElementById('comments-list');
+    if (!list) return;
+    if (!('IntersectionObserver' in window)) {
+        loadComments();
+        return;
+    }
+    const io = new IntersectionObserver((entries, obs) => {
+        if (entries.some(e => e.isIntersecting)) {
+            obs.disconnect();
+            loadComments();
+        }
+    }, { rootMargin: '350px 0px' });
+    io.observe(list);
+})();
 </script>
 {% endblock %}

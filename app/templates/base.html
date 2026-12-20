@@ -125,7 +125,7 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v9') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v10') }}">
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -228,10 +228,10 @@
     {% endif %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js', v='bbc-v9') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v9') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='bbc-v10') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v10') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='podcast-v4') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='podcast-v5') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

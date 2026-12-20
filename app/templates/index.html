@@ -473,6 +473,7 @@
 
     <!-- ==================== ASYMMETRIC FEATURE DESKS ==================== -->
     {% for section in feature_sections[:2] %}
+    {% if section.articles %}
     <section class="ed-band {% if loop.index is odd %}ed-band--tint{% endif %}" aria-label="{{ section.category.name }}" data-reveal>
         <div class="psg-container">
             <div class="ed-band-head">
@@ -529,9 +530,32 @@
                     {% endfor %}
                 </div>
             </div>
+            {% else %}
+            {% set desk_lead = section.articles[0] %}
+            <article class="ed-split-lead" style="max-width:680px;">
+                <a href="{{ url_for('main.article', slug=desk_lead.slug) }}" class="ed-card-link">
+                    <div class="ed-split-lead-media">
+                        {% if desk_lead.featured_image %}
+                        <img src="{{ desk_lead.featured_image }}" data-psg-cover="{{ desk_lead.featured_image|cover_image_badge }}" alt="{{ desk_lead.featured_image_alt or desk_lead.title }}" loading="lazy">
+                        {% else %}
+                        <div class="ed-media-placeholder"></div>
+                        {% endif %}
+                    </div>
+                    <div class="ed-card-body">
+                        <h3 class="ed-split-lead-headline">{{ desk_lead.title }}</h3>
+                        <p class="ed-card-excerpt">{{ desk_lead.get_excerpt(175) | safe }}</p>
+                        <div class="ed-meta-line">
+                            <span>{{ desk_lead.published_at|timeago }}</span>
+                            <span class="ed-meta-sep">|</span>
+                            <span>{{ desk_lead.get_reading_time() }}</span>
+                        </div>
+                    </div>
+                </a>
+            </article>
             {% endif %}
         </div>
     </section>
+    {% endif %}
     {% endfor %}
 
     <!-- ==================== BALANCED 4-COLUMN MORE COVERAGE MATRIX ==================== -->

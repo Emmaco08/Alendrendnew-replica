@@ -277,6 +277,65 @@ def time_ago_str(dt):
     return dt.strftime('%b %d')
 
 
+# --- Lightweight View Beacon & Auth Nav Hydration ---
+
+@api_bp.route('/articles/<int:article_id>/view', methods=['POST'])
+def track_article_view_beacon(article_id):
+    """Deduplicated async view tracker so /article/<slug> HTML stays 100% read-only & CDN-cacheable."""
+    from flask import make_response
+    from app.utils.tracking import track_article_view
+
+    exists = db.session.query(Article.id).filter_by(id=article_id, status='published').first()
+    if exists:
+        track_article_view(article_id)
+    resp = make_response('', 204)
+    resp.headers['Cache-Control'] = 'no-store, private'
+    return resp
+
+
+@api_bp.route('/auth/nav-state', methods=['GET'])
+def nav_state():
+    """Private auth-state endpoint for hydrating logged-in header & article actions on CDN-cached pages."""
+    from flask import current_app, url_for
+    from flask_wtf.csrf import generate_csrf
+
+    if not current_user.is_authenticated:
+        resp = jsonify({'authenticated': False})
+        resp.headers['Cache-Control'] = 'no-store, private'
+        resp.headers['CDN-Cache-Control'] = 'no-store'
+        resp.headers['Vercel-CDN-Cache-Control'] = 'no-store'
+        return resp
+
+    payload = {
+        'authenticated': True,
+        'name': current_user.name,
+        'initial': (current_user.name or 'U')[:1].upper(),
+        'avatar': current_user.avatar or '',
+        'is_staff': bool(current_user.is_staff),
+        'dashboard_url': url_for('admin.dashboard') if current_user.is_staff else '',
+        'account_url': url_for('account.dashboard'),
+        'logout_url': url_for('auth.logout'),
+        'csrf_token': generate_csrf() if current_app.config.get('WTF_CSRF_ENABLED') else '',
+    }
+
+    article_id = request.args.get('article_id', type=int)
+    if article_id:
+        art = db.session.get(Article, article_id)
+        if art and art.status == 'published':
+            payload['article'] = {
+                'id': art.id,
+                'liked': bool(art.is_liked_by(current_user)),
+                'bookmarked': bool(art.is_bookmarked_by(current_user)),
+                'like_count': int(art.get_like_count()),
+            }
+
+    resp = jsonify(payload)
+    resp.headers['Cache-Control'] = 'no-store, private'
+    resp.headers['CDN-Cache-Control'] = 'no-store'
+    resp.headers['Vercel-CDN-Cache-Control'] = 'no-store'
+    return resp
+
+
 # --- Commercial Ad Impression Tracking ---
 
 @api_bp.route('/ads/<int:ad_id>/impression', methods=['POST'])

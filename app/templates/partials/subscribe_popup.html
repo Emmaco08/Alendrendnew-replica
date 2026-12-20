@@ -83,7 +83,7 @@
     if (!MODAL) return;
 
     const STORAGE_KEY = 'psg_sub_popup_v1';
-    const CSRF_TOKEN = {{ csrf_token() | tojson }};
+    const CSRF_TOKEN = {{ (csrf_token() if (current_user.is_authenticated or config.get('WTF_CSRF_ENABLED')) else '') | tojson }};
     const SUB_URL = {{ url_for('api.subscribe_newsletter') | tojson }};
     const AUTO_ENABLED = {{ (subscribe_popup_enabled and not current_user.is_authenticated) | tojson }};
     const BASE_DELAY_SEC = Math.max(8, Number({{ _pop_delay | tojson }}) || 18);

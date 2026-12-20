@@ -600,4 +600,241 @@ def test_admin_overview_and_articles_sort_by_latest_news_not_updated_at(bbc_app)
     assert list_html.index("Brand New Breaking News Just Published") < list_html.index("Old Story Edited Recently Should Not Top Latest")
 
 
+def test_homepage_africa_section_never_renders_blank_when_sparse(bbc_app):
+    """Regression test: when Africa is desk #5 (feature_sections[0]) with only 1 direct published story, '/' must top it up with African stories and never render a blank section."""
+    from datetime import datetime, timedelta, timezone
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.user import User
+
+    with bbc_app.app_context():
+        author = User.query.first()
+        now = datetime.now(timezone.utc)
+        # Ensure desks 1..4 (News, Business, Technology, Sports) each have multiple non-hero stories
+        # so Africa (sort_order=5) lands in feature_sections[0], reproducing production exactly.
+        news_cat = Category.query.filter_by(slug="news").first()
+        biz_cat = Category.query.filter_by(slug="business").first()
+        tech_cat = Category.query.filter_by(slug="technology").first()
+        sports_cat = Category.query.filter_by(slug="sports").first()
+        africa_cat = Category.query.filter_by(slug="africa").first()
+        extras = [
+            Article(
+                title=f"Older Nigerian news dispatch {i}",
+                slug=f"older-nigerian-news-dispatch-{i}",
+                content_blocks=[{"type": "paragraph", "content": "Nigeria and Africa regional update."}],
+                featured_image=f"https://cdn.example.com/n-{i}.jpg",
+                status="published",
+                published_at=now - timedelta(hours=32 + i),
+                author_id=author.id,
+                category_id=news_cat.id,
+            )
+            for i in range(1, 7)
+        ] + [
+            Article(
+                title=f"Older Nigerian business dispatch {i}",
+                slug=f"older-nigerian-biz-dispatch-{i}",
+                content_blocks=[{"type": "paragraph", "content": "West Africa and Nigeria economic report."}],
+                featured_image=f"https://cdn.example.com/b-{i}.jpg",
+                status="published",
+                published_at=now - timedelta(hours=34 + i),
+                author_id=author.id,
+                category_id=biz_cat.id,
+            )
+            for i in range(1, 7)
+        ] + [
+            Article(
+                title=f"Technology desk dispatch {i}",
+                slug=f"tech-desk-dispatch-{i}",
+                content_blocks=[{"type": "paragraph", "content": "Tech report."}],
+                featured_image=f"https://cdn.example.com/t-{i}.jpg",
+                status="published",
+                published_at=now - timedelta(hours=36 + i),
+                author_id=author.id,
+                category_id=tech_cat.id,
+            )
+            for i in range(1, 5)
+        ] + [
+            Article(
+                title=f"Sports desk dispatch {i}",
+                slug=f"sports-desk-dispatch-{i}",
+                content_blocks=[{"type": "paragraph", "content": "Sports report."}],
+                featured_image=f"https://cdn.example.com/s-{i}.jpg",
+                status="published",
+                published_at=now - timedelta(hours=40 + i),
+                author_id=author.id,
+                category_id=sports_cat.id,
+            )
+            for i in range(1, 5)
+        ] + [
+            Article(
+                title="Kenyan parliamentary delegation visits Abuja for ECOWAS trade talks",
+                slug="kenya-delegation-ecowas-trade-talks",
+                subtitle="Pan-African lawmakers discuss regional customs integration.",
+                content_blocks=[{"type": "paragraph", "content": "Officials from Kenya and Nigeria met in Abuja to accelerate AfCFTA trade."}],
+                featured_image="https://cdn.example.com/africa-direct.jpg",
+                status="published",
+                published_at=now - timedelta(hours=30),
+                author_id=author.id,
+                category_id=africa_cat.id,
+            ),
+        ]
+        for art in extras:
+            art.update_searchable_text()
+            db.session.add(art)
+        db.session.commit()
+
+    client = bbc_app.test_client()
+    resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+
+    africa_sec = re.search(r'<section[^>]*aria-label="Africa"[^>]*>(.*?)</section>', html, re.S)
+    assert africa_sec, "Expected Africa desk section to render in feature_sections on homepage"
+    africa_html = africa_sec.group(1)
+    assert "Kenyan parliamentary delegation visits Abuja for ECOWAS trade talks" in africa_html
+    # Must contain multiple populated article cards (topped up cleanly — never an empty white gap!)
+    assert africa_html.count("<article") >= 2, "Africa homepage section must render >= 2 stories when topped up"
+
+
+def test_seamless_invisible_infinite_scroll_across_all_public_listings(bbc_app):
+    """Verify arrow pagination is gone and ?partial=1 JSON infinite scroll works on category, topic, search, and author pages."""
+    from datetime import datetime, timedelta, timezone
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.user import User
+
+    with bbc_app.app_context():
+        author = User.query.first()
+        author_id = author.id
+        news_cat = Category.query.filter_by(slug="news").first()
+        now = datetime.now(timezone.utc)
+        # Ensure direct 'news' desk has > 14 stories so page 2 exists cleanly
+        for i in range(1, 6):
+            art = Article(
+                title=f"Extra Nigerian breaking news dispatch {i}",
+                slug=f"extra-nigerian-news-dispatch-{i}",
+                subtitle="Latest news coverage across Nigeria.",
+                content_blocks=[{"type": "paragraph", "content": f"Full Lagos and Abuja reporting for dispatch {i}."}],
+                featured_image=f"https://cdn.example.com/news-extra-{i}.jpg",
+                status="published",
+                published_at=now - timedelta(hours=50 + i),
+                author_id=author_id,
+                category_id=news_cat.id,
+            )
+            art.update_searchable_text()
+            db.session.add(art)
+        db.session.commit()
+
+    client = bbc_app.test_client()
+
+    # 1. Category page (/category/news) has >14 articles -> sentinel present, NO arrow pagination
+    r_cat = client.get("/category/news")
+    assert r_cat.status_code == 200
+    cat_html = r_cat.get_data(as_text=True)
+    assert 'class="bbc-pagination"' not in cat_html
+    assert "data-infinite-sentinel" in cat_html
+    m_cat = re.search(r'data-next-url="([^"]+)"', cat_html)
+    assert m_cat and "partial=1" in m_cat.group(1)
+
+    r_cat_p2 = client.get(m_cat.group(1).replace("&amp;", "&"))
+    assert r_cat_p2.status_code == 200
+    cat_json = r_cat_p2.get_json()
+    assert cat_json["count"] >= 1
+    assert "bbc-feed-row" in cat_json["html"]
+    assert "s-maxage=180" in r_cat_p2.headers.get("Vercel-CDN-Cache-Control", "")
+
+    # 2. Topic page (/topic/nigerian-economy-cbn)
+    r_top = client.get("/topic/nigerian-economy-cbn")
+    assert r_top.status_code == 200
+    top_html = r_top.get_data(as_text=True)
+    assert 'class="bbc-pagination"' not in top_html
+    assert "data-infinite-sentinel" in top_html
+    m_top = re.search(r'data-next-url="([^"]+)"', top_html)
+    assert m_top and "partial=1" in m_top.group(1)
+    r_top_p2 = client.get(m_top.group(1).replace("&amp;", "&"))
+    assert r_top_p2.status_code == 200
+    assert r_top_p2.get_json()["count"] >= 1
+
+    # 3. Search page (/search and /search?q=Nigeria)
+    for search_url in ("/search", "/search?q=Nigeria"):
+        r_sr = client.get(search_url)
+        assert r_sr.status_code == 200
+        sr_html = r_sr.get_data(as_text=True)
+        assert 'class="bbc-sr-pagination"' not in sr_html
+        assert "data-infinite-sentinel" in sr_html
+        m_sr = re.search(r'data-next-url="([^"]+)"', sr_html)
+        assert m_sr and "partial=1" in m_sr.group(1)
+        r_sr_p2 = client.get(m_sr.group(1).replace("&amp;", "&"))
+        assert r_sr_p2.status_code == 200
+        sr_json = r_sr_p2.get_json()
+        assert sr_json["count"] >= 1
+        assert "bbc-sr-item" in sr_json["html"]
+
+    # 4. Author page (/author/<id>)
+    r_auth = client.get(f"/author/{author_id}")
+    assert r_auth.status_code == 200
+    auth_html = r_auth.get_data(as_text=True)
+    assert 'class="bbc-pagination"' not in auth_html
+    assert "data-infinite-sentinel" in auth_html
+    m_auth = re.search(r'data-next-url="([^"]+)"', auth_html)
+    assert m_auth and "partial=1" in m_auth.group(1)
+    r_auth_p2 = client.get(m_auth.group(1).replace("&amp;", "&"))
+    assert r_auth_p2.status_code == 200
+    assert r_auth_p2.get_json()["count"] >= 1
+
+
+def test_cdn_caching_headers_zero_anonymous_cookies_beacon_and_private_auth(bbc_app):
+    """Verify anonymous public pages emit ZERO Set-Cookie/Vary:Cookie + CDN headers, while logged-in requests stay strictly private."""
+    from app.models.article import Article
+    from app.models.user import User
+
+    with bbc_app.app_context():
+        art = Article.query.filter_by(slug="cbn-naira-liquidity-rally").first()
+        art_id = art.id
+        admin_id = User.query.first().id
+
+    # 1. Anonymous GETs across key public routes must be 100% CDN-cacheable (zero Set-Cookie, zero Vary: Cookie)
+    anon = bbc_app.test_client()
+    for path in ("/", "/category/news", "/search?q=Nigeria", "/article/cbn-naira-liquidity-rally"):
+        resp = anon.get(path)
+        assert resp.status_code == 200, f"{path} failed"
+        assert "Set-Cookie" not in resp.headers, f"Anonymous {path} must not emit Set-Cookie"
+        assert "cookie" not in resp.headers.get("Vary", "").lower(), f"Anonymous {path} must not emit Vary: Cookie"
+        assert "s-maxage=" in resp.headers.get("Vercel-CDN-Cache-Control", ""), f"{path} missing Vercel-CDN-Cache-Control"
+        assert "s-maxage=" in resp.headers.get("CDN-Cache-Control", ""), f"{path} missing CDN-Cache-Control"
+
+    # 2. Async view beacon records cleanly and stays no-store
+    r_beacon = anon.post(f"/api/articles/{art_id}/view", headers={"User-Agent": "Mozilla/5.0 RealReader"})
+    assert r_beacon.status_code == 204
+    assert "no-store" in r_beacon.headers.get("Cache-Control", "")
+
+    # 3. Anonymous /api/auth/nav-state returns authenticated=False with no-store
+    r_nav_anon = anon.get("/api/auth/nav-state")
+    assert r_nav_anon.status_code == 200
+    assert r_nav_anon.get_json() == {"authenticated": False}
+    assert "no-store" in r_nav_anon.headers.get("Cache-Control", "")
+
+    # 4. Authenticated user requests MUST NEVER be CDN-cached
+    authed = bbc_app.test_client()
+    with authed.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    r_priv = authed.get("/")
+    assert r_priv.status_code == 200
+    assert "no-store" in r_priv.headers.get("Cache-Control", "")
+    assert r_priv.headers.get("Vercel-CDN-Cache-Control") == "no-store"
+
+    r_nav_auth = authed.get(f"/api/auth/nav-state?article_id={art_id}")
+    assert r_nav_auth.status_code == 200
+    nav_payload = r_nav_auth.get_json()
+    assert nav_payload["authenticated"] is True
+    assert nav_payload["is_staff"] is True
+    assert nav_payload["article"]["id"] == art_id
+    assert "no-store" in r_nav_auth.headers.get("Cache-Control", "")
+
+
+
 

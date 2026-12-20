@@ -193,13 +193,10 @@ def get_topic_by_slug(topic_slug: str) -> dict | None:
     return TOPIC_BY_SLUG.get((topic_slug or '').strip().lower())
 
 
-def query_articles_for_topic(topic: dict, parent_category=None, page: int = 1, per_page: int = 14) -> tuple[list, int]:
-    """
-    Query published articles for a BBC-style /topic/<slug> front using sharp topic-keyword
-    matching + parent-desk relevance weighting, ensuring page 1 always opens with a story
-    that carries a real hero photograph whenever available.
-    """
+def _build_topic_query(topic: dict, parent_category=None):
+    """Build filtered, ordered SQLAlchemy query for a topic using fast LIMIT checks instead of full COUNT(*)."""
     from sqlalchemy import case
+    from sqlalchemy.orm import defer, joinedload
     from app.models.article import Article
 
     base_q = Article.query.filter(Article.status == 'published')
@@ -226,18 +223,17 @@ def query_articles_for_topic(topic: dict, parent_category=None, page: int = 1, p
         conds.append(Article.is_featured == True)
 
     matched_q = base_q.filter(or_(*conds)) if conds else base_q
-    total = matched_q.count()
+    sample_count = len(matched_q.with_entities(Article.id).limit(6).all())
 
     # If a specific topic is narrow (< 6 exact hits), blend seamlessly with parent category stories
-    if total < 6 and parent_category is not None and not topic.get('video_only'):
+    if sample_count < 6 and parent_category is not None and not topic.get('video_only'):
         matched_q = base_q.filter(
             or_(Article.category_id == parent_category.id, *conds) if conds else (Article.category_id == parent_category.id)
         )
-        total = matched_q.count()
+        sample_count = len(matched_q.with_entities(Article.id).limit(1).all())
 
-    if total == 0:
+    if sample_count == 0:
         matched_q = base_q
-        total = matched_q.count()
 
     # Rank stories in the parent desk first when parent_category is a specialized desk (e.g. Business, Tech, Sports)
     order_cols = []
@@ -245,6 +241,41 @@ def query_articles_for_topic(topic: dict, parent_category=None, page: int = 1, p
         order_cols.append(case((Article.category_id == parent_category.id, 1), else_=0).desc())
     order_cols.extend([Article.published_at.desc(), Article.id.desc()])
 
+    return matched_q.options(joinedload(Article.category), defer(Article.searchable_text)), order_cols
+
+
+def query_topic_slice(topic: dict, parent_category=None, page: int = 1, per_page: int = 14) -> tuple[list, bool]:
+    """
+    Zero-COUNT(*) topic page fetcher using LIMIT+1 for seamless infinite scroll.
+    Ensures page 1 always opens with a story carrying a real hero photograph whenever available.
+    """
+    matched_q, order_cols = _build_topic_query(topic, parent_category=parent_category)
+    rows = (
+        matched_q
+        .order_by(*order_cols)
+        .limit(per_page + 1)
+        .offset((page - 1) * per_page)
+        .all()
+    )
+    has_more = len(rows) > per_page
+    articles = rows[:per_page]
+
+    if page == 1 and len(articles) > 1 and not articles[0].featured_image:
+        with_img_idx = next((i for i, a in enumerate(articles) if a.featured_image), None)
+        if with_img_idx is not None:
+            articles.insert(0, articles.pop(with_img_idx))
+
+    return articles, has_more
+
+
+def query_articles_for_topic(topic: dict, parent_category=None, page: int = 1, per_page: int = 14) -> tuple[list, int]:
+    """
+    Query published articles for a BBC-style /topic/<slug> front using sharp topic-keyword
+    matching + parent-desk relevance weighting, ensuring page 1 always opens with a story
+    that carries a real hero photograph whenever available.
+    """
+    matched_q, order_cols = _build_topic_query(topic, parent_category=parent_category)
+    total = matched_q.count()
     articles = (
         matched_q
         .order_by(*order_cols)
@@ -253,11 +284,9 @@ def query_articles_for_topic(topic: dict, parent_category=None, page: int = 1, p
         .all()
     )
 
-    # On page 1, if slot #0 lacks a hero photo, swap in the freshest story on the page that HAS one
     if page == 1 and len(articles) > 1 and not articles[0].featured_image:
         with_img_idx = next((i for i, a in enumerate(articles) if a.featured_image), None)
         if with_img_idx is not None:
-            lead_img = articles.pop(with_img_idx)
-            articles.insert(0, lead_img)
+            articles.insert(0, articles.pop(with_img_idx))
 
     return articles, total

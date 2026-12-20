@@ -229,43 +229,17 @@
         <div class="bbc-feed-list" id="category-grid"></div>
         {% endif %}
 
-        <!-- 5. EXACT BBC SQUARE PAGINATION BAR (< 1 2 3 ... N > Desktop | < Page X of Y > Mobile) -->
-        {% if total_pages > 1 %}
-        <nav class="bbc-pagination" aria-label="{{ category.name }} pages">
-            {% if page > 1 %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=page - 1) if _is_topic else url_for('main.category', slug=category.slug, page=page - 1) }}" aria-label="Previous page">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-            </a>
-            {% else %}
-            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-            </span>
-            {% endif %}
-
-            <div class="bbc-page-nums">
-                {% for pnum in range(1, total_pages + 1) %}
-                    {% if pnum == 1 or pnum == total_pages or (pnum >= page - 2 and pnum <= page + 2) %}
-                    <a class="bbc-page-btn {% if pnum == page %}is-active{% endif %}"
-                       href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=pnum) if _is_topic else url_for('main.category', slug=category.slug, page=pnum) }}"
-                       {% if pnum == page %}aria-current="page"{% endif %}>{{ pnum }}</a>
-                    {% elif pnum == page - 3 or pnum == page + 3 %}
-                    <span class="bbc-page-ellipsis" aria-hidden="true">&hellip;</span>
-                    {% endif %}
-                {% endfor %}
-            </div>
-
-            <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
-
-            {% if has_more %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=page + 1) if _is_topic else url_for('main.category', slug=category.slug, page=page + 1) }}" aria-label="Next page">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-            </a>
-            {% else %}
-            <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            {% endif %}
-        </nav>
+        <!-- 5. SEAMLESS INVISIBLE AUTO-LOADING INFINITE SCROLL SENTINEL (Zero visible arrows; SEO <noscript> link kept) -->
+        {% if has_more and next_partial_url %}
+        <div class="bbc-infinite-sentinel"
+             data-infinite-sentinel
+             data-feed-target="#category-grid"
+             data-next-url="{{ next_partial_url }}">
+            <div class="bbc-infinite-loader" hidden aria-hidden="true"><span></span><span></span></div>
+            <noscript>
+                <a class="bbc-noscript-next" href="{{ next_page_url }}">Next page &rsaquo;</a>
+            </noscript>
+        </div>
         {% endif %}
 
         <!-- Empty State -->

@@ -360,4 +360,66 @@ document.addEventListener('DOMContentLoaded', function () {
         }, { threshold: 0.35 });
         adSlides.forEach((el) => adIo.observe(el));
     }
+
+    /* ---------- 13. Logged-In Header & Article Action Hydration on Edge-Cached Pages ---------- */
+    const hasLoggedInFlag = document.cookie.split(';').some((c) => c.trim() === 'psg_logged_in=1');
+    const authDesktop = document.querySelector('.bbc-auth-desktop');
+    const needsHeaderHydration = Boolean(authDesktop && authDesktop.querySelector('a[href*="/auth/login"]'));
+    const needsArticleHydration = Boolean(window.psgArticleId && !window.psgIsAuthenticated);
+    if (hasLoggedInFlag && (needsHeaderHydration || needsArticleHydration)) {
+        const navUrl = window.psgArticleId
+            ? `/api/auth/nav-state?article_id=${encodeURIComponent(window.psgArticleId)}`
+            : '/api/auth/nav-state';
+        fetch(navUrl, { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!data) return;
+                if (!data.authenticated) {
+                    document.cookie = 'psg_logged_in=; Max-Age=0; path=/; SameSite=Lax';
+                    return;
+                }
+                window.psgIsAuthenticated = true;
+                if (data.csrf_token) window.psgArticleCsrf = data.csrf_token;
+                if (authDesktop && needsHeaderHydration) {
+                    const safeAvatar = data.avatar && /^https?:\/\//i.test(data.avatar)
+                        ? `<img src="${esc(data.avatar)}" alt="${esc(data.name)}">`
+                        : esc(data.initial || 'U');
+                    authDesktop.innerHTML = [
+                        data.is_staff && data.dashboard_url
+                            ? `<a href="${esc(data.dashboard_url)}" class="bbc-btn-solid">Newsroom</a>`
+                            : '',
+                        `<a href="${esc(data.account_url || '/account')}" class="bbc-btn-text bbc-header-user-link"><span class="bbc-header-avatar" aria-hidden="true">${safeAvatar}</span><span>${esc(data.name || 'Account')}</span></a>`,
+                        `<a href="${esc(data.logout_url || '/auth/logout')}" class="bbc-btn-text bbc-btn-text--muted">Sign Out</a>`,
+                    ].join('');
+                }
+                const mobileBtn = document.querySelector('.bbc-mobile-profile-btn');
+                if (mobileBtn && needsHeaderHydration) {
+                    mobileBtn.href = (data.is_staff && data.dashboard_url) ? data.dashboard_url : (data.account_url || '/account');
+                    mobileBtn.setAttribute('aria-label', `My Account (${data.name || 'Reader'})`);
+                    const safeMobAvatar = data.avatar && /^https?:\/\//i.test(data.avatar)
+                        ? `<img src="${esc(data.avatar)}" alt="${esc(data.name)}">`
+                        : esc(data.initial || 'U');
+                    mobileBtn.innerHTML = `<span class="bbc-mobile-avatar">${safeMobAvatar}</span>`;
+                }
+                if (data.article) {
+                    document.querySelectorAll('[data-like]').forEach((btn) => {
+                        const cnt = btn.querySelector('[data-like-count]');
+                        if (cnt) cnt.textContent = String(data.article.like_count ?? 0);
+                        btn.classList.toggle('is-active', !!data.article.liked);
+                        btn.setAttribute('aria-pressed', String(!!data.article.liked));
+                        const svg = btn.querySelector('svg');
+                        if (svg) svg.setAttribute('fill', data.article.liked ? 'currentColor' : 'none');
+                    });
+                    const bmBtn = document.getElementById('bookmark-btn');
+                    if (bmBtn) {
+                        bmBtn.classList.toggle('is-active', !!data.article.bookmarked);
+                        const svg = bmBtn.querySelector('svg');
+                        const sp = bmBtn.querySelector('span');
+                        if (svg) svg.setAttribute('fill', data.article.bookmarked ? 'currentColor' : 'none');
+                        if (sp) sp.textContent = data.article.bookmarked ? 'Saved' : 'Save';
+                    }
+                }
+            })
+            .catch(() => {});
+    }
 });

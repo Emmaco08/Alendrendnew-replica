@@ -22,11 +22,20 @@ def _build_engine_options(db_url):
     """Tune SQLAlchemy connection pool for Neon serverless Postgres vs SQLite."""
     if db_url.startswith('sqlite'):
         return {}
+    # On Vercel serverless + Neon PgBouncer (-pooler), NullPool closes TCP sockets
+    # immediately after each request so Neon auto-suspends cleanly to 0 CU when idle.
+    if os.getenv('VERCEL') and '-pooler' in db_url:
+        from sqlalchemy.pool import NullPool
+        return {
+            'poolclass': NullPool,
+            'connect_args': {'connect_timeout': 10},
+        }
     return {
         'pool_pre_ping': True,
-        'pool_recycle': 280,
-        'pool_size': 5,
-        'max_overflow': 10,
+        'pool_recycle': 120,
+        'pool_size': 2,
+        'max_overflow': 3,
+        'connect_args': {'connect_timeout': 10},
     }
 
 

@@ -1252,3 +1252,73 @@ html[data-theme="dark"] .bbc-sr-page-btn.is-active { background: #FFFFFF; color:
 html[data-theme="dark"] .bbc-sr-page-btn.is-disabled { background: #16181A; color: #4E5154; }
 html[data-theme="dark"] .bbc-sr-page-ellipsis { color: #C2C5C8; }
 
+/* ==========================================================================
+   SEAMLESS INVISIBLE INFINITE SCROLL SENTINEL (Zero Visible Arrow Bars)
+   ========================================================================== */
+.bbc-infinite-sentinel {
+    min-height: 1px;
+    padding: 8px 0 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.bbc-infinite-loader {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 0;
+}
+.bbc-infinite-loader[hidden] { display: none; }
+
+.bbc-infinite-loader span {
+    display: block;
+    height: 10px;
+    background: linear-gradient(90deg, #ECEEEF 25%, #F6F7F8 50%, #ECEEEF 75%);
+    background-size: 200% 100%;
+    animation: psgShimmer 1.2s ease-in-out infinite;
+}
+.bbc-infinite-loader span:first-child { width: 72%; }
+.bbc-infinite-loader span:last-child { width: 46%; }
+
+@keyframes psgShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.bbc-infinite-retry,
+.bbc-noscript-next {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 22px;
+    background: #000000;
+    color: #FFFFFF;
+    border: 0;
+    border-radius: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 140ms ease;
+}
+.bbc-infinite-retry:hover,
+.bbc-noscript-next:hover { background: #26282A; }
+
+html[data-theme="dark"] .bbc-infinite-loader span {
+    background: linear-gradient(90deg, #1E2023 25%, #2A2D31 50%, #1E2023 75%);
+    background-size: 200% 100%;
+}
+html[data-theme="dark"] .bbc-infinite-retry,
+html[data-theme="dark"] .bbc-noscript-next {
+    background: #FFFFFF;
+    color: #000000;
+}
+html[data-theme="dark"] .bbc-infinite-retry:hover,
+html[data-theme="dark"] .bbc-noscript-next:hover { background: #D8DADC; }
+
+

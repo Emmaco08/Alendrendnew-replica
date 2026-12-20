@@ -1,44 +1,146 @@
-// Preserve crawlable page links and a visible retry path on slow connections.
-function extendFeed(nav) {
-    const feed = document.querySelector('main .bbc-feed-list');
-    const nextLink = '.bbc-pagination a[aria-label="Next page"]';
-    let next = nav.querySelector(nextLink);
-    if (!feed || !next || !window.IntersectionObserver) return;
-    const status = document.createElement('p');
-    status.className = 'feed-status';
-    status.role = 'status';
-    nav.before(status);
-    const observer = new IntersectionObserver(async ([entry]) => {
-        if (!entry.isIntersecting) return;
-        observer.disconnect();
-        status.textContent = 'Loading more stories…';
-        try {
-            const response = await fetch(next.href, {signal: AbortSignal.timeout(12000)});
-            if (!response.ok) throw Error();
-            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const rows = page.querySelectorAll('main .bbc-feed-list > .bbc-feed-row');
-            if (!rows.length) throw Error();
-            feed.append(...rows);
-            window.psgScanPortraitFrames?.(feed);
-            status.textContent = rows.length + ' more stories loaded';
-            const newNav = page.querySelector('.bbc-pagination');
-            if (newNav) {
-                nav.replaceWith(newNav);
-                nav = newNav;
+// Seamless invisible auto-loading infinite scroll across Category, Topic, Search & Author feeds.
+// Conservative by design: fires ZERO extra requests on initial load (bots/bounces cost nothing),
+// then pre-fetches lightweight ?partial=1 JSON (~4 KB, CDN-cached) 750px before the reader reaches
+// the bottom once scrolling starts so pagination feels completely continuous and invisible.
+(function initSeamlessInfiniteScroll() {
+    const sentinels = document.querySelectorAll('[data-infinite-sentinel]');
+    if (!sentinels.length) return;
+
+    sentinels.forEach((sentinel) => {
+        const targetSel = sentinel.getAttribute('data-feed-target');
+        const feed = targetSel ? document.querySelector(targetSel) : null;
+        if (!feed) return;
+
+        const loader = sentinel.querySelector('.bbc-infinite-loader');
+        let nextUrl = sentinel.getAttribute('data-next-url') || '';
+        let loading = false;
+        let retryBtn = null;
+        let hasUserScrolled = (window.scrollY || 0) > 40;
+        let observer = null;
+
+        // Track every article link already visible in <main> to guarantee zero duplicate rows if breaking news publishes mid-scroll.
+        const seenHrefs = new Set();
+        document.querySelectorAll('main a[href*="/article/"]').forEach((a) => {
+            const href = a.getAttribute('href');
+            if (href) seenHrefs.add(href);
+        });
+        const registerHref = (node) => {
+            const link = node.querySelector && node.querySelector('a[href]');
+            const href = link ? link.getAttribute('href') : '';
+            if (!href) return true;
+            if (seenHrefs.has(href)) return false;
+            seenHrefs.add(href);
+            return true;
+        };
+
+        function clearRetry() {
+            if (retryBtn) {
+                retryBtn.remove();
+                retryBtn = null;
             }
-            next = newNav?.querySelector(nextLink);
-            if (next) observer.observe(nav);
-            else {
-                nav.remove();
-                status.textContent = 'You’ve reached the end.';
-            }
-        } catch {
-            status.textContent = 'Use the page links below to continue.';
         }
-    }, {rootMargin: '180px'});
-    observer.observe(nav);
-}
-document.querySelectorAll('main .bbc-pagination').forEach(extendFeed);
+
+        function showRetry() {
+            clearRetry();
+            retryBtn = document.createElement('button');
+            retryBtn.type = 'button';
+            retryBtn.className = 'bbc-infinite-retry';
+            retryBtn.textContent = 'Load more stories';
+            retryBtn.addEventListener('click', () => {
+                clearRetry();
+                loadNext();
+            });
+            sentinel.appendChild(retryBtn);
+        }
+
+        async function loadNext() {
+            if (loading || !nextUrl) return;
+            loading = true;
+            clearRetry();
+
+            // Keep fast CDN-cached loads 100% invisible; only show minimalist hairline shimmer if > 350ms.
+            const shimmerTimer = window.setTimeout(() => {
+                if (loading && loader) loader.hidden = false;
+            }, 350);
+
+            let appended = 0;
+            try {
+                const res = await fetch(nextUrl, {
+                    headers: { Accept: 'application/json' },
+                    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+                        ? AbortSignal.timeout(12000)
+                        : undefined,
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const payload = await res.json();
+                const html = (payload && typeof payload.html === 'string') ? payload.html.trim() : '';
+
+                if (html) {
+                    const tpl = document.createElement('template');
+                    tpl.innerHTML = html;
+                    const fragment = document.createDocumentFragment();
+                    Array.from(tpl.content.children).forEach((el) => {
+                        if (registerHref(el)) {
+                            fragment.appendChild(el);
+                            appended += 1;
+                        }
+                    });
+                    if (appended > 0) {
+                        feed.appendChild(fragment);
+                        window.psgScanPortraitFrames?.(feed);
+                    }
+                }
+
+                nextUrl = (payload && payload.has_more && payload.next_url) ? String(payload.next_url) : '';
+                if (nextUrl) {
+                    sentinel.setAttribute('data-next-url', nextUrl);
+                } else {
+                    if (observer) observer.disconnect();
+                    sentinel.remove();
+                }
+            } catch {
+                showRetry();
+            } finally {
+                window.clearTimeout(shimmerTimer);
+                if (loader) loader.hidden = true;
+                loading = false;
+                if (hasUserScrolled && appended > 0 && nextUrl && sentinel.isConnected && !retryBtn) {
+                    const rect = sentinel.getBoundingClientRect();
+                    if (rect.top <= window.innerHeight + 750) {
+                        window.requestAnimationFrame(() => loadNext());
+                    }
+                }
+            }
+        }
+
+        function armObserver() {
+            if (observer || !nextUrl || !sentinel.isConnected) return;
+            if ('IntersectionObserver' in window) {
+                observer = new IntersectionObserver((entries) => {
+                    if (entries.some((e) => e.isIntersecting)) {
+                        loadNext();
+                    }
+                }, { rootMargin: '750px 0px' });
+                observer.observe(sentinel);
+            } else {
+                showRetry();
+            }
+        }
+
+        if (hasUserScrolled) {
+            armObserver();
+        } else {
+            const onFirstScroll = () => {
+                if ((window.scrollY || 0) > 40) {
+                    hasUserScrolled = true;
+                    window.removeEventListener('scroll', onFirstScroll);
+                    armObserver();
+                }
+            };
+            window.addEventListener('scroll', onFirstScroll, { passive: true });
+        }
+    });
+})();
 
 const sponsor = document.querySelector('#sponsor-dialog');
 if (sponsor) {

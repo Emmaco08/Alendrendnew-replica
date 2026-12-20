@@ -1,6 +1,7 @@
 import re
 from datetime import datetime, timezone
 from sqlalchemy import String, and_, case, cast, or_
+from sqlalchemy.orm import defer, joinedload
 from app.extensions import db
 from app.models.article import Article
 from app.models.category import Category
@@ -9,6 +10,10 @@ _SEARCH_STOPWORDS = frozenset({
     'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'in', 'is',
     'it', 'of', 'on', 'or', 'that', 'the', 'to', 'was', 'were', 'with',
 })
+
+
+def _card_load_opts():
+    return (joinedload(Article.category), defer(Article.searchable_text))
 
 
 def format_bbc_search_date(dt) -> str:
@@ -43,12 +48,29 @@ def get_latest_search_feed(limit: int = 9, offset: int = 0):
     total = base.count()
     results = (
         base
+        .options(*_card_load_opts())
         .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(limit)
         .offset(offset)
         .all()
     )
     return results, total
+
+
+def get_latest_search_slice(limit: int = 9, offset: int = 0) -> tuple[list, bool]:
+    """Zero-COUNT(*) latest published slice using LIMIT+1 for seamless infinite scroll."""
+    rows = (
+        Article.query
+        .options(*_card_load_opts())
+        .filter(Article.status == 'published')
+        .filter(Article.published_at.isnot(None))
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(limit + 1)
+        .offset(offset)
+        .all()
+    )
+    has_more = len(rows) > limit
+    return rows[:limit], has_more
 
 
 def _token_match_clause(token: str):
@@ -63,6 +85,92 @@ def _token_match_clause(token: str):
     )
 
 
+def _build_search_relevance(cleaned: str, tokens: list[str]):
+    phrase_pat = f'%{cleaned}%'
+    score_terms = [
+        case((Article.title.ilike(phrase_pat), 100), else_=0),
+        case((Article.subtitle.ilike(phrase_pat), 30), else_=0),
+        case((Article.ai_summary.ilike(phrase_pat), 20), else_=0),
+        case((Category.name.ilike(phrase_pat), 18), else_=0),
+    ]
+    if len(tokens) > 1:
+        score_terms.append(
+            case((and_(*[Article.title.ilike(f'%{tok}%') for tok in tokens]), 55), else_=0)
+        )
+        for tok in tokens:
+            score_terms.append(case((Article.title.ilike(f'%{tok}%'), 12), else_=0))
+
+    relevance = score_terms[0]
+    for expr in score_terms[1:]:
+        relevance = relevance + expr
+    return relevance
+
+
+def _prepare_search_tokens(query: str):
+    cleaned = re.sub(r'\s+', ' ', query.strip())
+    raw_tokens = re.findall(r"[A-Za-z0-9']{2,}", cleaned)
+    meaningful = [t for t in raw_tokens if t.lower() not in _SEARCH_STOPWORDS]
+    tokens = (meaningful or raw_tokens)[:6]
+    return cleaned, tokens
+
+
+def search_articles_slice(query: str, limit: int = 9, offset: int = 0) -> tuple[list, bool]:
+    """
+    Zero-COUNT(*) BBC-grade multi-word search slice using LIMIT+1 for fast infinite scroll
+    with minimal Neon PostgreSQL load.
+    """
+    if not query or len(query.strip()) < 2:
+        return [], False
+
+    cleaned, tokens = _prepare_search_tokens(query)
+    base = (
+        Article.query
+        .outerjoin(Category, Article.category_id == Category.id)
+        .filter(Article.status == 'published')
+        .filter(Article.published_at.isnot(None))
+    )
+
+    if len(tokens) > 1:
+        strict_q = base.filter(and_(*[_token_match_clause(tok) for tok in tokens]))
+        if offset == 0:
+            relevance = _build_search_relevance(cleaned, tokens)
+            rows = (
+                strict_q.options(*_card_load_opts())
+                .order_by(relevance.desc(), Article.published_at.desc(), Article.id.desc())
+                .limit(limit + 1)
+                .all()
+            )
+            if rows:
+                return rows[:limit], len(rows) > limit
+            filtered = base.filter(or_(*[_token_match_clause(tok) for tok in tokens]))
+        else:
+            has_strict = strict_q.with_entities(Article.id).limit(1).first() is not None
+            filtered = strict_q if has_strict else base.filter(or_(*[_token_match_clause(tok) for tok in tokens]))
+    else:
+        single_pat = f'%{tokens[0] if tokens else cleaned}%'
+        filtered = base.filter(
+            or_(
+                Article.title.ilike(single_pat),
+                Article.subtitle.ilike(single_pat),
+                Article.searchable_text.ilike(single_pat),
+                Article.ai_summary.ilike(single_pat),
+                cast(Article.ai_tags, String).ilike(single_pat),
+                Category.name.ilike(single_pat),
+            )
+        )
+
+    relevance = _build_search_relevance(cleaned, tokens)
+    rows = (
+        filtered
+        .options(*_card_load_opts())
+        .order_by(relevance.desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(limit + 1)
+        .offset(offset)
+        .all()
+    )
+    return rows[:limit], len(rows) > limit
+
+
 def search_articles(query: str, limit: int = 9, offset: int = 0):
     """
     BBC-grade multi-word news search compatible with both Neon PostgreSQL and SQLite.
@@ -72,12 +180,7 @@ def search_articles(query: str, limit: int = 9, offset: int = 0):
     if not query or len(query.strip()) < 2:
         return [], 0
 
-    cleaned = re.sub(r'\s+', ' ', query.strip())
-    phrase_pat = f'%{cleaned}%'
-
-    raw_tokens = re.findall(r"[A-Za-z0-9']{2,}", cleaned)
-    meaningful = [t for t in raw_tokens if t.lower() not in _SEARCH_STOPWORDS]
-    tokens = (meaningful or raw_tokens)[:6]
+    cleaned, tokens = _prepare_search_tokens(query)
 
     base = (
         Article.query
@@ -114,26 +217,11 @@ def search_articles(query: str, limit: int = 9, offset: int = 0):
     if total == 0:
         return [], 0
 
-    # Relevance score: exact headline phrase -> all terms in headline -> summary/standfirst -> desk -> newest first
-    score_terms = [
-        case((Article.title.ilike(phrase_pat), 100), else_=0),
-        case((Article.subtitle.ilike(phrase_pat), 30), else_=0),
-        case((Article.ai_summary.ilike(phrase_pat), 20), else_=0),
-        case((Category.name.ilike(phrase_pat), 18), else_=0),
-    ]
-    if len(tokens) > 1:
-        score_terms.append(
-            case((and_(*[Article.title.ilike(f'%{tok}%') for tok in tokens]), 55), else_=0)
-        )
-        for tok in tokens:
-            score_terms.append(case((Article.title.ilike(f'%{tok}%'), 12), else_=0))
-
-    relevance = score_terms[0]
-    for expr in score_terms[1:]:
-        relevance = relevance + expr
+    relevance = _build_search_relevance(cleaned, tokens)
 
     results = (
         filtered
+        .options(*_card_load_opts())
         .order_by(relevance.desc(), Article.published_at.desc(), Article.id.desc())
         .limit(limit)
         .offset(offset)
@@ -179,10 +267,11 @@ def get_smart_related_stories(article, limit: int = 6, exclude_ids=None):
 
     pool = (
         Article.query
+        .options(*_card_load_opts())
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(excluded))
         .order_by(Article.published_at.desc(), Article.id.desc())
-        .limit(90)
+        .limit(60)
         .all()
     )
     if not pool:

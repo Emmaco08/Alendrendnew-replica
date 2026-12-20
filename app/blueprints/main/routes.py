@@ -1,10 +1,17 @@
-from flask import Blueprint, render_template, request, abort, current_app
+from flask import Blueprint, render_template, request, abort, current_app, jsonify, url_for
+from sqlalchemy.orm import defer, joinedload, selectinload
 from app.models.article import Article
 from app.models.category import Category
 from app.utils.search import search_articles, get_related_by_category
 from datetime import datetime, timezone
 
 main_bp = Blueprint('main', __name__)
+
+
+def _card_opts():
+    """Eager-load category and skip large searchable_text blobs on listing/card queries."""
+    return (joinedload(Article.category), defer(Article.searchable_text))
+
 
 def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
     """Return top-read published articles with graceful fallback to latest published."""
@@ -21,6 +28,7 @@ def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
     try:
         rows = (
             db.session.query(Article, func.count(ArticleView.id).label('views'))
+            .options(selectinload(Article.category), defer(Article.searchable_text))
             .join(ArticleView, ArticleView.article_id == Article.id)
             .filter(Article.status == 'published')
             .filter(ArticleView.viewed_at >= since)
@@ -34,11 +42,12 @@ def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
             ranked.append(art)
             seen.add(art.id)
     except Exception:
-        pass
+        db.session.rollback()
 
     if len(ranked) < limit:
         filler = (
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(seen) if seen else True)
             .order_by(Article.is_featured.desc(), Article.published_at.desc())
@@ -84,7 +93,7 @@ def audio():
         abort(404)
 
     active_desk = (request.args.get('desk') or '').strip().lower()
-    query = Article.query.filter_by(status='published')
+    query = Article.query.options(*_card_opts()).filter_by(status='published')
     if active_desk:
         cat_obj = Category.query.filter_by(slug=active_desk, is_active=True).first()
         if cat_obj:
@@ -120,6 +129,7 @@ def index():
     from datetime import timedelta
     from sqlalchemy import and_, case, func, or_
     from app.utils.search import get_smart_related_stories
+    from app.utils.topics import CATEGORY_FALLBACK_KEYWORDS
 
     now_utc = datetime.now(timezone.utc)
     fresh_breaking_cutoff = now_utc - timedelta(hours=18)
@@ -133,6 +143,7 @@ def index():
     # Fresh active breaking (<18h) FIRST, then newest featured flagship stories — NEVER locked by stale 3-day-old stories!
     hero_pool = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(or_(Article.is_featured == True, is_fresh_breaking))
         .order_by(
@@ -147,6 +158,7 @@ def index():
         seen_pool = [a.id for a in hero_pool]
         hero_pool.extend(
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(seen_pool) if seen_pool else True)
             .order_by(Article.published_at.desc(), Article.id.desc())
@@ -190,6 +202,7 @@ def index():
     # 3. RIGHT RAIL "LATEST" TAB (beside Most Read): STRICTLY the 6 NEWEST published stories across all desks!
     wire_stories = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(exclude) if exclude else True)
         .order_by(Article.published_at.desc(), Article.id.desc())
@@ -204,6 +217,7 @@ def index():
         mr_seen = exclude + [a.id for a in most_read]
         most_read.extend(
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(mr_seen) if mr_seen else True)
             .order_by(Article.published_at.desc(), Article.id.desc())
@@ -211,7 +225,7 @@ def index():
             .all()
         )
     most_read_ids = [a.id for a in most_read]
-    if Article.query.filter_by(status='published').count() >= 30:
+    if Article.query.with_entities(Article.id).filter_by(status='published').offset(29).limit(1).first() is not None:
         exclude.extend(most_read_ids)
 
     hero_articles = list(hero_top) + list(wire_stories)
@@ -221,6 +235,7 @@ def index():
     # Curated specifically for in-depth Features, Analysis, Explainers & Opinion pieces!
     only_from_psg = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(Article.content_type.in_(['feature', 'article', 'opinion']))
         .filter(~Article.id.in_(exclude) if exclude else True)
@@ -232,6 +247,7 @@ def index():
         ofp_seen = exclude + most_read_ids + [a.id for a in only_from_psg]
         extra_ofp = (
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(Article.is_editors_pick == True)
             .filter(~Article.id.in_(ofp_seen) if ofp_seen else True)
@@ -244,6 +260,7 @@ def index():
         ofp_seen = exclude + [a.id for a in only_from_psg]
         only_from_psg.extend(
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(ofp_seen) if ofp_seen else True)
             .order_by(Article.is_editors_pick.desc(), Article.published_at.desc(), Article.id.desc())
@@ -255,6 +272,7 @@ def index():
     # 6. "LATEST NEWS" — 4-column BBC strip (next 4 newest stories — zero duplicates!)
     latest_news = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(exclude) if exclude else True)
         .order_by(Article.published_at.desc(), Article.id.desc())
@@ -270,6 +288,7 @@ def index():
     # 8. "MUST READ & SPOTLIGHT" — Full-bleed dark #141414 BBC band (4 distinct Editor's Picks / high-interest stories)
     editors_picks = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(Article.is_editors_pick == True)
         .filter(~Article.id.in_(exclude) if exclude else True)
@@ -285,6 +304,7 @@ def index():
     if len(spotlight_stories) < 4:
         extra_spot = (
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(exclude) if exclude else True)
             .order_by(Article.is_featured.desc(), Article.published_at.desc(), Article.id.desc())
@@ -305,6 +325,7 @@ def index():
         video_conds.append(Article.category_id == videos_cat.id)
     video_stories = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(or_(*video_conds))
         .filter(~Article.id.in_(exclude) if exclude else True)
@@ -315,6 +336,8 @@ def index():
     exclude.extend([a.id for a in video_stories])
 
     # 9. Category desk sections (strictly excluding every article already displayed above — ZERO repetition!)
+    # Also tops up sparse BBC desks (such as Africa, Culture, Earth, Science) using curated fallback keywords
+    # so prominent homepage desks NEVER render blank or single-card stubs.
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
 
@@ -325,17 +348,48 @@ def index():
             order_by=(Article.published_at.desc(), Article.id.desc())
         ).label('rank')
     ).filter(Article.status == 'published', ~Article.id.in_(exclude) if exclude else True).subquery())
-    rows = (Article.query.join(ranked, Article.id == ranked.c.id)
+    rows = (Article.query.options(*_card_opts()).join(ranked, Article.id == ranked.c.id)
             .filter(ranked.c.rank <= 4).order_by(ranked.c.rank).all())
     by_category = {}
     for row in rows:
         by_category.setdefault(row.category_id, []).append(row)
+
+    used_desk_ids = set(exclude) | {row.id for row in rows}
     for cat in all_categories:
-        if cat.id in by_category:
-            category_sections.append({'category': cat, 'articles': by_category[cat.id]})
+        arts = list(by_category.get(cat.id, []))
+        slug_l = (cat.slug or '').lower()
+        if len(arts) < 4 and slug_l in CATEGORY_FALLBACK_KEYWORDS:
+            kw_conds = []
+            for kw in CATEGORY_FALLBACK_KEYWORDS[slug_l]:
+                pat = f'%{kw}%'
+                kw_conds.append(Article.title.ilike(pat))
+                kw_conds.append(Article.subtitle.ilike(pat))
+                kw_conds.append(Article.searchable_text.ilike(pat))
+            if slug_l == 'opinion':
+                kw_conds.append(Article.content_type.in_(['opinion', 'feature', 'article']))
+            if kw_conds:
+                top_up = (
+                    Article.query
+                    .options(*_card_opts())
+                    .filter(Article.status == 'published')
+                    .filter(or_(*kw_conds))
+                    .filter(~Article.id.in_(used_desk_ids) if used_desk_ids else True)
+                    .order_by(Article.published_at.desc(), Article.id.desc())
+                    .limit(4 - len(arts))
+                    .all()
+                )
+                for extra in top_up:
+                    arts.append(extra)
+                    used_desk_ids.add(extra.id)
+        if arts:
+            category_sections.append({'category': cat, 'articles': arts})
 
     matrix_sections = category_sections[:4]
-    feature_sections = category_sections[4:]
+    rest_sections = category_sections[4:]
+    # Ensure the 2 prominent asymmetric split desks (feature_sections[:2]) always receive rich (>=2 story) desks first
+    rich_rest = [s for s in rest_sections if len(s['articles']) >= 2]
+    sparse_rest = [s for s in rest_sections if len(s['articles']) < 2]
+    feature_sections = rich_rest + sparse_rest
 
     return render_template(
         'index.html',
@@ -363,19 +417,20 @@ def index():
 
 @main_bp.route('/article/<slug>')
 def article(slug):
-    """Single article page with smart topical mid-story & after-story Related News and zero duplicates."""
+    """Single article page (100% read-only & CDN-cacheable; human views tracked via async beacon)."""
     from app.utils.search import get_smart_related_stories
 
-    article = Article.query.filter_by(slug=slug).first_or_404()
+    article = (
+        Article.query
+        .options(joinedload(Article.category), joinedload(Article.author))
+        .filter_by(slug=slug)
+        .first_or_404()
+    )
 
     if article.status != 'published':
         from flask_login import current_user
         if not current_user.is_authenticated or not current_user.is_staff:
             abort(404)
-
-    # Track view
-    from app.utils.tracking import track_article_view
-    track_article_view(article.id)
 
     # Smart topical matching — zero overlap between Mid-Story Related, After-Story Related, and More From PSG!
     smart_related = get_smart_related_stories(article, limit=5, exclude_ids=[article.id])
@@ -385,6 +440,7 @@ def article(slug):
         used_rel = [article.id] + [a.id for a in inline_related] + [a.id for a in after_related]
         after_related.extend(
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(~Article.id.in_(used_rel))
             .order_by(Article.published_at.desc(), Article.id.desc())
@@ -395,6 +451,7 @@ def article(slug):
     used_below = [article.id] + [a.id for a in inline_related] + [a.id for a in after_related]
     more_stories = (
         Article.query
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(~Article.id.in_(used_below))
         .order_by(Article.published_at.desc(), Article.id.desc())
@@ -408,6 +465,7 @@ def article(slug):
     if article.published_at:
         prev_article = (
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(Article.published_at.isnot(None))
             .filter(Article.published_at < article.published_at)
@@ -416,6 +474,7 @@ def article(slug):
         )
         next_article = (
             Article.query
+            .options(*_card_opts())
             .filter(Article.status == 'published')
             .filter(Article.published_at.isnot(None))
             .filter(Article.published_at > article.published_at)
@@ -454,7 +513,7 @@ def article(slug):
 
 @main_bp.route('/category/<slug>')
 def category(slug):
-    """BBC-exact Category / Section page: 1:2:1 hero, 4-col grid, horizontal Latest feed & square pagination."""
+    """BBC-exact Category / Section page: 1:2:1 hero, 4-col grid, seamless zero-COUNT infinite feed."""
     from sqlalchemy import cast, or_, Text
     from app.utils.topics import CATEGORY_FALLBACK_KEYWORDS, get_subtopics_for_category
 
@@ -489,35 +548,53 @@ def category(slug):
             .order_by(Article.published_at.desc(), Article.id.desc())
         )
 
-    total = articles_query.count()
+    # Fast bounded existence check (LIMIT 10 / LIMIT 6 — ZERO full-table COUNT(*)!)
+    if slug_l == 'news':
+        direct_sample = len(articles_query.with_entities(Article.id).limit(10).all())
+        if direct_sample < 10:
+            articles_query = (
+                Article.query
+                .filter(Article.status == 'published')
+                .order_by(Article.published_at.desc(), Article.id.desc())
+            )
+    elif slug_l in CATEGORY_FALLBACK_KEYWORDS:
+        direct_sample = len(articles_query.with_entities(Article.id).limit(6).all())
+        if direct_sample < 6:
+            kw_conds = [Article.category_id == category.id]
+            for kw in CATEGORY_FALLBACK_KEYWORDS[slug_l]:
+                pat = f'%{kw}%'
+                kw_conds.append(Article.title.ilike(pat))
+                kw_conds.append(Article.subtitle.ilike(pat))
+                kw_conds.append(Article.searchable_text.ilike(pat))
+            if slug_l == 'opinion':
+                kw_conds.append(Article.content_type.in_(['opinion', 'feature', 'article']))
+            articles_query = (
+                Article.query
+                .filter(Article.status == 'published')
+                .filter(or_(*kw_conds))
+                .order_by(Article.published_at.desc(), Article.id.desc())
+            )
 
-    # For the flagship BBC-style NEWS hub, aggregate all published news dispatches across desks
-    # whenever direct 'news'-only rows are sparse so /category/news always renders a full BBC front.
-    if slug_l == 'news' and total < 10:
-        articles_query = (
-            Article.query
-            .filter(Article.status == 'published')
-            .order_by(Article.published_at.desc(), Article.id.desc())
-        )
-        total = articles_query.count()
-    elif total < 6 and slug_l in CATEGORY_FALLBACK_KEYWORDS:
-        kw_conds = [Article.category_id == category.id]
-        for kw in CATEGORY_FALLBACK_KEYWORDS[slug_l]:
-            pat = f'%{kw}%'
-            kw_conds.append(Article.title.ilike(pat))
-            kw_conds.append(Article.subtitle.ilike(pat))
-            kw_conds.append(Article.searchable_text.ilike(pat))
-        if slug_l == 'opinion':
-            kw_conds.append(Article.content_type.in_(['opinion', 'feature', 'article']))
-        articles_query = (
-            Article.query
-            .filter(Article.status == 'published')
-            .filter(or_(*kw_conds))
-            .order_by(Article.published_at.desc(), Article.id.desc())
-        )
-        total = articles_query.count()
+    rows = (
+        articles_query
+        .options(*_card_opts())
+        .limit(per_page + 1)
+        .offset((page - 1) * per_page)
+        .all()
+    )
+    has_more = len(rows) > per_page
+    articles = rows[:per_page]
+    next_partial_url = url_for('main.category', slug=category.slug, page=page + 1, partial=1) if has_more else ''
+    next_page_url = url_for('main.category', slug=category.slug, page=page + 1) if has_more else ''
 
-    articles = articles_query.limit(per_page).offset((page - 1) * per_page).all()
+    if request.args.get('partial') == '1':
+        html = render_template('partials/category_grid_items.html', articles=articles, category=category)
+        return jsonify({
+            'html': html,
+            'has_more': has_more,
+            'next_url': next_partial_url,
+            'count': len(articles),
+        })
 
     if page == 1 and len(articles) > 1 and not articles[0].featured_image:
         with_img_idx = next((i for i, a in enumerate(articles) if a.featured_image), None)
@@ -537,14 +614,10 @@ def category(slug):
         latest_feed = articles
         grid_articles = articles
 
-    total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
-    has_more = (page * per_page) < total
     section_subtopics = get_subtopics_for_category(category.slug)
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        from flask import render_template as rt
-        html = rt('partials/category_grid_items.html', articles=articles)
-        return html
+        return render_template('partials/category_grid_items.html', articles=articles, category=category)
 
     return render_template(
         'category.html',
@@ -560,20 +633,20 @@ def category(slug):
         articles=grid_articles,
         page=page,
         per_page=per_page,
-        total_pages=total_pages,
         has_more=has_more,
-        total=total
+        next_partial_url=next_partial_url,
+        next_page_url=next_page_url,
     )
 
 
 @main_bp.route('/topic/<topic_slug>')
 def topic(topic_slug):
-    """BBC-exact Topic front (/topic/<slug>): full 1:2:1 category layout with topic title at top and ZERO search box."""
+    """BBC-exact Topic front (/topic/<slug>): full 1:2:1 category layout, zero search box, zero-COUNT infinite scroll."""
     from types import SimpleNamespace
     from app.utils.topics import (
         get_subtopics_for_category,
         get_topic_by_slug,
-        query_articles_for_topic,
+        query_topic_slice,
     )
 
     topic_obj = get_topic_by_slug(topic_slug)
@@ -584,12 +657,29 @@ def topic(topic_slug):
     page = max(1, request.args.get('page', 1, type=int))
     per_page = 14
 
-    articles, total = query_articles_for_topic(
+    articles, has_more = query_topic_slice(
         topic_obj,
         parent_category=parent_cat,
         page=page,
         per_page=per_page,
     )
+
+    topic_as_category = SimpleNamespace(
+        name=topic_obj['name'],
+        slug=topic_obj['slug'],
+        description=topic_obj['desc'],
+    )
+    next_partial_url = url_for('main.topic', topic_slug=topic_obj['slug'], page=page + 1, partial=1) if has_more else ''
+    next_page_url = url_for('main.topic', topic_slug=topic_obj['slug'], page=page + 1) if has_more else ''
+
+    if request.args.get('partial') == '1':
+        html = render_template('partials/category_grid_items.html', articles=articles, category=topic_as_category)
+        return jsonify({
+            'html': html,
+            'has_more': has_more,
+            'next_url': next_partial_url,
+            'count': len(articles),
+        })
 
     if page == 1 and articles:
         lead = articles[0]
@@ -604,20 +694,11 @@ def topic(topic_slug):
         latest_feed = articles
         grid_articles = articles
 
-    total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
-    has_more = (page * per_page) < total
     parent_slug = parent_cat.slug if parent_cat else topic_obj['parent']
     section_subtopics = get_subtopics_for_category(parent_slug)
 
-    topic_as_category = SimpleNamespace(
-        name=topic_obj['name'],
-        slug=topic_obj['slug'],
-        description=topic_obj['desc'],
-    )
-
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        from flask import render_template as rt
-        return rt('partials/category_grid_items.html', articles=articles, category=topic_as_category)
+        return render_template('partials/category_grid_items.html', articles=articles, category=topic_as_category)
 
     return render_template(
         'category.html',
@@ -633,9 +714,9 @@ def topic(topic_slug):
         articles=grid_articles,
         page=page,
         per_page=per_page,
-        total_pages=total_pages,
         has_more=has_more,
-        total=total,
+        next_partial_url=next_partial_url,
+        next_page_url=next_page_url,
     )
 
 
@@ -725,8 +806,8 @@ def sitemap():
 
 @main_bp.route('/search')
 def search():
-    """BBC-exact Search page (9 results/page, live latest feed on empty query, square pagination)."""
-    from app.utils.search import format_bbc_search_date, get_latest_search_feed
+    """BBC-exact Search page (9 results/batch, live latest feed on empty query, seamless zero-COUNT infinite scroll)."""
+    from app.utils.search import format_bbc_search_date, get_latest_search_slice, search_articles_slice
 
     query = request.args.get('q', '').strip()
     page = max(1, request.args.get('page', 1, type=int))
@@ -735,30 +816,44 @@ def search():
 
     fallback_articles = []
     if not query:
-        articles, total = get_latest_search_feed(limit=per_page, offset=offset)
+        articles, has_more = get_latest_search_slice(limit=per_page, offset=offset)
     else:
-        articles, total = search_articles(query, limit=per_page, offset=offset)
-        if total == 0:
-            fallback_articles, _ = get_latest_search_feed(limit=6, offset=0)
+        articles, has_more = search_articles_slice(query, limit=per_page, offset=offset)
+        if not articles and page == 1:
+            fallback_articles, _ = get_latest_search_slice(limit=6, offset=0)
 
-    total_pages = ((total - 1) // per_page) + 1 if total > 0 else 0
-    if total_pages > 0 and page > total_pages:
-        page = total_pages
-        offset = (page - 1) * per_page
-        if not query:
-            articles, total = get_latest_search_feed(limit=per_page, offset=offset)
-        else:
-            articles, total = search_articles(query, limit=per_page, offset=offset)
+    next_partial_url = (
+        (url_for('main.search', q=query, page=page + 1, partial=1) if query else url_for('main.search', page=page + 1, partial=1))
+        if has_more else ''
+    )
+    next_page_url = (
+        (url_for('main.search', q=query, page=page + 1) if query else url_for('main.search', page=page + 1))
+        if has_more else ''
+    )
+
+    if request.args.get('partial') == '1':
+        html = render_template(
+            'partials/search_result_items.html',
+            articles=articles,
+            bbc_search_date=format_bbc_search_date,
+        )
+        return jsonify({
+            'html': html,
+            'has_more': has_more,
+            'next_url': next_partial_url,
+            'count': len(articles),
+        })
 
     return render_template(
         'search.html',
         query=query,
         articles=articles,
         fallback_articles=fallback_articles,
-        total=total,
         page=page,
         per_page=per_page,
-        total_pages=total_pages,
+        has_more=has_more,
+        next_partial_url=next_partial_url,
+        next_page_url=next_page_url,
         bbc_search_date=format_bbc_search_date,
     )
 
@@ -820,26 +915,52 @@ def corrections():
 
 @main_bp.route('/author/<int:user_id>')
 def author(user_id):
-    """Public author page: identity + their published stories."""
+    """Public author page: identity + their published stories with seamless infinite scroll."""
     from app.models.user import User
     author = User.query.get_or_404(user_id)
     page = max(1, request.args.get('page', 1, type=int))
     per_page = current_app.config['ITEMS_PER_PAGE']
 
-    query = (
+    base_query = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.author_id == author.id)
         .order_by(Article.published_at.desc(), Article.id.desc())
     )
-    total = query.count()
+    rows = (
+        base_query
+        .options(*_card_opts())
+        .limit(per_page + 1)
+        .offset((page - 1) * per_page)
+        .all()
+    )
+    has_more = len(rows) > per_page
+    articles = rows[:per_page]
+    next_partial_url = url_for('main.author', user_id=author.id, page=page + 1, partial=1) if has_more else ''
+    next_page_url = url_for('main.author', user_id=author.id, page=page + 1) if has_more else ''
+
+    if request.args.get('partial') == '1':
+        html = render_template('partials/category_grid_items.html', articles=articles)
+        return jsonify({
+            'html': html,
+            'has_more': has_more,
+            'next_url': next_partial_url,
+            'count': len(articles),
+        })
+
+    total = base_query.count()
     if total == 0:
         abort(404)
-    articles = query.limit(per_page).offset((page - 1) * per_page).all()
     return render_template(
         'pages/author.html',
-        author=author, articles=articles,
-        total=total, page=page, per_page=per_page,
+        author=author,
+        articles=articles,
+        total=total,
+        page=page,
+        per_page=per_page,
+        has_more=has_more,
+        next_partial_url=next_partial_url,
+        next_page_url=next_page_url,
     )
 
 
@@ -1114,13 +1235,13 @@ def og_topic_image(topic_slug):
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
-    from app.utils.topics import get_topic_by_slug, query_articles_for_topic
+    from app.utils.topics import get_topic_by_slug, query_topic_slice
 
     topic_obj = get_topic_by_slug(topic_slug)
     if not topic_obj:
         abort(404)
     parent_cat = Category.query.filter(Category.slug.ilike(topic_obj['parent'])).first()
-    articles, _ = query_articles_for_topic(topic_obj, parent_category=parent_cat, page=1, per_page=1)
+    articles, _ = query_topic_slice(topic_obj, parent_category=parent_cat, page=1, per_page=1)
     lead = articles[0] if articles else None
 
     settings = SiteSetting.get_all()
