@@ -112,7 +112,7 @@
     <!-- Stylesheets -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css', v='21') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css', v='22') }}">
 
     {% if google_analytics_id and not private_page %}
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ google_analytics_id }}"></script>
@@ -125,7 +125,7 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v8') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v9') }}">
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -189,7 +189,7 @@
         <div class="bbc-cmd-dialog">
             <form action="{{ url_for('main.search') }}" method="GET" class="bbc-cmd-form" role="search">
                 <svg class="bbc-cmd-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="search" name="q" id="psg-cmd-input" class="bbc-cmd-input" placeholder="Search {{ site_name }} headlines, topics, desks..." autocomplete="off" aria-label="Search headlines">
+                <input type="search" name="q" id="psg-cmd-input" class="bbc-cmd-input" placeholder="Search news, topics and more" autocomplete="off" aria-label="Search news, topics and more">
                 <kbd class="bbc-cmd-kbd">ESC</kbd>
                 <button type="button" class="bbc-cmd-close" data-cmd-close aria-label="Close search">&times;</button>
             </form>
@@ -228,8 +228,8 @@
     {% endif %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js', v='154e4750685f') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v8') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='bbc-v9') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v9') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
     <script defer src="{{ url_for('static', filename='js/player.js', v='podcast-v4') }}"></script>
     {% endif %}

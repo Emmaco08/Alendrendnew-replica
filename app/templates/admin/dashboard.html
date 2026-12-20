@@ -34,11 +34,11 @@
     <a href="{{ url_for('admin.analytics') }}">Views this week<strong>{{ "{:,}".format(stats.weekly_views) }}</strong></a>
     {% endif %}
 </nav>
-<!-- Recent Newsroom Dispatches -->
+<!-- Latest Newsroom Dispatches -->
 <section class="nr-card" style="margin-bottom:1.35rem;">
     <div class="nr-card-head">
-        <h2 class="nr-card-title">Recently updated</h2>
-        <input class="nr-input desk-filter" type="search" placeholder="Filter recent stories" aria-label="Filter recent stories" data-filter="#recent-stories">
+        <h2 class="nr-card-title">Latest stories</h2>
+        <input class="nr-input desk-filter" type="search" placeholder="Filter latest stories" aria-label="Filter latest stories" data-filter="#recent-stories">
         <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm">All stories →</a>
     </div>
     <div class="nr-table-wrap">
@@ -49,7 +49,7 @@
                     <th>Desk</th>
                     <th>Author</th>
                     <th>Status</th>
-                    <th>Updated</th>
+                    <th>Published</th>
                     <th style="text-align:right;">Actions</th>
                 </tr>
             </thead>
@@ -74,7 +74,7 @@
                     </td>
                     <td data-label="Author" style="color:var(--nr-ink-secondary);">{{ art.author.name if art.author else 'Staff' }}</td>
                     <td data-label="Status"><span class="nr-badge nr-badge--{{ art.status }}">{{ art.status }}</span></td>
-                    <td data-label="Updated" style="white-space:nowrap;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">{{ (art.updated_at or art.created_at)|timeago }}</td>
+                    <td data-label="Published" style="white-space:nowrap;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">{{ (art.published_at or art.created_at)|timeago }}</td>
                     <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                         <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn--sm">Edit</a>
                         {% if art.status == 'published' %}

@@ -725,18 +725,42 @@ def sitemap():
 
 @main_bp.route('/search')
 def search():
-    """Search results page."""
+    """BBC-exact Search page (9 results/page, live latest feed on empty query, square pagination)."""
+    from app.utils.search import format_bbc_search_date, get_latest_search_feed
+
     query = request.args.get('q', '').strip()
     page = max(1, request.args.get('page', 1, type=int))
-    per_page = current_app.config['ITEMS_PER_PAGE']
-
-    if not query:
-        return render_template('search.html', query='', articles=[], total=0, page=1, per_page=per_page)
-
+    per_page = 9
     offset = (page - 1) * per_page
-    articles, total = search_articles(query, limit=per_page, offset=offset)
 
-    return render_template('search.html', query=query, articles=articles, total=total, page=page, per_page=per_page)
+    fallback_articles = []
+    if not query:
+        articles, total = get_latest_search_feed(limit=per_page, offset=offset)
+    else:
+        articles, total = search_articles(query, limit=per_page, offset=offset)
+        if total == 0:
+            fallback_articles, _ = get_latest_search_feed(limit=6, offset=0)
+
+    total_pages = ((total - 1) // per_page) + 1 if total > 0 else 0
+    if total_pages > 0 and page > total_pages:
+        page = total_pages
+        offset = (page - 1) * per_page
+        if not query:
+            articles, total = get_latest_search_feed(limit=per_page, offset=offset)
+        else:
+            articles, total = search_articles(query, limit=per_page, offset=offset)
+
+    return render_template(
+        'search.html',
+        query=query,
+        articles=articles,
+        fallback_articles=fallback_articles,
+        total=total,
+        page=page,
+        per_page=per_page,
+        total_pages=total_pages,
+        bbc_search_date=format_bbc_search_date,
+    )
 
 
 # ---------------------------------------------------------------------------

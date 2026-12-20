@@ -1,42 +1,145 @@
+import re
+from datetime import datetime, timezone
+from sqlalchemy import String, and_, case, cast, or_
 from app.extensions import db
 from app.models.article import Article
-from sqlalchemy import or_
+from app.models.category import Category
 
-def search_articles(query: str, limit: int = 20, offset: int = 0):
-    """Basic search that works on both SQLite and PostgreSQL."""
-    if not query or len(query.strip()) < 2:
-        return [], 0
-    
-    query = query.strip()
-    search_term = f'%{query}%'
-    
-    # Simple LIKE-based search (works on all databases)
-    search_query = (
+_SEARCH_STOPWORDS = frozenset({
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'in', 'is',
+    'it', 'of', 'on', 'or', 'that', 'the', 'to', 'was', 'were', 'with',
+})
+
+
+def format_bbc_search_date(dt) -> str:
+    """Format timestamp to match BBC Search ('12 mins ago', '4 hrs ago', '2 days ago', '10 Dec 2026')."""
+    if dt is None:
+        return ''
+    now = datetime.now(timezone.utc)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    seconds = max(0.0, (now - dt).total_seconds())
+    if seconds < 60:
+        return 'Just now'
+    if seconds < 3600:
+        mins = int(seconds // 60)
+        return f'{mins} min ago' if mins == 1 else f'{mins} mins ago'
+    if seconds < 86400:
+        hrs = int(seconds // 3600)
+        return f'{hrs} hr ago' if hrs == 1 else f'{hrs} hrs ago'
+    if seconds < 604800:
+        days = int(seconds // 86400)
+        return f'{days} day ago' if days == 1 else f'{days} days ago'
+    return f'{dt.day} {dt.strftime("%b %Y")}'
+
+
+def get_latest_search_feed(limit: int = 9, offset: int = 0):
+    """Return latest published stories for BBC's live empty-query /search landing state."""
+    base = (
         Article.query
         .filter(Article.status == 'published')
         .filter(Article.published_at.isnot(None))
-        .filter(
-            or_(
-                Article.title.ilike(search_term),
-                Article.subtitle.ilike(search_term),
-                Article.searchable_text.ilike(search_term),
-                Article.ai_summary.ilike(search_term),
-            )
-        )
     )
-    
-    # Get total count
-    total = search_query.count()
-    
-    # Order by recency
+    total = base.count()
     results = (
-        search_query
-        .order_by(Article.published_at.desc())
+        base
+        .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(limit)
         .offset(offset)
         .all()
     )
-    
+    return results, total
+
+
+def _token_match_clause(token: str):
+    pat = f'%{token}%'
+    return or_(
+        Article.title.ilike(pat),
+        Article.subtitle.ilike(pat),
+        Article.searchable_text.ilike(pat),
+        Article.ai_summary.ilike(pat),
+        cast(Article.ai_tags, String).ilike(pat),
+        Category.name.ilike(pat),
+    )
+
+
+def search_articles(query: str, limit: int = 9, offset: int = 0):
+    """
+    BBC-grade multi-word news search compatible with both Neon PostgreSQL and SQLite.
+    Matches across headline, standfirst, full searchable body, AI summary, tags, and news desk,
+    prioritizing exact & headline matches and breaking ties by newest published date.
+    """
+    if not query or len(query.strip()) < 2:
+        return [], 0
+
+    cleaned = re.sub(r'\s+', ' ', query.strip())
+    phrase_pat = f'%{cleaned}%'
+
+    raw_tokens = re.findall(r"[A-Za-z0-9']{2,}", cleaned)
+    meaningful = [t for t in raw_tokens if t.lower() not in _SEARCH_STOPWORDS]
+    tokens = (meaningful or raw_tokens)[:6]
+
+    base = (
+        Article.query
+        .outerjoin(Category, Article.category_id == Category.id)
+        .filter(Article.status == 'published')
+        .filter(Article.published_at.isnot(None))
+    )
+
+    if len(tokens) > 1:
+        strict_clause = and_(*[_token_match_clause(tok) for tok in tokens])
+        strict_q = base.filter(strict_clause)
+        total = strict_q.count()
+        if total > 0:
+            filtered = strict_q
+        else:
+            # Graceful OR fallback when strict multi-word AND has zero matches
+            broad_clause = or_(*[_token_match_clause(tok) for tok in tokens])
+            filtered = base.filter(broad_clause)
+            total = filtered.count()
+    else:
+        single_pat = f'%{tokens[0] if tokens else cleaned}%'
+        filtered = base.filter(
+            or_(
+                Article.title.ilike(single_pat),
+                Article.subtitle.ilike(single_pat),
+                Article.searchable_text.ilike(single_pat),
+                Article.ai_summary.ilike(single_pat),
+                cast(Article.ai_tags, String).ilike(single_pat),
+                Category.name.ilike(single_pat),
+            )
+        )
+        total = filtered.count()
+
+    if total == 0:
+        return [], 0
+
+    # Relevance score: exact headline phrase -> all terms in headline -> summary/standfirst -> desk -> newest first
+    score_terms = [
+        case((Article.title.ilike(phrase_pat), 100), else_=0),
+        case((Article.subtitle.ilike(phrase_pat), 30), else_=0),
+        case((Article.ai_summary.ilike(phrase_pat), 20), else_=0),
+        case((Category.name.ilike(phrase_pat), 18), else_=0),
+    ]
+    if len(tokens) > 1:
+        score_terms.append(
+            case((and_(*[Article.title.ilike(f'%{tok}%') for tok in tokens]), 55), else_=0)
+        )
+        for tok in tokens:
+            score_terms.append(case((Article.title.ilike(f'%{tok}%'), 12), else_=0))
+
+    relevance = score_terms[0]
+    for expr in score_terms[1:]:
+        relevance = relevance + expr
+
+    results = (
+        filtered
+        .order_by(relevance.desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(limit)
+        .offset(offset)
+        .all()
+    )
+
     return results, total
 
 _RELATED_STOPWORDS = frozenset({

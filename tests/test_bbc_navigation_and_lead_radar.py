@@ -492,3 +492,112 @@ def test_portrait_9x16_broadcast_ambient_blur_in_og_card_and_frontend_assets():
     assert "--psg-blur-bg" in js
 
 
+def test_bbc_search_exact_ui_multiword_ranking_and_suggest_urls(bbc_app):
+    from datetime import datetime, timedelta, timezone
+    from app.utils.search import format_bbc_search_date
+
+    now = datetime.now(timezone.utc)
+    assert format_bbc_search_date(now - timedelta(minutes=12)) == "12 mins ago"
+    assert format_bbc_search_date(now - timedelta(hours=3)) == "3 hrs ago"
+    assert format_bbc_search_date(now - timedelta(days=2)) == "2 days ago"
+    assert format_bbc_search_date(datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)) == "10 Dec 2026"
+
+    client = bbc_app.test_client()
+
+    # 1. Empty /search renders BBC live feed + hidden Clear button (no dead empty prompt)
+    r_empty = client.get("/search")
+    assert r_empty.status_code == 200
+    html_empty = r_empty.get_data(as_text=True)
+    assert 'class="bbc-sr-form"' in html_empty
+    assert 'placeholder="Search news, topics and more"' in html_empty
+    assert 'id="bbc-sr-clear"' in html_empty and "hidden" in html_empty
+    assert 'class="bbc-sr-item"' in html_empty
+    assert 'class="bbc-sr-thumb"' in html_empty
+
+    # 2. Multi-word non-adjacent query matches cleanly and displays visible Clear button
+    r_q = client.get("/search?q=Central+markets")
+    assert r_q.status_code == 200
+    html_q = r_q.get_data(as_text=True)
+    assert "Central Bank unveils bold naira liquidity policy as markets rally" in html_q
+    assert 'id="bbc-sr-clear"' in html_q
+    # Clear button must NOT be hidden when a query is active
+    clear_tag = html_q.split('id="bbc-sr-clear"', 1)[1].split(">", 1)[0]
+    assert "hidden" not in clear_tag
+
+    # 3. Zero-results search renders BBC sorry message + latest fallback stories
+    r_zero = client.get("/search?q=zzzxxyyynonexistent999")
+    assert r_zero.status_code == 200
+    html_zero = r_zero.get_data(as_text=True)
+    assert "Sorry, there are no results" in html_zero
+    assert "Latest stories" in html_zero
+    assert 'class="bbc-sr-item"' in html_zero
+
+    # 4. /api/search/suggest returns valid clickable url + published date + total (regression for /undefined)
+    r_sug = client.get("/api/search/suggest?q=Lagos")
+    assert r_sug.status_code == 200
+    payload = r_sug.get_json()
+    assert payload["total"] >= 1
+    assert len(payload["results"]) >= 1
+    first = payload["results"][0]
+    assert first["url"].startswith("/article/")
+    assert first["published"] != ""
+
+
+def test_admin_overview_and_articles_sort_by_latest_news_not_updated_at(bbc_app):
+    from datetime import datetime, timedelta, timezone
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.user import User
+
+    with bbc_app.app_context():
+        admin = User.query.filter_by(email="editor@psgglobalmedia.com.ng").first()
+        cat = Category.query.filter_by(slug="news").first()
+        now = datetime.now(timezone.utc)
+
+        # Slightly older story edited AFTER newest_news (updated_at > newest_news.published_at)
+        old_touched = Article(
+            title="Old Story Edited Recently Should Not Top Latest",
+            slug="old-story-edited-recently",
+            status="published",
+            published_at=now - timedelta(minutes=10),
+            created_at=now - timedelta(minutes=10),
+            updated_at=now + timedelta(minutes=5),
+            author_id=admin.id,
+            category_id=cat.id,
+        )
+        # Brand-new story with updated_at=None (mirrors live Desk AI / Neon inserts!)
+        newest_news = Article(
+            title="Brand New Breaking News Just Published",
+            slug="brand-new-breaking-news-just-published",
+            status="published",
+            published_at=now + timedelta(minutes=2),
+            created_at=now + timedelta(minutes=2),
+            updated_at=None,
+            author_id=admin.id,
+            category_id=cat.id,
+        )
+        db.session.add_all([old_touched, newest_news])
+        db.session.commit()
+        admin_id = admin.id
+
+    client = bbc_app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    r_dash = client.get("/admin/dashboard")
+    assert r_dash.status_code == 200
+    dash_html = r_dash.get_data(as_text=True)
+    assert "Latest stories" in dash_html
+    pos_new = dash_html.index("Brand New Breaking News Just Published")
+    pos_old = dash_html.index("Old Story Edited Recently Should Not Top Latest")
+    assert pos_new < pos_old, "Admin Overview must list latest news ahead of older edited stories!"
+
+    r_list = client.get("/admin/articles")
+    assert r_list.status_code == 200
+    list_html = r_list.get_data(as_text=True)
+    assert list_html.index("Brand New Breaking News Just Published") < list_html.index("Old Story Edited Recently Should Not Top Latest")
+
+
+

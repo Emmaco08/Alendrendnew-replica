@@ -104,6 +104,7 @@ if (story) {
         '.bbc-cat-side-thumb',
         '.bbc-cat-card-thumb',
         '.bbc-feed-thumb',
+        '.bbc-sr-thumb',
         '.bbc-related-card-media',
         '.bbc-inline-rel-media',
         '.bbc-inline-related-thumb',
@@ -154,4 +155,24 @@ if (story) {
 
     window.psgScanPortraitFrames = scanRoot;
 })();
+
+// Exact BBC Search Clear (x) Button Toggle
+(function initBbcSearchClear() {
+    const input = document.getElementById('bbc-sr-input');
+    const clearBtn = document.getElementById('bbc-sr-clear');
+    if (!input || !clearBtn) return;
+
+    function sync() {
+        clearBtn.hidden = input.value.trim().length === 0;
+    }
+
+    input.addEventListener('input', sync);
+    clearBtn.addEventListener('click', () => {
+        input.value = '';
+        sync();
+        input.focus();
+    });
+    sync();
+})();
+
 

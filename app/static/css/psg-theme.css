@@ -5811,6 +5811,7 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
     .bbc-cat-side-thumb,
     .bbc-cat-card-thumb,
     .bbc-feed-thumb,
+    .bbc-sr-thumb,
     .bbc-related-card-media,
     .bbc-auth-dispatch-media,
     .ed-wire-thumb,
@@ -5840,7 +5841,7 @@ html[data-theme="dark"] .bbc-success-ring { background: #FFFFFF; border-color: #
 :is(.ed-lead-media, .ed-only-media, .ed-spot-lead-media, .ed-split-lead-media,
     .bbc-cat-hero-img-wrap, .bbc-article-media-frame, .ed-bbc-side-media,
     .ed-card-media, .ed-spot-row-media, .ed-compact-media, .bbc-cat-side-thumb,
-    .bbc-cat-card-thumb, .bbc-feed-thumb, .bbc-related-card-media, .bbc-auth-dispatch-media,
+    .bbc-cat-card-thumb, .bbc-feed-thumb, .bbc-sr-thumb, .bbc-related-card-media, .bbc-auth-dispatch-media,
     .ed-wire-thumb, .ed-ranked-thumb, .ed-mini-thumb, .ed-matrix-mini-thumb,
     .bbc-inline-related-thumb, .bbc-liverpool-thumb):has(img[data-psg-cover="embedded"]) img[data-psg-cover="embedded"] {
     object-position: left bottom;

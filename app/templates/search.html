@@ -3,118 +3,183 @@
 {% block title %}Search{% if query %}: {{ query }}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="bbc-sec-page">
-    <!-- BBC Monochrome Search Header -->
-    <header class="bbc-sec-header">
-        <div class="psg-container bbc-search-head-inner">
-            <h1 class="bbc-sec-title">Search</h1>
-            <form action="{{ url_for('main.search') }}" method="GET" class="bbc-search-bar" role="search">
-                <input type="search"
-                       name="q"
-                       value="{{ query }}"
-                       placeholder="Search news, topics and more"
-                       aria-label="Search {{ site_name }}"
-                       autofocus>
-                <button type="submit" aria-label="Search">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                </button>
-            </form>
-        </div>
-    </header>
+<div class="bbc-sr-page">
+    <div class="bbc-sr-shell">
+        <h1 class="sr-only">Search {{ site_name }}{% if query %}: {{ query }}{% endif %}</h1>
 
-    <div class="psg-container bbc-sec-container">
-        {% if query %}
-            {% if articles %}
-            <div class="bbc-sec-rule-head">
-                <h2 class="bbc-sec-rule-title">{{ total }} result{% if total != 1 %}s{% endif %} for "{{ query }}"</h2>
-            </div>
+        <!-- Exact BBC Wide 52px Monochrome Search Bar with Flush Clear (x) + Black Submit -->
+        <form action="{{ url_for('main.search') }}" method="GET" class="bbc-sr-form" id="bbc-sr-form" role="search">
+            <input type="search"
+                   id="bbc-sr-input"
+                   name="q"
+                   value="{{ query }}"
+                   placeholder="Search news, topics and more"
+                   aria-label="Search news, topics and more"
+                   autocomplete="off"
+                   {% if not query %}autofocus{% endif %}>
+            <button type="button"
+                    class="bbc-sr-clear"
+                    id="bbc-sr-clear"
+                    aria-label="Clear search"
+                    {% if not query %}hidden{% endif %}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <path d="M18 6L6 18M6 6l12 12"/>
+                </svg>
+            </button>
+            <button type="submit" class="bbc-sr-submit" aria-label="Search">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+            </button>
+        </form>
 
-            <div class="bbc-feed-list">
-                {% for article in articles %}
-                <article class="bbc-feed-row">
-                    <div class="bbc-feed-time">
-                        <time>{{ article.published_at|timeago }}</time>
+        {% if articles %}
+        <!-- Exact BBC Single-Column Left-Thumbnail Search Results (9 per page) -->
+        <div class="bbc-sr-list" role="region" aria-label="{% if query %}Search results for {{ query }}{% else %}Latest stories{% endif %}">
+            {% for article in articles %}
+            <article class="bbc-sr-item">
+                <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-sr-link">
+                    <div class="bbc-sr-thumb">
+                        {% if article.featured_image %}
+                        <img src="{{ article.featured_image }}"
+                             data-psg-cover="{{ article.featured_image|cover_image_badge }}"
+                             alt="{{ article.featured_image_alt or article.title }}"
+                             loading="{% if loop.index <= 3 %}eager{% else %}lazy{% endif %}">
+                        {% else %}
+                        <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                        {% endif %}
+                        {% if article.has_video %}
+                        <span class="bbc-sr-play-badge" aria-label="Contains video">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                        </span>
+                        {% endif %}
                     </div>
-                    <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-feed-link">
-                        <div class="bbc-feed-copy">
-                            <h3 class="bbc-feed-headline">{{ article.title }}</h3>
-                            <p class="bbc-feed-summary">{{ article.get_excerpt(145) | safe }}</p>
-                            <div class="bbc-meta-line">
-                                <time class="bbc-feed-mobile-time">{{ article.published_at|timeago }}</time>
-                                <span class="bbc-meta-pipe bbc-feed-mobile-time" aria-hidden="true">|</span>
-                                <span>{{ article.category.name if article.category else 'News' }}</span>
-                            </div>
-                        </div>
-                        <div class="bbc-feed-thumb">
-                            {% if article.featured_image %}
-                            <img src="{{ article.featured_image }}" alt="{{ article.featured_image_alt or article.title }}" loading="lazy">
-                            {% else %}
-                            <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                    <div class="bbc-sr-copy">
+                        {% if article.is_active_breaking %}
+                        <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                        {% endif %}
+                        <h2 class="bbc-sr-headline">{{ article.title }}</h2>
+                        {% set _excerpt = article.get_excerpt(165) %}
+                        {% if _excerpt %}
+                        <p class="bbc-sr-summary">{{ _excerpt | safe }}</p>
+                        {% endif %}
+                        <div class="bbc-sr-meta">
+                            {% if article.published_at %}
+                            <time datetime="{{ article.published_at.isoformat() }}">{{ bbc_search_date(article.published_at) }}</time>
                             {% endif %}
                         </div>
-                    </a>
-                </article>
-                {% endfor %}
-            </div>
-
-            {% set total_pages = ((total - 1) // per_page) + 1 %}
-            {% if total_pages > 1 %}
-            <nav class="bbc-pagination" aria-label="Search pages">
-                {% if page > 1 %}
-                <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.search', q=query, page=page-1) }}" aria-label="Previous page">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+                    </div>
                 </a>
-                {% else %}
-                <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
-                </span>
-                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
 
-                <div class="bbc-page-nums">
-                    {% for pnum in range(1, total_pages + 1) %}
-                        {% if pnum == 1 or pnum == total_pages or (pnum >= page - 2 and pnum <= page + 2) %}
-                        <a class="bbc-page-btn {% if pnum == page %}is-active{% endif %}" href="{{ url_for('main.search', q=query, page=pnum) }}">{{ pnum }}</a>
-                        {% elif pnum == page - 3 or pnum == page + 3 %}
-                        <span class="bbc-page-ellipsis">&hellip;</span>
-                        {% endif %}
-                    {% endfor %}
-                </div>
-
-                <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
-
-                {% if page * per_page < total %}
-                <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.search', q=query, page=page+1) }}" aria-label="Next page">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-                </a>
-                {% else %}
-                <span class="bbc-page-btn bbc-page-btn--arrow is-disabled" aria-disabled="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
-                </span>
-                {% endif %}
-            </nav>
-            {% endif %}
-
+        {% if total_pages > 1 %}
+        <!-- Exact BBC 44x44 Sharp Square Pagination (< 1 2 3 4 5 ... N >) -->
+        {% set _start_p = [1, page - 2]|max %}
+        {% set _end_p = [total_pages, page + 2]|min %}
+        {% if page <= 3 %}{% set _end_p = [total_pages, 5]|min %}{% endif %}
+        {% if page >= total_pages - 2 %}{% set _start_p = [1, total_pages - 4]|max %}{% endif %}
+        <nav class="bbc-sr-pagination" aria-label="Search pages">
+            {% if page > 1 %}
+            <a class="bbc-sr-page-btn bbc-sr-page-btn--arrow"
+               href="{{ url_for('main.search', q=query, page=page - 1) if query else url_for('main.search', page=page - 1) }}"
+               aria-label="Previous Page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </a>
             {% else %}
-            <div class="bbc-empty-desk">
-                <h2>No results for "{{ query }}"</h2>
-                <p>Try a broader keyword or explore one of our news desks below.</p>
-                <div class="bbc-desk-chips">
-                    {% for cat in categories[:8] %}
-                    <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-cmd-chip">{{ cat.name }}</a>
-                    {% endfor %}
-                </div>
-            </div>
+            <span class="bbc-sr-page-btn bbc-sr-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </span>
             {% endif %}
-        {% else %}
-            <div class="bbc-empty-desk">
-                <h2>Browse News Desks</h2>
-                <p>Search headlines above or jump directly to any section.</p>
-                <div class="bbc-desk-chips">
-                    {% for cat in categories %}
-                    <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-cmd-chip">{{ cat.name }}</a>
-                    {% endfor %}
-                </div>
+
+            <div class="bbc-sr-page-nums">
+                {% if _start_p > 1 %}
+                <a class="bbc-sr-page-btn" href="{{ url_for('main.search', q=query, page=1) if query else url_for('main.search', page=1) }}">1</a>
+                {% if _start_p > 2 %}
+                <span class="bbc-sr-page-ellipsis" aria-hidden="true">&hellip;</span>
+                {% endif %}
+                {% endif %}
+
+                {% for pnum in range(_start_p, _end_p + 1) %}
+                <a class="bbc-sr-page-btn {% if pnum == page %}is-active{% endif %}"
+                   href="{{ url_for('main.search', q=query, page=pnum) if query else url_for('main.search', page=pnum) }}"
+                   {% if pnum == page %}aria-current="page"{% endif %}>{{ pnum }}</a>
+                {% endfor %}
+
+                {% if _end_p < total_pages %}
+                {% if _end_p < total_pages - 1 %}
+                <span class="bbc-sr-page-ellipsis" aria-hidden="true">&hellip;</span>
+                {% endif %}
+                <a class="bbc-sr-page-btn" href="{{ url_for('main.search', q=query, page=total_pages) if query else url_for('main.search', page=total_pages) }}">{{ total_pages }}</a>
+                {% endif %}
             </div>
+
+            <span class="bbc-sr-page-mobile">Page {{ page }} of {{ total_pages }}</span>
+
+            {% if page < total_pages %}
+            <a class="bbc-sr-page-btn bbc-sr-page-btn--arrow"
+               href="{{ url_for('main.search', q=query, page=page + 1) if query else url_for('main.search', page=page + 1) }}"
+               aria-label="Next Page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+            {% else %}
+            <span class="bbc-sr-page-btn bbc-sr-page-btn--arrow is-disabled" aria-disabled="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            {% endif %}
+        </nav>
+        {% endif %}
+
+        {% else %}
+        <!-- BBC Monochrome Zero-Results State + Latest Stories Fallback -->
+        <div class="bbc-sr-empty">
+            <h2 class="bbc-sr-empty-title">Sorry, there are no results for &ldquo;{{ query }}&rdquo;</h2>
+            <p class="bbc-sr-empty-desc">Check your spelling, try fewer or broader keywords, or browse our latest coverage below.</p>
+        </div>
+
+        {% if fallback_articles %}
+        <div class="bbc-sr-fallback-head">Latest stories</div>
+        <div class="bbc-sr-list">
+            {% for article in fallback_articles %}
+            <article class="bbc-sr-item">
+                <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-sr-link">
+                    <div class="bbc-sr-thumb">
+                        {% if article.featured_image %}
+                        <img src="{{ article.featured_image }}"
+                             data-psg-cover="{{ article.featured_image|cover_image_badge }}"
+                             alt="{{ article.featured_image_alt or article.title }}"
+                             loading="lazy">
+                        {% else %}
+                        <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                        {% endif %}
+                        {% if article.has_video %}
+                        <span class="bbc-sr-play-badge" aria-label="Contains video">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                        </span>
+                        {% endif %}
+                    </div>
+                    <div class="bbc-sr-copy">
+                        {% if article.is_active_breaking %}
+                        <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                        {% endif %}
+                        <h2 class="bbc-sr-headline">{{ article.title }}</h2>
+                        {% set _excerpt = article.get_excerpt(165) %}
+                        {% if _excerpt %}
+                        <p class="bbc-sr-summary">{{ _excerpt | safe }}</p>
+                        {% endif %}
+                        <div class="bbc-sr-meta">
+                            {% if article.published_at %}
+                            <time datetime="{{ article.published_at.isoformat() }}">{{ bbc_search_date(article.published_at) }}</time>
+                            {% endif %}
+                        </div>
+                    </div>
+                </a>
+            </article>
+            {% endfor %}
+        </div>
+        {% endif %}
         {% endif %}
     </div>
 </div>

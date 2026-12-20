@@ -92,7 +92,7 @@
                         <th>Desk</th>
                         <th>Status</th>
                         <th>Engagement</th>
-                        <th>Updated</th>
+                        <th>Published</th>
                         <th style="text-align:right;">Actions</th>
                     </tr>
                 </thead>
@@ -127,8 +127,8 @@
                         <td data-label="Engagement" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
                             {{ st.get('views', 0) }} views &middot; {{ st.get('likes', 0) }} likes &middot; {{ st.get('comments', 0) }} cmts
                         </td>
-                        <td data-label="Updated" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
-                            {{ (art.published_at or art.updated_at or art.created_at)|timeago }}
+                        <td data-label="Published" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
+                            {{ (art.published_at or art.created_at)|timeago }}
                         </td>
                         <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                             <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn--sm">Edit</a>

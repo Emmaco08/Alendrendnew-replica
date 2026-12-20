@@ -89,27 +89,35 @@ def search_api():
 
 @api_bp.route('/search/suggest')
 def search_suggest():
-    """Instant headline suggestions for the Ctrl+K / Slash BBC Command Search overlay."""
+    """Instant headline suggestions for the BBC Command Search overlay."""
+    from flask import url_for
+    from app.utils.search import format_bbc_search_date
+
     query = request.args.get('q', '').strip()
     if len(query) < 2:
-        latest = (
+        items = (
             Article.query
             .filter(Article.status == 'published')
-            .order_by(Article.published_at.desc())
+            .order_by(Article.published_at.desc(), Article.id.desc())
             .limit(6)
             .all()
         )
-        items = latest
+        total = len(items)
     else:
-        items, _total = search_articles(query, limit=8, offset=0)
+        items, total = search_articles(query, limit=7, offset=0)
 
     return jsonify({
+        'total': total,
         'results': [{
             'title': a.title,
             'slug': a.slug,
+            'url': url_for('main.article', slug=a.slug),
             'category': a.category.name if a.category else 'News',
             'image': a.featured_image,
+            'published': format_bbc_search_date(a.published_at) if a.published_at else '',
             'time_ago': time_ago_str(a.published_at) if a.published_at else '',
+            'has_video': bool(a.has_video),
+            'is_breaking': bool(a.is_active_breaking),
         } for a in items]
     })
 @api_bp.route('/comments/<int:comment_id>', methods=['PUT'])

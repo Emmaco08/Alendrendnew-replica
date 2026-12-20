@@ -194,23 +194,30 @@ document.addEventListener('DOMContentLoaded', function () {
                     .then((r) => r.json())
                     .then((data) => {
                         const items = Array.isArray(data.results) ? data.results : [];
+                        const total = Number(data.total || items.length || 0);
                         if (!items.length) {
-                            cmdResults.innerHTML = `<div class="bbc-cmd-hint">No instant matches for "<strong>${esc(q)}</strong>". Press Enter to search the full archive.</div>`;
+                            cmdResults.innerHTML = `<div class="bbc-cmd-hint">Sorry, no instant matches for &ldquo;<strong>${esc(q)}</strong>&rdquo;. Press Enter to search the full archive.</div>`;
                             return;
                         }
-                        const listHtml = items.map((item) => `
-                            <a href="${esc(item.url)}" class="bbc-cmd-item">
+                        const listHtml = items.map((item) => {
+                            const href = item.url || (item.slug ? '/article/' + encodeURIComponent(item.slug) : '#');
+                            const dateStr = item.published || item.time_ago || '';
+                            const brk = item.is_breaking ? '<span class="bbc-breaking-badge bbc-breaking-badge--xs" style="margin-right:6px;">Breaking</span>' : '';
+                            return `
+                            <a href="${esc(href)}" class="bbc-cmd-item">
                                 ${item.image ? `<img src="${esc(item.image)}" alt="" class="bbc-cmd-thumb" loading="lazy">` : '<span class="bbc-cmd-thumb bbc-cmd-thumb--empty"></span>'}
                                 <div class="bbc-cmd-item-body">
-                                    <span class="bbc-cmd-item-title">${esc(item.title)}</span>
-                                    <span class="bbc-cmd-item-meta">${esc(item.category)}${item.published ? ' &middot; ' + esc(item.published) : ''}</span>
+                                    <span class="bbc-cmd-item-title">${brk}${esc(item.title)}</span>
+                                    <span class="bbc-cmd-item-meta">${esc(item.category)}${dateStr ? ' &middot; ' + esc(dateStr) : ''}</span>
                                 </div>
                                 <span class="bbc-cmd-arrow" aria-hidden="true">&rsaquo;</span>
                             </a>
-                        `).join('');
+                        `;
+                        }).join('');
+                        const countLabel = total > items.length ? ` all ${total}` : ' all';
                         cmdResults.innerHTML = `
                             <div class="bbc-cmd-list">${listHtml}</div>
-                            <a href="/search?q=${encodeURIComponent(q)}" class="bbc-cmd-all">View all results for "${esc(q)}" &rsaquo;</a>
+                            <a href="/search?q=${encodeURIComponent(q)}" class="bbc-cmd-all">View${countLabel} results for &ldquo;${esc(q)}&rdquo; &rsaquo;</a>
                         `;
                     })
                     .catch((err) => {

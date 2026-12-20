@@ -153,7 +153,12 @@ def dashboard():
         top_authors = []
         recent_activity = ActivityLog.query.filter_by(user_id=current_user.id).order_by(ActivityLog.created_at.desc()).limit(8).all()
         pending_comments = 0
-        recent_articles = base_query.order_by(Article.updated_at.desc()).limit(8).all()
+        recent_articles = (
+            base_query
+            .order_by(db.func.coalesce(Article.published_at, Article.created_at).desc(), Article.id.desc())
+            .limit(10)
+            .all()
+        )
     else:
         stats = get_dashboard_stats()
         stats['review_articles'] = Article.query.filter_by(status='review').count()
@@ -162,7 +167,12 @@ def dashboard():
         top_authors = get_top_authors(limit=5)
         recent_activity = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
         pending_comments = Comment.query.filter_by(is_approved=False).count()
-        recent_articles = Article.query.order_by(Article.updated_at.desc()).limit(8).all()
+        recent_articles = (
+            Article.query
+            .order_by(db.func.coalesce(Article.published_at, Article.created_at).desc(), Article.id.desc())
+            .limit(10)
+            .all()
+        )
 
     trend_days, trend_counts = get_weekly_publishing_trend()
 
@@ -216,7 +226,10 @@ def articles():
     if search:
         query = query.filter(Article.title.ilike(f'%{search}%'))
 
-    articles_page = query.order_by(Article.updated_at.desc(), Article.id.desc()).paginate(page=page, per_page=15, error_out=False)
+    articles_page = query.order_by(
+        db.func.coalesce(Article.published_at, Article.created_at).desc(),
+        Article.id.desc(),
+    ).paginate(page=page, per_page=15, error_out=False)
     categories = Category.query.order_by(Category.sort_order, Category.name).all()
 
     article_stats = get_article_stats([a.id for a in articles_page.items])

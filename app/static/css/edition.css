@@ -773,6 +773,7 @@ html[data-theme=dark] .ed-watch-all-link { color: #F4F4F4; }
     .bbc-cat-side-thumb,
     .bbc-cat-card-thumb,
     .bbc-feed-thumb,
+    .bbc-sr-thumb,
     .bbc-related-card-media,
     .bbc-inline-rel-media,
     .bbc-inline-related-thumb,
@@ -866,3 +867,388 @@ html[data-theme=dark] .ed-watch-all-link { color: #F4F4F4; }
         transform: none !important;
     }
 }
+
+/* ==========================================================================
+   EXACT BBC SEARCH PAGE (bbc.com/search)
+   1080px centered column, 52px sharp monochrome search bar with flush Clear (x)
+   and black Submit button, 300px left 16:9 thumbnail rows on desktop, 160px
+   horizontal rows (summary hidden) on mobile, hairline dividers & 44px squares.
+   ========================================================================== */
+.bbc-sr-page {
+    background: var(--bbc-white, #FFFFFF);
+    color: var(--bbc-black, #141414);
+}
+
+.bbc-sr-shell {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 36px 20px 64px;
+}
+
+/* 52px Sharp Monochrome Search Bar */
+.bbc-sr-form {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    height: 52px;
+    background: var(--bbc-white, #FFFFFF);
+    border: 1px solid #323232;
+    border-radius: 0;
+}
+
+.bbc-sr-form:focus-within {
+    outline: 2px solid #000000;
+    outline-offset: -1px;
+}
+
+.bbc-sr-form input[type="search"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--bbc-black, #141414);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.25;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+/* Hide browser native blue/gray search cancel icon so BBC's crisp 52px X button is sole clear control */
+.bbc-sr-form input[type="search"]::-webkit-search-cancel-button,
+.bbc-sr-form input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
+
+.bbc-sr-form input[type="search"]::placeholder {
+    color: #545658;
+    opacity: 1;
+}
+
+.bbc-sr-clear {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #141414;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 140ms ease;
+}
+.bbc-sr-clear[hidden] { display: none !important; }
+.bbc-sr-clear:hover { background: #F2F2F2; }
+
+.bbc-sr-submit {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #000000;
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 140ms ease;
+}
+.bbc-sr-submit:hover { background: #3A3C3E; }
+
+/* Single-Column Horizontal BBC Search Result Rows */
+.bbc-sr-list {
+    margin-top: 38px;
+}
+
+.bbc-sr-item {
+    padding: 0 0 24px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid #E6E8EA;
+}
+
+.bbc-sr-link {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+    text-decoration: none;
+    color: inherit;
+}
+
+.bbc-sr-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #141414;
+}
+
+.bbc-sr-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 280ms ease;
+}
+
+.bbc-sr-link:hover .bbc-sr-thumb:not(.is-portrait-frame) img {
+    transform: scale(1.02);
+}
+
+.bbc-sr-play-badge {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    width: 30px;
+    height: 30px;
+    background: #000000;
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.bbc-sr-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding-top: 2px;
+}
+
+.bbc-sr-headline {
+    margin: 0 0 10px;
+    font-family: var(--font-serif);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+    color: var(--bbc-black, #141414);
+}
+
+.bbc-sr-link:hover .bbc-sr-headline {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+}
+
+.bbc-sr-summary {
+    margin: 0 0 14px;
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: #3A3C3E;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.bbc-sr-meta {
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: #545658;
+}
+
+/* Exact BBC 44x44 Sharp Square Pagination */
+.bbc-sr-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 38px;
+}
+
+.bbc-sr-page-nums {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.bbc-sr-page-btn {
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #F2F2F2;
+    color: #141414;
+    border: 0;
+    border-radius: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+    transition: background 140ms ease, color 140ms ease;
+}
+
+.bbc-sr-page-btn:hover:not(.is-disabled):not(.is-active) {
+    background: #000000;
+    color: #FFFFFF;
+}
+
+.bbc-sr-page-btn.is-active {
+    background: #000000;
+    color: #FFFFFF;
+}
+
+.bbc-sr-page-btn.is-disabled {
+    background: #F6F6F6;
+    color: #B6B8BA;
+    pointer-events: none;
+}
+
+.bbc-sr-page-ellipsis {
+    width: 36px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    color: #141414;
+}
+
+.bbc-sr-page-mobile {
+    display: none;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--bbc-black, #141414);
+    padding: 0 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Zero-Results State */
+.bbc-sr-empty {
+    margin: 40px 0 32px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid #E6E8EA;
+}
+
+.bbc-sr-empty-title {
+    margin: 0 0 8px;
+    font-family: var(--font-serif);
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--bbc-black, #141414);
+}
+
+.bbc-sr-empty-desc {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    color: #545658;
+}
+
+.bbc-sr-fallback-head {
+    margin: 0 0 20px;
+    padding-top: 14px;
+    border-top: 2px solid var(--bbc-black, #141414);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--bbc-black, #141414);
+}
+.bbc-sr-fallback-head + .bbc-sr-list { margin-top: 0; }
+
+/* Exact BBC Mobile Layout (390px: 160px Left 16:9 Thumb, Hidden Summary, Page X of Y) */
+@media (max-width: 767px) {
+    .bbc-sr-shell {
+        padding: 20px 18px 48px;
+    }
+    .bbc-sr-list {
+        margin-top: 24px;
+    }
+    .bbc-sr-item {
+        padding: 0 0 20px;
+        margin-bottom: 20px;
+    }
+    .bbc-sr-link {
+        grid-template-columns: 160px minmax(0, 1fr);
+        gap: 12px;
+    }
+    .bbc-sr-headline {
+        font-size: 16px;
+        line-height: 1.3;
+        margin-bottom: 8px;
+    }
+    .bbc-sr-summary {
+        display: none;
+    }
+    .bbc-sr-meta {
+        font-size: 12px;
+    }
+    .bbc-sr-page-nums {
+        display: none;
+    }
+    .bbc-sr-page-mobile {
+        display: inline-block;
+    }
+    .bbc-sr-empty-title {
+        font-size: 21px;
+    }
+    /* Crisp compact [P][S][G] badge on 160px mobile search thumb */
+    .bbc-sr-thumb:has(img):not(:has(img[data-psg-cover="embedded"]))::after {
+        left: 0;
+        bottom: 4%;
+        width: 44%;
+        min-width: 52px;
+        max-width: 82px;
+    }
+}
+
+@media (max-width: 359px) {
+    .bbc-sr-link {
+        grid-template-columns: 128px minmax(0, 1fr);
+        gap: 10px;
+    }
+}
+
+/* Dark Monochrome Mode Support */
+html[data-theme="dark"] .bbc-sr-page { background: #0D0D0D; color: #F4F4F4; }
+html[data-theme="dark"] .bbc-sr-form { background: #141517; border-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-form:focus-within { outline-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-form input[type="search"] { color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-form input[type="search"]::placeholder { color: #9DA1A5; }
+html[data-theme="dark"] .bbc-sr-clear { color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-clear:hover { background: #26282B; }
+html[data-theme="dark"] .bbc-sr-submit { background: #FFFFFF; color: #000000; }
+html[data-theme="dark"] .bbc-sr-submit:hover { background: #D8DADC; }
+html[data-theme="dark"] .bbc-sr-item,
+html[data-theme="dark"] .bbc-sr-empty { border-color: #2A2C2F; }
+html[data-theme="dark"] .bbc-sr-headline,
+html[data-theme="dark"] .bbc-sr-empty-title,
+html[data-theme="dark"] .bbc-sr-fallback-head,
+html[data-theme="dark"] .bbc-sr-page-mobile { color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-fallback-head { border-top-color: #FFFFFF; }
+html[data-theme="dark"] .bbc-sr-summary { color: #C2C5C8; }
+html[data-theme="dark"] .bbc-sr-meta,
+html[data-theme="dark"] .bbc-sr-empty-desc { color: #9A9EA2; }
+html[data-theme="dark"] .bbc-sr-page-btn { background: #1D1F22; color: #F4F4F4; }
+html[data-theme="dark"] .bbc-sr-page-btn:hover:not(.is-disabled):not(.is-active) { background: #FFFFFF; color: #000000; }
+html[data-theme="dark"] .bbc-sr-page-btn.is-active { background: #FFFFFF; color: #000000; }
+html[data-theme="dark"] .bbc-sr-page-btn.is-disabled { background: #16181A; color: #4E5154; }
+html[data-theme="dark"] .bbc-sr-page-ellipsis { color: #C2C5C8; }
+
