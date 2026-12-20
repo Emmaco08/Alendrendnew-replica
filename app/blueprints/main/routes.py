@@ -484,7 +484,9 @@ def article(slug):
         )
 
     photo_credit_url = None
-    if article.featured_image and article.featured_image_credit:
+    from app.models.setting import SiteSetting
+    _show_photo_credit = SiteSetting.get_all().get('ai_add_photo_credit', '1') == '1'
+    if _show_photo_credit and article.featured_image and article.featured_image_credit:
         from urllib.parse import urlsplit
         from app.models.ai_news import AIRunLog
 

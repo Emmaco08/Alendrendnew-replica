@@ -443,6 +443,30 @@
                         </div>
                         <input type="checkbox" name="ai_include_video" {% if settings.ai_include_video == '1' %}checked{% endif %}>
                     </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Auto-Clean Rival Logos on AI Photos</div>
+                            <div class="nr-switch-desc">Automatically detects and removes rival news corner watermarks before storing mirrored images on R2.</div>
+                        </div>
+                        <input type="checkbox" name="ai_auto_clean_image_logos" {% if settings.get('ai_auto_clean_image_logos', '1') == '1' %}checked{% endif %}>
+                    </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Add AI Photo Credits</div>
+                            <div class="nr-switch-desc">Attaches photo credits to Desk AI images and shows "Photo via ..." labels on article pages.</div>
+                        </div>
+                        <input type="checkbox" name="ai_add_photo_credit" {% if settings.get('ai_add_photo_credit', '1') == '1' %}checked{% endif %}>
+                    </label>
+
+                    <label class="nr-switch-card">
+                        <div>
+                            <div class="nr-switch-title">Add AI Video Credits</div>
+                            <div class="nr-switch-desc">Attaches "Video report via ..." credit captions on embedded video blocks.</div>
+                        </div>
+                        <input type="checkbox" name="ai_add_video_credit" {% if settings.get('ai_add_video_credit', '1') == '1' %}checked{% endif %}>
+                    </label>
                 </div>
 
                 <div class="nr-form-grid">

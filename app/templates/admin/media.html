@@ -53,6 +53,12 @@
             <div class="nr-media-actions">
                 <button type="button" class="nr-btn nr-btn--sm" style="flex:1;"
                         data-url="{{ item.url }}" onclick="copyMediaUrl(this)">Copy URL</button>
+                {% if not item.mime_type or item.mime_type.startswith('image/') %}
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--dark"
+                        data-url="{{ item.url }}"
+                        data-media-id="{{ item.id }}"
+                        onclick="openMediaCardRedactor(this)">Clean Logo</button>
+                {% endif %}
                 <button type="button" class="nr-btn nr-btn--sm nr-btn--danger"
                         data-delete-url="{{ url_for('admin.delete_media', media_id=item.id) }}"
                         data-name="{{ item.original_filename or 'this asset' }}"
@@ -86,6 +92,8 @@
 <form method="POST" id="media-delete-form" style="display:none;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 </form>
+
+{% include 'admin/_image_redactor_modal.html' %}
 
 {% endblock %}
 
@@ -124,6 +132,18 @@ function copyMediaUrl(btn) {
             if (window.nrToast) window.nrToast('CDN URL copied to clipboard!', 'success');
         }).catch(() => {});
     }
+}
+
+function openMediaCardRedactor(btn) {
+    if (typeof window.openImageRedactor !== 'function') return;
+    window.openImageRedactor({
+        url: btn.dataset.url || '',
+        mediaId: btn.dataset.mediaId ? Number(btn.dataset.mediaId) : null,
+        showReplaceArticles: true,
+        onApplied: function () {
+            setTimeout(() => window.location.reload(), 450);
+        }
+    });
 }
 
 function deleteMediaItem(btn) {

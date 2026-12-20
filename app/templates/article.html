@@ -163,10 +163,11 @@
         <div class="bbc-article-media-frame lead-media">
             <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high">
         </div>
-        {% set photo_credit = article.featured_image_credit|default('', true)|trim %}
+        {% set raw_photo_credit = article.featured_image_credit|default('', true)|trim %}
+        {% set photo_credit = raw_photo_credit if show_photo_credit else '' %}
         {% set photo_caption = article.featured_image_caption|default('', true)|trim %}
         {# Legacy AI stories duplicated this attribution in their captions. #}
-        {% if photo_caption == ('Photo via ' ~ photo_credit) %}{% set photo_caption = '' %}{% endif %}
+        {% if photo_caption == ('Photo via ' ~ raw_photo_credit) or (not show_photo_credit and photo_caption.lower().startswith('photo via ')) %}{% set photo_caption = '' %}{% endif %}
         {% if photo_caption or photo_credit %}
         <figcaption class="bbc-article-caption">
             {% if photo_caption %}<span>{{ photo_caption }}</span>{% endif %}
@@ -227,9 +228,9 @@
             <figure class="bbc-inline-figure">
                 <div class="bbc-article-media-frame">
                     <img src="{{ block.url }}" data-psg-cover="{{ block.url|cover_image_badge }}" alt="{{ block.alt or article.title }}" loading="lazy">
-                    {% if block.credit %}<span class="bbc-credit-pill">{{ block.credit }}</span>{% endif %}
+                    {% if block.credit and show_photo_credit %}<span class="bbc-credit-pill">{{ block.credit }}</span>{% endif %}
                 </div>
-                {% if block.caption %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}
+                {% if block.caption and (show_photo_credit or not (block.caption|trim|lower).startswith('photo via ')) %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}
             </figure>
             {% endif %}
 
@@ -250,7 +251,14 @@
                     <a href="{{ block.url }}" target="_blank" rel="noopener" class="bbc-btn-solid" style="margin:1.5rem;">Watch Video Report ↗</a>
                     {% endif %}
                 </div>
-                {% if block.caption %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}
+                {% set _vid_cap = (block.caption or '')|trim %}
+                {% set _vid_credit = (block.credit or '')|trim %}
+                {% set _is_auto_vid_credit = _vid_cap.lower().startswith(('video report via ', 'video via ', 'video credit:', 'credit:')) %}
+                {% if _vid_cap and (show_video_credit or not _is_auto_vid_credit) %}
+                <figcaption class="bbc-inline-caption">{{ _vid_cap }}{% if _vid_credit and show_video_credit %} &middot; {{ _vid_credit }}{% endif %}</figcaption>
+                {% elif _vid_credit and show_video_credit %}
+                <figcaption class="bbc-inline-caption">Video via {{ _vid_credit }}</figcaption>
+                {% endif %}
             </figure>
 
             {% elif block.type == 'quote' %}

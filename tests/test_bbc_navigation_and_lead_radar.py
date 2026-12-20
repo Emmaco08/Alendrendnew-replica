@@ -1214,4 +1214,358 @@ def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_studio_podcast_
     assert len(ex) == 2 and ex[0]["speaker"] != ex[1]["speaker"]
 
 
+def test_image_logo_redactor_engine_and_admin_studio(bbc_app):
+    """Verify pure-Pillow logo removal/blur/cover/PSG badge engine, conservative corner detector, SSRF guard, and Admin Redaction Studio routes."""
+    import io
+    import os
+    import random
+    from PIL import Image, ImageDraw
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.media import Media
+    from app.models.user import User
+    from app.utils.image_redactor import auto_clean_corner_logos, redact_image_regions
+
+    # Build a synthetic editorial gradient photo (800x450)
+    base = Image.new("RGB", (800, 450))
+    px = base.load()
+    for y in range(450):
+        for x in range(800):
+            px[x, y] = (int(60 + 80 * x / 800), int(100 + 70 * y / 450), int(150 + 50 * (1 - y / 450)))
+
+    def _to_jpg(im):
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=92)
+        return buf.getvalue()
+
+    # 1. Clean photo + noisy texture + skin-tone corner MUST NOT false-positive
+    clean_bytes = _to_jpg(base)
+    out_clean, det_clean = auto_clean_corner_logos(clean_bytes)
+    assert det_clean == [] and out_clean == clean_bytes
+
+    rng = random.Random(7)
+    busy = Image.new("RGB", (800, 450))
+    bpx = busy.load()
+    for y in range(450):
+        for x in range(800):
+            bpx[x, y] = (rng.randint(35, 145), rng.randint(55, 165), rng.randint(35, 125))
+    _, det_busy = auto_clean_corner_logos(_to_jpg(busy))
+    assert det_busy == []
+
+    face_corner = base.copy()
+    ImageDraw.Draw(face_corner).ellipse([690, 6, 786, 90], fill=(215, 160, 125))
+    _, det_face = auto_clean_corner_logos(_to_jpg(face_corner))
+    assert det_face == []
+
+    # 2. Rival red corner bug top-right -> auto-detected & cleanly blended away
+    dirty_red = base.copy()
+    dr = ImageDraw.Draw(dirty_red)
+    dr.rectangle([710, 14, 786, 50], fill=(210, 20, 20))
+    dr.text((722, 24), "CNN LIVE", fill=(255, 255, 255))
+    dirty_bytes = _to_jpg(dirty_red)
+
+    cleaned_bytes, det_red = auto_clean_corner_logos(dirty_bytes)
+    assert len(det_red) == 1 and det_red[0]["corner"] == "top_right"
+    cleaned_im = Image.open(io.BytesIO(cleaned_bytes)).convert("RGB")
+    r_after, _, b_after = cleaned_im.getpixel((745, 32))
+    assert r_after < 175 and b_after > 140, f"Expected red logo blended into sky, got {cleaned_im.getpixel((745, 32))}"
+    # Center pixel outside logo box stays intact
+    assert abs(base.getpixel((400, 225))[0] - cleaned_im.getpixel((400, 225))[0]) < 6
+
+    # 3. All 4 explicit redaction modes modify target box while keeping center intact
+    box = {"x": 0.87, "y": 0.02, "w": 0.12, "h": 0.11}
+    for mode, extra in (
+        ("inpaint", {}),
+        ("blur", {}),
+        ("cover", {"color": "#0D0E10"}),
+        ("psg_badge", {"label": "NEWS"}),
+    ):
+        res_bytes = redact_image_regions(dirty_bytes, [{**box, "mode": mode, **extra}])
+        res_im = Image.open(io.BytesIO(res_bytes)).convert("RGB")
+        assert res_im.size == (800, 450)
+        # Center untouched
+        assert abs(base.getpixel((400, 225))[0] - res_im.getpixel((400, 225))[0]) < 6
+        if mode == "cover":
+            assert res_im.getpixel((745, 32))[0] < 30
+        elif mode == "inpaint":
+            assert res_im.getpixel((745, 32))[2] > 140
+
+    # 4. Seed local upload file + Media + Article referencing it
+    with bbc_app.app_context():
+        os.makedirs(bbc_app.config["UPLOAD_FOLDER"], exist_ok=True)
+        local_rel = "news/2026/12/rival-logo-test.jpg"
+        local_abs = os.path.join(bbc_app.config["UPLOAD_FOLDER"], local_rel)
+        os.makedirs(os.path.dirname(local_abs), exist_ok=True)
+        with open(local_abs, "wb") as fh:
+            fh.write(dirty_bytes)
+        local_url = f"/uploads/{local_rel}"
+
+        admin = User.query.filter_by(email="editor@psgglobalmedia.com.ng").first()
+        admin_id = admin.id
+        media = Media(
+            filename=local_url,
+            original_filename="rival-logo-test.jpg",
+            mime_type="image/jpeg",
+            file_size=len(dirty_bytes),
+            width=800,
+            height=450,
+            uploaded_by_id=admin_id,
+        )
+        db.session.add(media)
+        art = Article.query.filter_by(slug="cbn-naira-liquidity-rally").first()
+        art.featured_image = local_url
+        art.content_blocks = [
+            {"type": "paragraph", "content": "Opening paragraph for redaction test."},
+            {"type": "image", "url": local_url, "alt": "Inline test", "credit": "Reuters"},
+        ]
+        db.session.commit()
+        media_id = media.id
+        art_id = art.id
+
+    # 5. Unauthenticated calls are blocked/redirected
+    anon = bbc_app.test_client()
+    assert anon.post("/admin/media/redact", json={"image_url": local_url, "regions": [{**box, "mode": "inpaint"}]}).status_code in (302, 401, 403)
+    assert anon.get(f"/admin/media/proxy-image?url={local_url}").status_code in (302, 401, 403)
+
+    # Authenticated admin client
+    client = bbc_app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    # 6. SSRF & path-traversal defenses strictly reject private/metadata/traversal targets
+    for bad_url in (
+        "http://127.0.0.1/secret.png",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost:8000/img.jpg",
+        "file:///etc/passwd",
+        "/uploads/../../etc/passwd",
+    ):
+        assert client.get(f"/admin/media/proxy-image?url={bad_url}").status_code == 400
+        assert client.post("/admin/media/detect-logos", json={"image_url": bad_url}).status_code == 400
+        assert client.post(
+            "/admin/media/redact",
+            json={"image_url": bad_url, "regions": [{**box, "mode": "inpaint"}]},
+        ).status_code == 400
+
+    # 7. Valid proxy, auto-detect, and redact + article swap end-to-end
+    r_proxy = client.get(f"/admin/media/proxy-image?url={local_url}")
+    assert r_proxy.status_code == 200
+    assert r_proxy.mimetype == "image/jpeg"
+
+    r_det = client.post("/admin/media/detect-logos", json={"image_url": local_url})
+    assert r_det.status_code == 200
+    det_json = r_det.get_json()
+    assert det_json["success"] is True and len(det_json["regions"]) == 1
+
+    r_red = client.post(
+        "/admin/media/redact",
+        json={
+            "image_url": local_url,
+            "regions": [{**box, "mode": "psg_badge"}],
+            "replace_media_id": media_id,
+            "replace_across_articles": True,
+        },
+    )
+    assert r_red.status_code == 200
+    red_json = r_red.get_json()
+    assert red_json["success"] is True
+    new_url = red_json["url"]
+    assert new_url != local_url and new_url.endswith(".webp")
+    assert red_json["articles_updated"] >= 1
+
+    with bbc_app.app_context():
+        updated_art = db.session.get(Article, art_id)
+        updated_media = db.session.get(Media, media_id)
+        assert updated_art.featured_image == new_url
+        assert any(b.get("type") == "image" and b.get("url") == new_url for b in updated_art.content_blocks)
+        assert updated_media.filename == new_url
+
+    # 8. Editor and Media Library pages expose the Redaction Studio UI & triggers
+    ed_html = client.get(f"/admin/articles/{art_id}/edit").get_data(as_text=True)
+    assert 'id="image-redactor-modal"' in ed_html
+    assert "Remove Logo / Redact" in ed_html
+    media_html = client.get("/admin/media").get_data(as_text=True)
+    assert 'id="image-redactor-modal"' in media_html
+    assert "Clean Logo" in media_html
+
+
+def test_ai_photo_and_video_credit_admin_toggles(bbc_app):
+    """Verify Admin Settings & AI Desk toggles control photo credits, video credits, and auto corner-logo cleanup end-to-end."""
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.setting import SiteSetting
+    from app.models.user import User
+    from app.utils.ai_newsroom import _persist_generated_story
+
+    with bbc_app.app_context():
+        admin = User.query.filter_by(email="editor@psgglobalmedia.com.ng").first()
+        admin_id = admin.id
+        art = Article.query.filter_by(slug="cbn-naira-liquidity-rally").first()
+        art.featured_image = "https://cdn.example.com/hero-credit-test.webp"
+        art.featured_image_caption = "Central Bank headquarters in Abuja"
+        art.featured_image_credit = "BBC News"
+        art.content_blocks = [
+            {"type": "paragraph", "content": "Markets opened higher across Lagos on Tuesday."},
+            {"type": "video", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "caption": "Video report via BBC News"},
+            {"type": "video", "url": "https://www.youtube.com/watch?v=abc12345678", "caption": "Governor addresses press conference in Abuja"},
+            {"type": "image", "url": "https://cdn.example.com/inline-1.webp", "alt": "Trading floor", "credit": "Reuters", "caption": "Lagos trading floor"},
+        ]
+        db.session.commit()
+
+    authed = bbc_app.test_client()
+    with authed.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    # 1. Settings & AI Desk both display all 3 switches
+    for admin_path in ("/admin/settings", "/admin/ai-newsroom"):
+        html = authed.get(admin_path).get_data(as_text=True)
+        assert 'name="ai_auto_clean_image_logos"' in html
+        assert 'name="ai_add_photo_credit"' in html
+        assert 'name="ai_add_video_credit"' in html
+
+    # 2. Default ON -> photo credit, inline credit pill, and video report credit all render
+    pub = bbc_app.test_client()
+    html_on = pub.get("/article/cbn-naira-liquidity-rally").get_data(as_text=True)
+    assert "Photo via" in html_on and "BBC News" in html_on
+    assert '<span class="bbc-credit-pill">Reuters</span>' in html_on
+    assert "Video report via BBC News" in html_on
+    assert "Governor addresses press conference in Abuja" in html_on
+
+    # 3. Turn OFF photo credit ONLY -> photo credits disappear, video credit & editorial captions remain!
+    r_p1 = authed.post(
+        "/admin/settings",
+        data={
+            "site_name": "PSG Global Media",
+            "enable_audio_briefing": "on",
+            "enable_dark_mode": "on",
+            "enable_comments": "on",
+            "ads_enabled": "on",
+            "show_article_advertise_card": "on",
+            "show_article_follow_card": "on",
+            "subscribe_popup_enabled": "on",
+            "ai_auto_clean_image_logos": "on",
+            "ai_add_video_credit": "on",
+        },
+        follow_redirects=False,
+    )
+    assert r_p1.status_code in (302, 303)
+    html_no_photo = pub.get("/article/cbn-naira-liquidity-rally").get_data(as_text=True)
+    assert "bbc-photo-credit" not in html_no_photo
+    assert "bbc-credit-pill" not in html_no_photo
+    assert "Central Bank headquarters in Abuja" in html_no_photo
+    assert "Lagos trading floor" in html_no_photo
+    assert "Video report via BBC News" in html_no_photo
+
+    # 4. Turn OFF video credit too -> auto video credit disappears, editorial video caption stays!
+    r_p2 = authed.post(
+        "/admin/settings",
+        data={
+            "site_name": "PSG Global Media",
+            "enable_audio_briefing": "on",
+            "enable_dark_mode": "on",
+            "enable_comments": "on",
+            "ads_enabled": "on",
+            "show_article_advertise_card": "on",
+            "show_article_follow_card": "on",
+            "subscribe_popup_enabled": "on",
+            "ai_auto_clean_image_logos": "on",
+        },
+        follow_redirects=False,
+    )
+    assert r_p2.status_code in (302, 303)
+    html_neither = pub.get("/article/cbn-naira-liquidity-rally").get_data(as_text=True)
+    assert "bbc-photo-credit" not in html_neither
+    assert "bbc-credit-pill" not in html_neither
+    assert "Video report via BBC News" not in html_neither
+    assert "Governor addresses press conference in Abuja" in html_neither
+
+    # 5. Desk AI article creation respects OFF vs ON settings at write-time
+    with bbc_app.app_context():
+        author = db.session.get(User, admin_id)
+        cats = Category.query.all()
+        cat_map = {c.slug: c for c in cats}
+        base_doc = {
+            "title": "Abuja energy summit agrees new solar grid targets",
+            "subtitle": "Regional ministers announce fresh clean-power financing.",
+            "category_slug": "news",
+            "content_type": "news",
+            "importance_score": 60,
+            "placement": "standard",
+            "summary": "Ministers agreed new clean-power targets at the Abuja summit.",
+            "bullets": ["New solar capacity targets set.", "Regional grid funding pledged."],
+            "blocks": [
+                {"type": "paragraph", "content": "Energy ministers from across West Africa met in Abuja on Thursday to sign a new regional solar grid expansion pact aimed at stabilizing electricity supply."},
+                {"type": "paragraph", "content": "Officials said the agreement unlocks concessional infrastructure funding for utility-scale solar farms and transmission upgrades over the next four years."},
+                {"type": "paragraph", "content": "Power ministry spokespeople noted that private developers will co-invest alongside multilateral lenders under standardized tariff frameworks."},
+                {"type": "paragraph", "content": "Industry analysts welcomed the coordination, emphasizing that grid reliability remains essential for industrial growth and lower business costs."},
+            ],
+        }
+        details = {
+            "title": base_doc["title"],
+            "url": "https://example.com/energy-summit",
+            "video_url": "https://www.youtube.com/watch?v=99988877766",
+            "paragraphs": [b["content"] for b in base_doc["blocks"]],
+        }
+        extras = [{"url": "https://cdn.example.com/solar-inline.webp", "alt": "Solar array", "caption": "Utility solar array"}]
+
+        settings_off = SiteSetting.get_all()
+        settings_off["ai_include_video"] = "1"
+        settings_off["ai_add_photo_credit"] = "0"
+        settings_off["ai_add_video_credit"] = "0"
+        res_off = _persist_generated_story(
+            details=dict(details),
+            ai_doc=dict(base_doc),
+            used_model="test-model",
+            source_name="Reuters",
+            fallback_cat_slug="news",
+            settings=settings_off,
+            author_user=author,
+            cat_map=cat_map,
+            cats=cats,
+            publish_mode="auto",
+            hero_img_override="https://cdn.example.com/solar-hero.webp",
+            extra_images_override=extras,
+            trusted_polish=True,
+            site_ctx={},
+        )
+        art_off = db.session.get(Article, res_off["id"])
+        assert art_off.featured_image_credit is None
+        vid_blk_off = next(b for b in art_off.content_blocks if b.get("type") == "video")
+        img_blk_off = next(b for b in art_off.content_blocks if b.get("type") == "image")
+        assert vid_blk_off["caption"] == ""
+        assert img_blk_off["credit"] == ""
+
+        settings_on = SiteSetting.get_all()
+        settings_on["ai_include_video"] = "1"
+        settings_on["ai_add_photo_credit"] = "1"
+        settings_on["ai_add_video_credit"] = "1"
+        doc_on = dict(base_doc, title="Abuja energy summit expands West Africa power corridor")
+        res_on = _persist_generated_story(
+            details=dict(details, url="https://example.com/energy-summit-2"),
+            ai_doc=doc_on,
+            used_model="test-model",
+            source_name="Reuters",
+            fallback_cat_slug="news",
+            settings=settings_on,
+            author_user=author,
+            cat_map=cat_map,
+            cats=cats,
+            publish_mode="auto",
+            hero_img_override="https://cdn.example.com/solar-hero-2.webp",
+            extra_images_override=extras,
+            trusted_polish=True,
+            site_ctx={},
+        )
+        art_on = db.session.get(Article, res_on["id"])
+        assert art_on.featured_image_credit == "Reuters"
+        vid_blk_on = next(b for b in art_on.content_blocks if b.get("type") == "video")
+        img_blk_on = next(b for b in art_on.content_blocks if b.get("type") == "image")
+        assert vid_blk_on["caption"] == "Video report via Reuters"
+        assert img_blk_on["credit"] == "Reuters"
+
+
+
 

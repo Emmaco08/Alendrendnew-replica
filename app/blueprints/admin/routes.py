@@ -657,6 +657,196 @@ def upload_media():
         return jsonify({'error': f'Media upload failed: {str(e)}'}), 500
 
 
+def _staff_media_guard():
+    if current_user.role not in ('superadmin', 'admin', 'editor', 'reporter'):
+        abort(403)
+
+
+@admin_bp.route('/media/proxy-image', methods=['GET'])
+@login_required
+def proxy_admin_image():
+    """SSRF-safe authenticated image proxy so the Admin Redaction Studio canvas never hits CORS taint."""
+    _staff_media_guard()
+    image_url = (request.args.get('url') or '').strip()
+    if not image_url:
+        return jsonify({'error': 'Missing image url.'}), 400
+    from flask import Response
+    from app.utils.image_redactor import fetch_safe_image_bytes
+    try:
+        raw, mime = fetch_safe_image_bytes(
+            image_url,
+            upload_folder=current_app.config.get('UPLOAD_FOLDER'),
+            static_folder=current_app.static_folder,
+        )
+        resp = Response(raw, mimetype=mime)
+        resp.headers['Cache-Control'] = 'private, max-age=300'
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        return resp
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'error': f'Failed to load image: {exc}'}), 502
+
+
+@admin_bp.route('/media/detect-logos', methods=['POST'])
+@login_required
+def detect_media_logos():
+    """Detect rival news outlet corner logos/watermarks on an image for 1-click redaction preview."""
+    _staff_media_guard()
+    payload = request.get_json(silent=True) or {}
+    image_url = (payload.get('image_url') or '').strip()
+    if not image_url:
+        return jsonify({'success': False, 'error': 'Image URL is required.'}), 400
+
+    import io as _io
+    from PIL import Image, ImageOps
+    from app.utils.image_redactor import detect_corner_logos, fetch_safe_image_bytes
+
+    try:
+        raw, _mime = fetch_safe_image_bytes(
+            image_url,
+            upload_folder=current_app.config.get('UPLOAD_FOLDER'),
+            static_folder=current_app.static_folder,
+        )
+        img = ImageOps.exif_transpose(Image.open(_io.BytesIO(raw)))
+        regions = detect_corner_logos(img)
+        return jsonify({
+            'success': True,
+            'regions': regions,
+            'width': img.width,
+            'height': img.height,
+        })
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': f'Logo detection failed: {exc}'}), 500
+
+
+@admin_bp.route('/media/redact', methods=['POST'])
+@login_required
+def redact_media_image():
+    """
+    Remove, blur-redact, matte-cover, or badge-cover selected logo/watermark regions on an image,
+    upload the cleaned WebP to Cloudflare R2, and optionally update existing Media / Article references.
+    """
+    _staff_media_guard()
+    payload = request.get_json(silent=True) or {}
+    image_url = (payload.get('image_url') or '').strip()
+    regions = payload.get('regions') or []
+    replace_media_id = payload.get('replace_media_id')
+    replace_across_articles = bool(payload.get('replace_across_articles'))
+
+    if not image_url:
+        return jsonify({'success': False, 'error': 'Image URL is required.'}), 400
+    if not isinstance(regions, list) or not regions:
+        return jsonify({'success': False, 'error': 'Draw or select at least one region to clean or cover.'}), 400
+
+    import io as _io
+    from werkzeug.datastructures import FileStorage
+    from app.utils.image_redactor import fetch_safe_image_bytes, redact_image_regions
+    from app.utils.r2_helper import upload_to_r2
+
+    try:
+        raw, _mime = fetch_safe_image_bytes(
+            image_url,
+            upload_folder=current_app.config.get('UPLOAD_FOLDER'),
+            static_folder=current_app.static_folder,
+        )
+        cleaned_webp = redact_image_regions(raw, regions, output_format='WEBP')
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': f'Image redaction failed: {exc}'}), 500
+
+    try:
+        fs = FileStorage(
+            stream=_io.BytesIO(cleaned_webp),
+            filename='cleaned-editorial.webp',
+            content_type='image/webp',
+        )
+        result = upload_to_r2(fs, folder='news', max_width=1600, watermark=False)
+        new_url = result['url']
+
+        media = None
+        if replace_media_id and current_user.role in ('superadmin', 'admin', 'editor'):
+            existing_media = db.session.get(Media, int(replace_media_id))
+            if existing_media:
+                existing_media.filename = new_url
+                existing_media.mime_type = result.get('mime_type', 'image/webp')
+                existing_media.file_size = result.get('size', len(cleaned_webp))
+                existing_media.width = result.get('width')
+                existing_media.height = result.get('height')
+                media = existing_media
+
+        if media is None:
+            media = Media(
+                filename=new_url,
+                original_filename='cleaned-editorial.webp',
+                mime_type=result.get('mime_type', 'image/webp'),
+                file_size=result.get('size', len(cleaned_webp)),
+                width=result.get('width'),
+                height=result.get('height'),
+                uploaded_by_id=current_user.id,
+            )
+            db.session.add(media)
+
+        articles_updated = 0
+        if replace_across_articles and current_user.role in ('superadmin', 'admin', 'editor') and image_url != new_url:
+            matched_featured = Article.query.filter_by(featured_image=image_url).all()
+            for art in matched_featured:
+                art.featured_image = new_url
+                articles_updated += 1
+            # Also swap any inline image blocks pointing to the old URL on recent articles
+            recent_arts = Article.query.order_by(Article.id.desc()).limit(250).all()
+            for art in recent_arts:
+                blocks = art.content_blocks
+                if not isinstance(blocks, list):
+                    continue
+                changed = False
+                new_blocks = []
+                for blk in blocks:
+                    if isinstance(blk, dict) and blk.get('type') == 'image' and blk.get('url') == image_url:
+                        nb = dict(blk)
+                        nb['url'] = new_url
+                        new_blocks.append(nb)
+                        changed = True
+                    else:
+                        new_blocks.append(blk)
+                if changed:
+                    art.content_blocks = new_blocks
+                    articles_updated += 1
+
+        db.session.commit()
+        modes_used = ', '.join(sorted({str(r.get('mode') or 'inpaint') for r in regions if isinstance(r, dict)}))
+        log_activity(
+            current_user.id,
+            'redacted_image',
+            'media',
+            media.id,
+            f'Cleaned {len(regions)} region(s) ({modes_used})',
+        )
+
+        return jsonify({
+            'success': True,
+            'url': new_url,
+            'width': media.width,
+            'height': media.height,
+            'regions_applied': len(regions),
+            'articles_updated': articles_updated,
+            'media': {
+                'id': media.id,
+                'url': new_url,
+                'filename': media.filename,
+                'original_filename': media.original_filename,
+                'width': media.width,
+                'height': media.height,
+            },
+        })
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': f'Failed to save cleaned image: {exc}'}), 500
+
+
 @admin_bp.route('/media/<int:media_id>/delete', methods=['POST'])
 @login_required
 def delete_media(media_id):
@@ -1269,6 +1459,7 @@ def site_settings():
         toggle_keys = [
             'enable_audio_briefing', 'enable_dark_mode', 'enable_comments', 'ads_enabled',
             'show_article_advertise_card', 'show_article_follow_card',
+            'ai_auto_clean_image_logos', 'ai_add_photo_credit', 'ai_add_video_credit',
             'subscribe_popup_enabled',
         ]
         updates = {}
@@ -1554,6 +1745,9 @@ def ai_newsroom():
             'ai_enabled': '1' if request.form.get('ai_enabled') == 'on' else '0',
             'ai_auto_publish': '0' if sched_pub == 'manual' else '1',
             'ai_mirror_images_r2': '1' if request.form.get('ai_mirror_images_r2') == 'on' else '0',
+            'ai_auto_clean_image_logos': '1' if request.form.get('ai_auto_clean_image_logos') == 'on' else '0',
+            'ai_add_photo_credit': '1' if request.form.get('ai_add_photo_credit') == 'on' else '0',
+            'ai_add_video_credit': '1' if request.form.get('ai_add_video_credit') == 'on' else '0',
             'ai_include_video': '1' if request.form.get('ai_include_video') == 'on' else '0',
             'ai_smart_placement': '1' if request.form.get('ai_smart_placement') == 'on' else '0',
             'ai_interval_minutes': str(interval),

@@ -204,6 +204,10 @@
                              alt=""
                              onload="syncFeaturedPreviewFrame(this)"
                              style="position:relative;z-index:1;width:100%;height:100%;object-fit:cover;object-position:center 22%;display:block;">
+                        <button type="button" onclick="openFeaturedRedactor()"
+                                style="position:absolute;top:6px;left:6px;z-index:3;background:#0D0E10;color:#fff;border:1px solid rgba(255,255,255,0.28);border-radius:2px;padding:0.24rem 0.55rem;font-size:0.72rem;font-weight:700;cursor:pointer;">
+                            Remove Logo / Redact
+                        </button>
                         <button type="button" onclick="clearFeaturedImage()"
                                 style="position:absolute;top:6px;right:6px;z-index:3;background:rgba(13,14,18,0.82);color:#fff;border:none;border-radius:2px;padding:0.2rem 0.5rem;font-size:0.72rem;font-weight:700;cursor:pointer;">
                             Remove
@@ -392,6 +396,8 @@
     </div>
 </div>
 
+{% include 'admin/_image_redactor_modal.html' %}
+
 {% endblock %}
 
 {% block extra_scripts %}
@@ -469,6 +475,7 @@ function renderBlocks() {
             </div>`;
         } else if (blk.type === 'image') {
             const preview = blk.url ? `<img src="${escapeAttr(blk.url)}" style="width:100%;max-height:280px;object-fit:cover;border-radius:3px;margin-bottom:0.6rem;background:#141414;">` : '';
+            const redactBtn = blk.url ? `<button type="button" class="nr-btn nr-btn--sm" onclick="openBlockRedactor(${idx})">Remove Logo / Redact</button>` : '';
             bodyHtml = `<div class="ed-block-body" style="display:flex;flex-direction:column;gap:0.5rem;">
                 ${preview}
                 <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
@@ -477,6 +484,7 @@ function renderBlocks() {
                         <input type="file" accept="image/*" style="display:none;" onchange="uploadBlockImage(${idx}, this)">
                     </label>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="openMediaPicker(${idx})">Pick from Library</button>
+                    ${redactBtn}
                     <input type="url" class="nr-input" style="flex:1;min-width:180px;" placeholder="Image URL (https://...)" value="${escapeAttr(blk.url)}" onchange="blocks[${idx}].url = this.value; renderBlocks();">
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.45rem;">
@@ -737,6 +745,31 @@ if (_existingFeaturedImg && _existingFeaturedImg.complete && _existingFeaturedIm
 
 function clearFeaturedImage() {
     setFeaturedImage('');
+}
+
+function openFeaturedRedactor() {
+    const url = (document.getElementById('featured-image-url')?.value || '').trim();
+    if (!url || typeof window.openImageRedactor !== 'function') return;
+    window.openImageRedactor({
+        url: url,
+        showReplaceArticles: false,
+        onApplied: function (newUrl) {
+            setFeaturedImage(newUrl);
+        }
+    });
+}
+
+function openBlockRedactor(idx) {
+    const blk = blocks[idx];
+    if (!blk || !blk.url || typeof window.openImageRedactor !== 'function') return;
+    window.openImageRedactor({
+        url: blk.url,
+        showReplaceArticles: false,
+        onApplied: function (newUrl) {
+            blocks[idx].url = newUrl;
+            renderBlocks();
+        }
+    });
 }
 
 const fInput = document.getElementById('featured-file-input');

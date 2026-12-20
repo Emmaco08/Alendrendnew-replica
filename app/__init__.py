@@ -377,6 +377,8 @@ def create_app(config_name=None):
             'enable_comments': settings.get('enable_comments', '1') == '1',
             'show_article_advertise_card': settings.get('show_article_advertise_card', '1') == '1',
             'show_article_follow_card': settings.get('show_article_follow_card', '1') == '1',
+            'show_photo_credit': settings.get('ai_add_photo_credit', '1') == '1',
+            'show_video_credit': settings.get('ai_add_video_credit', '1') == '1',
             'breaking_alert_text': settings.get('breaking_alert_text', '').strip(),
             'breaking_alert_url': settings.get('breaking_alert_url', '').strip(),
             'google_analytics_id': settings.get('google_analytics_id', '').strip(),

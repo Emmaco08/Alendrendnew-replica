@@ -1661,11 +1661,12 @@ def _mirror_image_to_r2(
     title_hint: str = "ai-news",
     enforce_editorial_dims: bool = False,
     referer_url: str = "",
+    auto_clean_logos: bool | None = None,
 ) -> str:
     """
     Download a source image (with Referer header to pass publisher anti-hotlink guards),
     reject publisher logos, transparent wordmarks, masthead strips, tiny icons, and 403/404 broken URLs,
-    and upload verified editorial photographs cleanly to Cloudflare R2.
+    optionally clean rival outlet corner watermarks/bugs, and upload verified editorial photographs cleanly to Cloudflare R2.
     """
     if not image_url:
         return ""
@@ -1691,6 +1692,23 @@ def _mirror_image_to_r2(
             return ""
         if _is_publisher_logo_or_bad_hero_bytes(raw, enforce_editorial_dims=enforce_editorial_dims):
             return ""
+
+        should_clean = auto_clean_logos
+        if should_clean is None:
+            try:
+                from app.models.setting import SiteSetting
+                should_clean = str(SiteSetting.get_all().get("ai_auto_clean_image_logos", "1")).strip() == "1"
+            except Exception:
+                should_clean = True
+        if should_clean:
+            try:
+                from app.utils.image_redactor import auto_clean_corner_logos
+                cleaned_bytes, cleaned_regions = auto_clean_corner_logos(raw)
+                if cleaned_regions and cleaned_bytes:
+                    raw = cleaned_bytes
+                    ctype = "image/webp"
+            except Exception:
+                pass
 
         if not is_r2_configured():
             return image_url
@@ -2577,6 +2595,9 @@ def _persist_generated_story(
     if hero_img:
         media_tags.append("image")
 
+    add_photo_credit = str(settings.get("ai_add_photo_credit", "1")).strip() == "1"
+    add_video_credit = str(settings.get("ai_add_video_credit", "1")).strip() == "1"
+
     # Insert verified embedded video near the top (after opening paragraph) so readers can watch immediately
     video_url = details.get("video_url") or ""
     video_inserted_idx = -1
@@ -2587,7 +2608,7 @@ def _persist_generated_story(
             {
                 "type": "video",
                 "url": video_url,
-                "caption": f"Video report via {source_name}",
+                "caption": f"Video report via {source_name}" if add_video_credit else "",
             },
         )
         media_tags.append("video")
@@ -2611,7 +2632,7 @@ def _persist_generated_story(
                 "type": "image",
                 "url": img_item["url"],
                 "alt": img_item.get("alt") or headline[:180],
-                "credit": source_name,
+                "credit": source_name if add_photo_credit else "",
             }
             if img_item.get("caption"):
                 img_block["caption"] = img_item["caption"]
@@ -2672,7 +2693,7 @@ def _persist_generated_story(
         content_type=ctype,
         featured_image=hero_img or None,
         featured_image_alt=headline[:220],
-        featured_image_credit=((details.get("_resolved_hero_credit") or source_name) if hero_img else None),
+        featured_image_credit=((details.get("_resolved_hero_credit") or source_name) if (hero_img and add_photo_credit) else None),
         ai_summary=glance["summary"][:450] if glance["summary"] else None,
         ai_bullets=glance["bullets"][:3],
         ai_tags=[str(x).strip() for x in (ai_doc.get("tags") or []) if str(x).strip()][:6],

@@ -194,6 +194,30 @@
                     </div>
                     <input type="checkbox" name="show_article_follow_card" {% if settings.get('show_article_follow_card', '1') == '1' %}checked{% endif %}>
                 </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">Auto-Remove Corner Logos on AI Photos</div>
+                        <div class="nr-switch-desc">Automatically detects and cleanly blends away rival outlet corner watermarks when Desk AI mirrors photos to R2.</div>
+                    </div>
+                    <input type="checkbox" name="ai_auto_clean_image_logos" {% if settings.get('ai_auto_clean_image_logos', '1') == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">AI Photo Credits</div>
+                        <div class="nr-switch-desc">Controls whether Desk AI attaches photo credits and whether "Photo via ..." labels display on articles.</div>
+                    </div>
+                    <input type="checkbox" name="ai_add_photo_credit" {% if settings.get('ai_add_photo_credit', '1') == '1' %}checked{% endif %}>
+                </label>
+
+                <label class="nr-switch-card">
+                    <div>
+                        <div class="nr-switch-title">AI Video Credits</div>
+                        <div class="nr-switch-desc">Controls whether Desk AI attaches video credits and whether "Video report via ..." captions display on embedded videos.</div>
+                    </div>
+                    <input type="checkbox" name="ai_add_video_credit" {% if settings.get('ai_add_video_credit', '1') == '1' %}checked{% endif %}>
+                </label>
             </div>
         </div>
     </section>
