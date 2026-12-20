@@ -284,3 +284,95 @@ def test_desk_ai_flagship_lead_consensus_and_auto_rotation(bbc_app):
         refreshed = db.session.get(Article, old_lead.id)
         assert refreshed.is_breaking is False
         assert refreshed.is_featured is True
+
+
+def test_desk_ai_uploads_featured_image_not_blocked_as_ad_and_jsonld_fallback():
+    from app.utils.ai_newsroom import (
+        _AD_IMAGE_URL_RE,
+        _HERO_BLOCKED_IMAGE_URL_RE,
+        _extract_featured_img_tag,
+        _extract_jsonld_hero_image,
+        _is_valid_hero_image_url,
+    )
+
+    # Real WordPress /uploads/ featured images MUST pass (regression for 'ads/' matching 'uploads/')
+    good_urls = [
+        "https://global.ariseplay.com/amg/www.arise.tv/uploads/2025/06/nigeria-Police-Arrest.png",
+        "https://leadership.ng/wp-content/uploads/2025/10/D.K-Olukoya.jpg",
+        "https://www.aljazeera.com/wp-content/uploads/2026/12/getty_6b2779ba85-1797749178.jpg?resize=1920%2C1440",
+        "https://punchng.com/wp-content/uploads/2026/12/whatsapp-crypto-regulation-lagos.jpg",
+    ]
+    for u in good_urls:
+        assert _is_valid_hero_image_url(u), f"Valid hero image falsely blocked: {u}"
+        assert not _HERO_BLOCKED_IMAGE_URL_RE.search(u), f"Hero regex falsely matched: {u}"
+        assert not _AD_IMAGE_URL_RE.search(u), f"Inline ad regex falsely matched /uploads/ photo: {u}"
+
+    # Real ad banners, pixels, and ad-network URLs MUST still be blocked
+    bad_urls = [
+        "https://example.com/ads/300x250-promo.jpg",
+        "https://pagead2.googlesyndication.com/pagead/img.jpg",
+        "https://secure.gravatar.com/avatar/abc123?s=96",
+        "https://cdn.example.com/assets/leaderboard-728x90.png",
+    ]
+    for u in bad_urls:
+        assert not _is_valid_hero_image_url(u), f"Ad/avatar URL should be blocked: {u}"
+
+    # JSON-LD NewsArticle image fallback
+    jld_html = '''
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"NewsArticle","image":{"@type":"ImageObject","url":"https://cdn.example.com/wp-content/uploads/2026/12/hero.jpg"}}
+    </script>
+    '''
+    assert _extract_jsonld_hero_image(jld_html, "https://cdn.example.com/story") == "https://cdn.example.com/wp-content/uploads/2026/12/hero.jpg"
+
+    # WordPress wp-post-image lazy-src fallback
+    wp_html = '<img class="attachment-large wp-post-image" data-lazy-src="https://news.ng/wp-content/uploads/2026/12/lead.webp" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />'
+    assert _extract_featured_img_tag(wp_html, "https://news.ng/story") == "https://news.ng/wp-content/uploads/2026/12/lead.webp"
+
+
+def test_desk_ai_strict_freshness_canonical_url_and_cross_outlet_dedupe():
+    from app.utils.ai_newsroom import (
+        _canonical_story_url,
+        _is_duplicate_title,
+        _rank_and_interleave_candidates,
+        _title_tokens,
+    )
+
+    assert _canonical_story_url("https://www.aljazeera.com/news/story-1/?traffic_source=rss&utm_campaign=x") == _canonical_story_url("http://aljazeera.com/news/story-1")
+
+    # Cross-outlet reworded duplicate stories caught cleanly
+    assert _is_duplicate_title(
+        "Israel protests turn violent as Netanyahu seeks Eisenkot ouster",
+        [_title_tokens("Dozens injured as Israel anti-government protests turn violent")],
+    )
+    assert _is_duplicate_title(
+        "Pochettino eyes whole package in January to save Manchester United",
+        [_title_tokens("Pochettino seeks whole package in January to save Man Utd from crisis")],
+    )
+
+    now_ts = time.time()
+    seen = {"https://www.aljazeera.com/news/already-covered?traffic_source=rss"}
+    existing_toks = [_title_tokens("Dozens injured as Israel anti-government protests turn violent")]
+
+    raw_items = [
+        # Duplicate URL with stripped query string -> must be skipped
+        {"title": "Brand new headline on same covered URL", "url": "https://aljazeera.com/news/already-covered/", "source_name": "Al Jazeera", "region": "international", "published_ts": now_ts - 600},
+        # Cross-outlet duplicate title -> must be skipped
+        {"title": "Israel protests turn violent as Netanyahu seeks Eisenkot ouster", "url": "https://bbc.com/news/israel-protests", "source_name": "BBC News", "region": "international", "published_ts": now_ts - 900},
+        # Stale 5-day-old archive story -> must be hard-dropped on multi-source scan
+        {"title": "Old archive economic summit held last week", "url": "https://punchng.com/old-archive", "source_name": "Punch", "region": "nigeria", "published_ts": now_ts - 120 * 3600},
+        # Fresh 1-hour-old story -> must be selected FIRST
+        {"title": "CBN unveils new digital clearing framework for Lagos banks", "url": "https://channels.tv/cbn-clearing", "source_name": "Channels TV", "region": "nigeria", "published_ts": now_ts - 3600, "feed_rank": 0, "image": "https://cdn.example.com/cbn.jpg"},
+    ]
+
+    picked = _rank_and_interleave_candidates(
+        raw_items,
+        region_mode="balanced",
+        seen_urls=seen,
+        recent_token_sets=existing_toks,
+        limit=5,
+        single_source=False,
+    )
+    assert len(picked) == 1
+    assert picked[0]["url"] == "https://channels.tv/cbn-clearing"
+

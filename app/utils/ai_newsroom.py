@@ -91,15 +91,17 @@ def _model_extra_kwargs(model_id: str) -> dict:
     return {}
 
 
-def _http_get(url: str, timeout: int = 12, max_bytes: int = 2_500_000) -> tuple[bytes, str]:
+def _http_get(url: str, timeout: int = 12, max_bytes: int = 2_500_000, referer: str = "") -> tuple[bytes, str]:
     headers = {
         "User-Agent": USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
         "Accept-Language": "en-GB,en;q=0.9",
         "Accept-Encoding": "gzip, deflate",
         "Upgrade-Insecure-Requests": "1",
         "Cache-Control": "no-cache",
     }
+    if referer:
+        headers["Referer"] = referer
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -164,9 +166,68 @@ def _editorial_headline(value: str, source_title: str = "") -> str:
     return title
 
 
+_TRACKING_QUERY_PARAMS = {
+    "traffic_source", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fbclid", "gclid", "ref", "src", "ocid", "at_medium", "at_campaign", "ns_mchannel",
+    "ns_source", "ns_campaign", "ns_linkname", "ns_fee", "s", "amp",
+}
+
+_TOKEN_ALIASES = {
+    "utd": "united",
+    "govt": "government",
+    "pres": "president",
+    "pm": "minister",
+    "uk": "britain",
+    "us": "america",
+    "usa": "america",
+    "nig": "nigeria",
+}
+
+
+def _canonical_story_url(url: str) -> str:
+    """Normalize a source article URL so tracking params, www., scheme, and trailing slashes never defeat dedupe."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        p = urllib.parse.urlsplit(raw)
+        host = (p.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        path = re.sub(r"/+$", "", p.path or "").lower()
+        kept_qs = [
+            (k.lower(), v)
+            for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False)
+            if k.lower() not in _TRACKING_QUERY_PARAMS and not k.lower().startswith("utm_")
+        ]
+        kept_qs.sort()
+        qstr = urllib.parse.urlencode(kept_qs)
+        return f"{host}{path}" + (f"?{qstr}" if qstr else "")
+    except Exception:
+        return raw.lower().rstrip("/")
+
+
+def _stem_token(w: str) -> str:
+    w = _TOKEN_ALIASES.get(w, w)
+    if len(w) >= 6:
+        for suf, rep in (("ies", "y"), ("ing", ""), ("ers", ""), ("ed", ""), ("es", ""), ("s", "")):
+            if w.endswith(suf) and len(w) - len(suf) >= 4:
+                return w[:-len(suf)] + rep
+    elif len(w) == 5 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
 def _title_tokens(title: str) -> set[str]:
     words = re.findall(r"[a-z0-9]{3,}", (title or "").lower())
-    return {w for w in words if w not in STOPWORDS}
+    out = set()
+    for w in words:
+        if w in STOPWORDS:
+            continue
+        st = _stem_token(w)
+        if st and st not in STOPWORDS and len(st) >= 3:
+            out.add(st)
+    return out
 
 
 def _is_duplicate_title(candidate_title: str, existing_token_sets: list[set[str]]) -> bool:
@@ -174,15 +235,62 @@ def _is_duplicate_title(candidate_title: str, existing_token_sets: list[set[str]
     if len(cand_tokens) < 3:
         return False
     for ref in existing_token_sets:
-        if not ref:
+        if not ref or len(ref) < 3:
             continue
         inter = len(cand_tokens & ref)
+        if inter < 3:
+            continue
         union = len(cand_tokens | ref)
-        if union > 0 and (inter / union) >= 0.45:
+        min_len = min(len(cand_tokens), len(ref))
+        # Catch both close paraphrases AND cross-outlet rewrites of the exact same news event!
+        if union > 0 and (inter / union) >= 0.36:
             return True
-        if inter >= 3 and (inter / min(len(cand_tokens), len(ref))) >= 0.60:
+        if inter >= 4:
+            return True
+        if inter >= 3 and (inter / max(1, min_len)) >= 0.50:
             return True
     return False
+
+
+def _load_dedupe_index(limit_titles: int = 500) -> tuple[set[str], list[set[str]]]:
+    """
+    Load canonicalized covered URLs + recent Article titles + recent AIRunLog titles
+    so Desk AI NEVER repeats a story across runs, wires, or tracking-param URLs.
+    """
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.ai_news import AIRunLog
+
+    seen_urls: set[str] = set()
+    for (raw_u,) in db.session.query(AIRunLog.source_url).filter(AIRunLog.source_url.isnot(None)).all():
+        if raw_u:
+            seen_urls.add(raw_u.strip())
+            cu = _canonical_story_url(raw_u)
+            if cu:
+                seen_urls.add(cu)
+
+    recent_token_sets: list[set[str]] = []
+    seen_title_keys: set[str] = set()
+    for (t,) in db.session.query(Article.title).order_by(Article.id.desc()).limit(limit_titles).all():
+        if t and t not in seen_title_keys:
+            seen_title_keys.add(t)
+            toks = _title_tokens(t)
+            if toks:
+                recent_token_sets.append(toks)
+    for (t,) in (
+        db.session.query(AIRunLog.article_title)
+        .filter(AIRunLog.article_title.isnot(None), AIRunLog.article_id.isnot(None))
+        .order_by(AIRunLog.id.desc())
+        .limit(limit_titles)
+        .all()
+    ):
+        if t and t not in seen_title_keys:
+            seen_title_keys.add(t)
+            toks = _title_tokens(t)
+            if toks:
+                recent_token_sets.append(toks)
+
+    return seen_urls, recent_token_sets
 
 
 def test_nvidia_models(api_key: str, candidate_models: list[str] | None = None) -> dict:
@@ -275,8 +383,9 @@ _TOP_STORY_KEYWORDS = (
 
 _LOW_PRIORITY_KEYWORDS = (
     "predicts", "prediction", "hints", "rumour", "rumor", "gossip", "video game", "sequel", "trailer",
-    "darts", "snooker", "horoscope", "quiz", "fashion", "cows", "birthday", "celebrates", "tribute",
-    "how to watch", "tv channel", "live stream", "fantasy", "transfer rumour", "red carpet",
+    "darts", "snooker", "horoscope", "astrology", "crossword", "quiz", "fashion", "cows", "birthday",
+    "celebrates", "tribute", "how to watch", "tv channel", "live stream", "fantasy", "transfer rumour",
+    "red carpet", "when god is silent", "devotional", "daily devotion", "sermon", "spiritual reflection",
 )
 
 
@@ -605,14 +714,27 @@ _VIMEO_RE = re.compile(r'https?://(?:player\.)?vimeo\.com/(?:video/)?(\d{6,12})'
 _DM_RE = re.compile(r'https?://(?:www\.|geo\.)?dailymotion\.com/(?:embed/)?video/([A-Za-z0-9]+)', re.I)
 _MP4_RE = re.compile(r'https?://[^\s"\'<>\\]+\.(?:mp4|webm)(?:\?[^\s"\'<>\\]*)?', re.I)
 
+# Strictly unambiguous ad-network / pixel / placeholder patterns safe to run on hero `og:image` URLs.
+# NOTE: Uses path/word boundaries so `/wp-content/uploads/` NEVER matches `ads/`!
+_HERO_BLOCKED_IMAGE_URL_RE = re.compile(
+    r'(?:doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|adsbygoogle|'
+    r'(?:^|[/._-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?banner|adserver|ads|place-?your-?ad)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:300x250|728x90|160x600|320x50|970x250|1x1)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:gravatar|favicon|apple-touch-icon|spacer|placeholder|spinner)(?:$|[/._-])|'
+    r'bet9ja|sportybet|blank\.(?:gif|png|jpg)|\.svg(?:$|\?)|\.gif(?:$|\?)|^data:image)',
+    re.I,
+)
+
+# Stricter filter for EXTRA inline body images (blocks banners, social icons, avatars, promo flyers
+# while NEVER rejecting `/uploads/`, `/downloads/`, `iconic`, `apology`, etc.)
 _AD_IMAGE_URL_RE = re.compile(
-    r'(?:advert|adslot|ad-?unit|ad-?banner|ads/|/ad[-_/]|doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|'
-    r'sponsored|sponsor|promo|banner|leaderboard|skyscraper|300x250|728x90|160x600|320x50|970x250|'
-    r'logo|brand-?mark|favicon|apple-touch|icon|avatar|gravatar|author[-_]|profile[-_]|badge|emoji|'
-    r'pixel|tracker|tracking|spacer|1x1|blank\.|placeholder|loading|spinner|'
-    r'whatsapp|telegram|facebook|twitter|instagram|youtube|tiktok|share[-_]|social[-_]|'
-    r'forex|crypto|binary|bet9ja|sportybet|casino|gambl|subscribe|newsletter|app-?store|google-?play|'
-    r'place-?your-?ad|flyer|poster-?ad|\.svg(?:$|\?)|\.gif(?:$|\?)|^data:image)',
+    r'(?:doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|adsbygoogle|'
+    r'(?:^|[/._-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?banner|adserver|ads|place-?your-?ad|sponsored|sponsor)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:banner|leaderboard|skyscraper|300x250|728x90|160x600|320x50|970x250|1x1)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:logos?|brand-?mark|favicon|apple-touch|icons?|avatars?|gravatar|author|profile|emoji)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:pixel|tracker|tracking|spacer|placeholder|loading|spinner)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:share[-_]?(?:icon|btn|button)?|social[-_]?(?:icon|btn|button)?|subscribe|newsletter|app-?store|google-?play|flyer|poster-?ad|promo(?:box|card|banner)?)(?:$|[/._-])|'
+    r'bet9ja|sportybet|casino|gambl|blank\.(?:gif|png|jpg)|\.svg(?:$|\?)|\.gif(?:$|\?)|^data:image)',
     re.I,
 )
 _AD_IMAGE_TEXT_RE = re.compile(
@@ -865,6 +987,89 @@ def _extract_editorial_images(scope_html: str, article_url: str, hero_url: str =
         return []
 
 
+def _is_valid_hero_image_url(url: str) -> bool:
+    u = (url or "").strip()
+    if not u or not u.startswith(("http://", "https://")):
+        return False
+    if _HERO_BLOCKED_IMAGE_URL_RE.search(u):
+        return False
+    return True
+
+
+def _extract_jsonld_hero_image(html: str, article_url: str) -> str:
+    """Extract primary featured image URL from NewsArticle/Article JSON-LD blocks."""
+    for m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html, flags=re.I | re.S):
+        raw_j = (m.group(1) or "").strip()
+        if not raw_j:
+            continue
+        try:
+            parsed = json.loads(raw_j)
+        except Exception:
+            continue
+        nodes = []
+        if isinstance(parsed, dict):
+            nodes.append(parsed)
+            if isinstance(parsed.get("@graph"), list):
+                nodes.extend(n for n in parsed["@graph"] if isinstance(n, dict))
+        elif isinstance(parsed, list):
+            nodes.extend(n for n in parsed if isinstance(n, dict))
+
+        # Check NewsArticle / Article nodes first, then generic ImageObject / WebPage primaryImageOfPage
+        def _extract_img_val(val) -> str:
+            if isinstance(val, str):
+                cand = urllib.parse.urljoin(article_url, unescape(val.strip()))
+                return cand if _is_valid_hero_image_url(cand) else ""
+            if isinstance(val, dict):
+                cand_raw = val.get("url") or val.get("contentUrl") or ""
+                if isinstance(cand_raw, str):
+                    cand = urllib.parse.urljoin(article_url, unescape(cand_raw.strip()))
+                    return cand if _is_valid_hero_image_url(cand) else ""
+            if isinstance(val, list):
+                for item in val:
+                    got = _extract_img_val(item)
+                    if got:
+                        return got
+            return ""
+
+        for prefer_article in (True, False):
+            for node in nodes:
+                ntype = str(node.get("@type") or "").lower()
+                is_art = any(k in ntype for k in ("newsarticle", "article", "reportage", "blogposting"))
+                if prefer_article and not is_art:
+                    continue
+                if not prefer_article and is_art:
+                    continue
+                for field in ("image", "thumbnailUrl", "primaryImageOfPage"):
+                    got = _extract_img_val(node.get(field))
+                    if got:
+                        return got
+    return ""
+
+
+def _extract_featured_img_tag(html: str, article_url: str) -> str:
+    """Fallback scan for explicit WordPress/CMS featured hero <img> tags (wp-post-image, featured, hero)."""
+    for m in re.finditer(
+        r'<img\b[^>]*class=["\'][^"\']*(?:wp-post-image|featured[-_]?image|post-thumbnail|hero[-_]?image|lead[-_]?image|attachment-full|attachment-large)[^"\']*["\'][^>]*>',
+        html,
+        flags=re.I,
+    ):
+        tag = m.group(0)
+        for attr in ("data-lazy-src", "data-original", "data-src", "src"):
+            am = re.search(rf'\b{attr}=["\']([^"\']+)["\']', tag, flags=re.I)
+            if am:
+                cand = urllib.parse.urljoin(article_url, unescape(am.group(1).strip()))
+                if _is_valid_hero_image_url(cand):
+                    return cand
+        sm = re.search(r'\b(?:data-lazy-srcset|srcset)=["\']([^"\']+)["\']', tag, flags=re.I)
+        if sm:
+            parts = [p.strip().split()[0] for p in sm.group(1).split(",") if p.strip()]
+            if parts:
+                cand = urllib.parse.urljoin(article_url, unescape(parts[-1]))
+                if _is_valid_hero_image_url(cand):
+                    return cand
+    return ""
+
+
 def extract_story_details(
     article_url: str,
     fallback_title: str = "",
@@ -874,7 +1079,7 @@ def extract_story_details(
     fallback_html: str = "",
 ) -> dict:
     """Fetch source article page and extract clean prose, high-res hero photo, verified extra editorial photos, and embedded video."""
-    image_url = fallback_img or ""
+    image_url = fallback_img if _is_valid_hero_image_url(fallback_img or "") else ""
     video_url = fallback_video or ""
     extra_images: list[dict] = []
     title = fallback_title
@@ -895,9 +1100,30 @@ def extract_story_details(
         if og_title and not title:
             title = og_title
 
-        og_img = _meta("og:image") or _meta("twitter:image")
-        if og_img and not og_img.lower().endswith(".svg") and not _AD_IMAGE_URL_RE.search(og_img):
-            image_url = urllib.parse.urljoin(article_url, og_img)
+        # 6-layer Hero Featured Image Cascade:
+        # 1. Explicit og:image / twitter:image / <link rel="image_src">
+        meta_img = (
+            _meta("og:image:secure_url")
+            or _meta("og:image")
+            or _meta("twitter:image")
+            or _meta("twitter:image:src")
+        )
+        if not meta_img:
+            lm = re.search(r'<link[^>]+rel=["\']image_src["\'][^>]+href=["\']([^"\']+)["\']', html, flags=re.I)
+            if lm:
+                meta_img = unescape(lm.group(1)).strip()
+        if meta_img:
+            cand_meta = urllib.parse.urljoin(article_url, meta_img)
+            if _is_valid_hero_image_url(cand_meta):
+                image_url = cand_meta
+
+        # 2. JSON-LD NewsArticle / Article image
+        if not image_url:
+            image_url = _extract_jsonld_hero_image(html, article_url)
+
+        # 3. Explicit WordPress/CMS featured hero <img> tag
+        if not image_url:
+            image_url = _extract_featured_img_tag(html, article_url)
 
         scope = html
         art_m = re.search(r"<article\b[^>]*>(.*?)</article>", html, flags=re.I | re.S)
@@ -910,6 +1136,7 @@ def extract_story_details(
 
         video_url = _extract_editorial_video(html, scope, article_url, fallback_video=video_url)
 
+        # 4. Main <article> / <main> editorial photos (promote first if hero still missing!)
         body_imgs = _extract_editorial_images(scope, article_url, hero_url=image_url, limit=3)
         if not image_url and body_imgs:
             image_url = body_imgs[0]["url"]
@@ -928,18 +1155,25 @@ def extract_story_details(
     except Exception:
         pass
 
-    # If the live webpage was blocked or thin, parse full publisher <content:encoded> HTML when present
+    # 5 & 6. RSS <content:encoded> fallback for both prose AND hero/inline images when live page was blocked
     page_words = sum(len(text.split()) for text, _ in paragraphs)
-    if page_words < 140 and fallback_html and "<p" in fallback_html.lower():
+    if fallback_html and ("<p" in fallback_html.lower() or "<img" in fallback_html.lower()):
         try:
-            feed_paras, feed_quotes = extract_readable_story(f"<article>{fallback_html}</article>")
-            feed_words = sum(len(text.split()) for text, _ in feed_paras)
-            if feed_words > page_words:
-                paragraphs, quotes = feed_paras, feed_quotes
+            if page_words < 140 and "<p" in fallback_html.lower():
+                feed_paras, feed_quotes = extract_readable_story(f"<article>{fallback_html}</article>")
+                feed_words = sum(len(text.split()) for text, _ in feed_paras)
+                if feed_words > page_words:
+                    paragraphs, quotes = feed_paras, feed_quotes
             if not video_url:
                 video_url = _extract_editorial_video(fallback_html, fallback_html, article_url)
-            if not extra_images:
-                extra_images = _extract_editorial_images(fallback_html, article_url, hero_url=image_url, limit=2)
+            if not image_url or not extra_images:
+                feed_imgs = _extract_editorial_images(fallback_html, article_url, hero_url=image_url, limit=3)
+                if not image_url and feed_imgs:
+                    image_url = feed_imgs[0]["url"]
+                    if not extra_images:
+                        extra_images = feed_imgs[1:3]
+                elif not extra_images and feed_imgs:
+                    extra_images = feed_imgs[:2]
         except Exception:
             pass
 
@@ -961,10 +1195,15 @@ def extract_story_details(
     }
 
 
-def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news", enforce_editorial_dims: bool = False) -> str:
+def _mirror_image_to_r2(
+    image_url: str,
+    title_hint: str = "ai-news",
+    enforce_editorial_dims: bool = False,
+    referer_url: str = "",
+) -> str:
     """
-    Download a source image, verify pixel dimensions & aspect ratio when `enforce_editorial_dims=True`
-    (blocking ad banners, skyscrapers, IAB 300x250 boxes, and tiny icons/avatars), and upload to Cloudflare R2.
+    Download a source image (with Referer header to pass publisher anti-hotlink guards),
+    verify pixel dimensions & aspect ratio when `enforce_editorial_dims=True`, and upload to Cloudflare R2.
     Returns "" if `enforce_editorial_dims=True` and the image fails anti-ad verification.
     """
     if not image_url:
@@ -975,7 +1214,16 @@ def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news", enforce_edi
         from app.utils.r2_helper import is_r2_configured, upload_to_r2
         from werkzeug.datastructures import FileStorage
 
-        raw, ctype = _http_get(image_url, timeout=11, max_bytes=6_000_000)
+        ref = referer_url or ""
+        if not ref:
+            try:
+                sp = urllib.parse.urlsplit(image_url)
+                if sp.scheme and sp.netloc:
+                    ref = f"{sp.scheme}://{sp.netloc}/"
+            except Exception:
+                ref = ""
+
+        raw, ctype = _http_get(image_url, timeout=11, max_bytes=6_000_000, referer=ref)
         if not raw or len(raw) < (4500 if enforce_editorial_dims else 1200):
             return "" if enforce_editorial_dims else image_url
         if "text/html" in (ctype or "").lower() or "svg" in (ctype or "").lower():
@@ -1762,12 +2010,41 @@ def _persist_generated_story(
             auto_publish = False
 
     media_tags = []
+    source_ref_url = details.get("url") or ""
     if hero_img_override is not None:
         hero_img = hero_img_override
     else:
         hero_img = details.get("image_url") or ""
         if hero_img and mirror_r2:
-            hero_img = _mirror_image_to_r2(hero_img, headline)
+            hero_img = _mirror_image_to_r2(hero_img, headline, referer_url=source_ref_url)
+
+    # Weave up to 2 strictly anti-ad-verified inline editorial photos inside longer articles
+    if extra_images_override is not None:
+        verified_extra_imgs = list(extra_images_override)[:2]
+    else:
+        verified_extra_imgs = []
+        for idx_img, img_meta in enumerate(details.get("extra_images") or []):
+            if len(verified_extra_imgs) >= 2:
+                break
+            raw_u = (img_meta.get("url") or "").strip()
+            if not raw_u or raw_u == hero_img:
+                continue
+            mirrored = _mirror_image_to_r2(
+                raw_u,
+                f"{headline[:40]}-{idx_img+2}",
+                enforce_editorial_dims=True,
+                referer_url=source_ref_url,
+            )
+            if mirrored:
+                verified_extra_imgs.append({
+                    "url": mirrored,
+                    "alt": (img_meta.get("alt") or headline)[:180],
+                    "caption": (img_meta.get("caption") or "")[:200],
+                })
+
+    if not hero_img and verified_extra_imgs:
+        promoted = verified_extra_imgs.pop(0)
+        hero_img = promoted["url"]
     if hero_img:
         media_tags.append("image")
 
@@ -1785,25 +2062,6 @@ def _persist_generated_story(
             },
         )
         media_tags.append("video")
-
-    # Weave up to 2 strictly anti-ad-verified inline editorial photos inside longer articles
-    if extra_images_override is not None:
-        verified_extra_imgs = list(extra_images_override)[:2]
-    else:
-        verified_extra_imgs = []
-        for idx_img, img_meta in enumerate(details.get("extra_images") or []):
-            if len(verified_extra_imgs) >= 2:
-                break
-            raw_u = (img_meta.get("url") or "").strip()
-            if not raw_u or raw_u == hero_img:
-                continue
-            mirrored = _mirror_image_to_r2(raw_u, f"{headline[:40]}-{idx_img+2}", enforce_editorial_dims=True)
-            if mirrored:
-                verified_extra_imgs.append({
-                    "url": mirrored,
-                    "alt": (img_meta.get("alt") or headline)[:180],
-                    "caption": (img_meta.get("caption") or "")[:200],
-                })
 
     if verified_extra_imgs:
         para_positions = [i for i, b in enumerate(clean_blocks) if b.get("type") == "paragraph"]
@@ -2070,29 +2328,59 @@ def _rank_and_interleave_candidates(
     single_source: bool = False,
 ) -> list[dict]:
     """
-    Deduplicate and rank candidates so the FRESHEST, HIGHEST-IMPACT top news ALWAYS comes first,
-    balancing Nigeria + Global top stories while keeping diversity across outlets.
+    Deduplicate (by canonical URL + stem-aware headline similarity) and rank candidates so
+    ONLY the FRESHEST, HIGHEST-IMPACT top news comes first — hard-rejecting stale >72h archive
+    posts and strongly prioritizing 0–36h breaking & recent dispatches.
     """
     now_ts = time.time()
     _annotate_flagship_lead_signals(raw_items, now_ts=now_ts)
-    scored = []
+
+    canonical_seen = set(seen_urls)
+    for su in list(seen_urls):
+        cu = _canonical_story_url(su)
+        if cu:
+            canonical_seen.add(cu)
+
+    fresh_36h: list[dict] = []
+    recent_72h: list[dict] = []
+    fallback_older: list[dict] = []
+
     for it in raw_items:
         u = (it.get("url") or "").strip()
         t = (it.get("title") or "").strip()
         if not u.startswith(("https://", "http://")) or len(t) < 14:
             continue
-        if u in seen_urls:
+        cu = _canonical_story_url(u)
+        if u in canonical_seen or (cu and cu in canonical_seen):
             continue
+        it["canonical_url"] = cu or u
         it["priority_score"] = _score_candidate_priority(it, now_ts=now_ts)
-        scored.append(it)
 
-    scored.sort(key=lambda x: (x["priority_score"], float(x.get("published_ts") or 0.0)), reverse=True)
+        pub_ts = float(it.get("published_ts") or 0.0)
+        if pub_ts > 0.0:
+            age_hrs = max(0.0, (now_ts - pub_ts) / 3600.0)
+            if age_hrs <= 36.0:
+                fresh_36h.append(it)
+            elif age_hrs <= 72.0:
+                recent_72h.append(it)
+            elif single_source:
+                fallback_older.append(it)
+            # Multi-source runs hard-skip stale >72h archive stories!
+        else:
+            # Undated feed items only used after verified <=36h stories
+            recent_72h.append(it)
+
+    for bucket in (fresh_36h, recent_72h, fallback_older):
+        bucket.sort(key=lambda x: (x["priority_score"], float(x.get("published_ts") or 0.0)), reverse=True)
+
+    # Always exhaust <=36h latest news FIRST before touching 36–72h stories!
+    scored = fresh_36h + recent_72h + (fallback_older if single_source else [])
 
     # Deduplicate while capping per-source repetition in the top tier unless pulling from a single source
     def _filter_pool(pool: list[dict], cap: int) -> list[dict]:
         chosen = []
         src_counts: dict[str, int] = {}
-        local_seen = set(seen_urls)
+        local_seen = set(canonical_seen)
         toks = list(recent_token_sets)
         # Pass 1: max 1 top story per wire so top slots span diverse flagship outlets
         # Pass 2: allow additional fresh stories from any wire once diverse top tier is filled
@@ -2101,7 +2389,8 @@ def _rank_and_interleave_candidates(
                 if len(chosen) >= cap:
                     return chosen
                 u = it["url"]
-                if u in local_seen:
+                cu = it.get("canonical_url") or _canonical_story_url(u)
+                if u in local_seen or (cu and cu in local_seen):
                     continue
                 sname = it.get("source_name") or "wire"
                 if src_counts.get(sname, 0) >= max_per_src:
@@ -2109,6 +2398,8 @@ def _rank_and_interleave_candidates(
                 if _is_duplicate_title(it["title"], toks):
                     continue
                 local_seen.add(u)
+                if cu:
+                    local_seen.add(cu)
                 toks.append(_title_tokens(it["title"]))
                 src_counts[sname] = src_counts.get(sname, 0) + 1
                 chosen.append(it)
@@ -2130,9 +2421,12 @@ def _rank_and_interleave_candidates(
         for bucket in (ng_pick, intl_pick):
             if i < len(bucket):
                 cand = bucket[i]
-                if cand["url"] in used_urls or _is_duplicate_title(cand["title"], used_toks):
+                cu = cand.get("canonical_url") or _canonical_story_url(cand["url"])
+                if cand["url"] in used_urls or cu in used_urls or _is_duplicate_title(cand["title"], used_toks):
                     continue
                 used_urls.add(cand["url"])
+                if cu:
+                    used_urls.add(cu)
                 used_toks.append(_title_tokens(cand["title"]))
                 out.append(cand)
                 if len(out) >= limit:
@@ -2145,20 +2439,13 @@ def scout_live_headlines(region: str = "balanced", limit: int = 24) -> dict:
     Fast parallel scan of flagship Nigerian & International sources (~3s) returning the
     FRESHEST, TOP-PRIORITY uncovered headlines with thumbnails.
     """
-    from app.extensions import db
-    from app.models.article import Article
-    from app.models.ai_news import AISource, AIRunLog
+    from app.models.ai_news import AISource
 
     AISource.ensure_defaults(sync_missing=False)
     all_active = _sort_sources_tier1_first(AISource.query.filter_by(is_active=True).all())
     ordered = _order_sources_by_region(all_active, region)[:16]
 
-    seen_urls = {r[0] for r in db.session.query(AIRunLog.source_url).all() if r[0]}
-    recent_token_sets = [
-        _title_tokens(r[0])
-        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(250).all()
-        if r[0]
-    ]
+    seen_urls, recent_token_sets = _load_dedupe_index(limit_titles=500)
 
     def _scan_one(src):
         try:
@@ -2362,12 +2649,7 @@ def run_ai_news_cycle(
     cat_map = {c.slug.lower(): c for c in cats}
     site_ctx = _get_site_editorial_context()
 
-    seen_urls = {r[0] for r in db.session.query(AIRunLog.source_url).all() if r[0]}
-    recent_token_sets = [
-        _title_tokens(r[0])
-        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(250).all()
-        if r[0]
-    ]
+    seen_urls, recent_token_sets = _load_dedupe_index(limit_titles=500)
 
     created_articles = []
     errors = []
@@ -2390,7 +2672,12 @@ def run_ai_news_cycle(
             if len(created_articles) >= target_count:
                 break
             item_url = item["url"]
-            if item_url in seen_urls or _is_duplicate_title(item["title"], recent_token_sets):
+            canon_u = _canonical_story_url(item_url)
+            if (
+                item_url in seen_urls
+                or (canon_u and canon_u in seen_urls)
+                or _is_duplicate_title(item["title"], recent_token_sets)
+            ):
                 continue
 
             try:
@@ -2429,6 +2716,8 @@ def run_ai_news_cycle(
                 db.session.commit()
 
                 seen_urls.add(item_url)
+                if canon_u:
+                    seen_urls.add(canon_u)
                 recent_token_sets.append(_title_tokens(item["title"]))
                 recent_token_sets.append(_title_tokens(art_info["title"]))
                 created_articles.append(art_info)
@@ -2476,8 +2765,7 @@ def discover_batch_candidates(
     falling back to secondary/older stories.
     """
     from app.extensions import db
-    from app.models.article import Article
-    from app.models.ai_news import AISource, AIRunLog
+    from app.models.ai_news import AISource
 
     AISource.ensure_defaults(sync_missing=False)
     if source_id:
@@ -2489,12 +2777,7 @@ def discover_batch_candidates(
     if not ordered:
         return []
 
-    seen_urls = {r[0] for r in db.session.query(AIRunLog.source_url).all() if r[0]}
-    recent_token_sets = [
-        _title_tokens(r[0])
-        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(250).all()
-        if r[0]
-    ]
+    seen_urls, recent_token_sets = _load_dedupe_index(limit_titles=500)
 
     src_snapshots = [
         {
@@ -2723,25 +3006,34 @@ def _prepare_story_payload(
 
     headline_hint = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:120]
     hero_img = details.get("image_url") or ""
+    source_ref_url = details.get("url") or item.get("url") or ""
     extra_images_verified: list[dict] = []
 
     def _mirror_all():
         nonlocal hero_img
         if hero_img and mirror_r2:
-            hero_img = _mirror_image_to_r2(hero_img, headline_hint)
+            hero_img = _mirror_image_to_r2(hero_img, headline_hint, referer_url=source_ref_url)
         for idx_img, img_meta in enumerate(details.get("extra_images") or []):
             if len(extra_images_verified) >= 2:
                 break
             raw_u = (img_meta.get("url") or "").strip()
             if not raw_u or raw_u == (details.get("image_url") or "") or raw_u == hero_img:
                 continue
-            mirrored = _mirror_image_to_r2(raw_u, f"{headline_hint[:40]}-{idx_img+2}", enforce_editorial_dims=True)
+            mirrored = _mirror_image_to_r2(
+                raw_u,
+                f"{headline_hint[:40]}-{idx_img+2}",
+                enforce_editorial_dims=True,
+                referer_url=source_ref_url,
+            )
             if mirrored:
                 extra_images_verified.append({
                     "url": mirrored,
                     "alt": (img_meta.get("alt") or headline_hint)[:180],
                     "caption": (img_meta.get("caption") or "")[:200],
                 })
+        if not hero_img and extra_images_verified:
+            promoted = extra_images_verified.pop(0)
+            hero_img = promoted["url"]
 
     if flask_app is not None:
         with flask_app.app_context():
@@ -2905,11 +3197,7 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
     cat_map = {c.slug.lower(): c for c in cats}
     existing_created = list(job.created_articles or [])
     breaking_in_batch = sum(1 for a in existing_created if a.get("placement") == "breaking")
-    recent_token_sets = [
-        _title_tokens(r[0])
-        for r in db.session.query(Article.title).order_by(Article.id.desc()).limit(150).all()
-        if r[0]
-    ]
+    seen_urls_live, recent_token_sets = _load_dedupe_index(limit_titles=500)
 
     for payload in prepared_results:
         if job.completed_count >= job.target_count:
@@ -2917,8 +3205,13 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
         it = payload["item"]
         ai_doc = payload["ai_doc"]
         item_url = (payload.get("details") or {}).get("url") or it.get("url") or ""
+        canon_url = _canonical_story_url(item_url)
 
-        if item_url and AIRunLog.query.filter_by(source_url=item_url).filter(AIRunLog.article_id.isnot(None)).first():
+        if (
+            (item_url and item_url in seen_urls_live)
+            or (canon_url and canon_url in seen_urls_live)
+            or (item_url and AIRunLog.query.filter_by(source_url=item_url).filter(AIRunLog.article_id.isnot(None)).first())
+        ):
             job.append_event(f"Skipped already-covered URL from {it.get('source_name', 'Wire')}.", "info")
             continue
 
@@ -2955,6 +3248,10 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
             existing_created.insert(0, art_info)
             job.created_articles = existing_created
             job.completed_count = len(existing_created)
+            if item_url:
+                seen_urls_live.add(item_url)
+            if canon_url:
+                seen_urls_live.add(canon_url)
             recent_token_sets.append(_title_tokens(art_info["title"]))
             if it.get("title"):
                 recent_token_sets.append(_title_tokens(it["title"]))
