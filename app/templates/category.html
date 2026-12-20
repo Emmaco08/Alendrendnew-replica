@@ -78,7 +78,6 @@
             <div class="bbc-cat-hero-text">
                 <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-lead-link">
                     <h2 class="bbc-cat-lead-title">
-                        {% if lead.is_breaking %}<span class="bbc-live-inline"><span class="bbc-live-ring" aria-hidden="true"></span> LIVE</span> {% endif %}
                         {{ lead.title }}
                     </h2>
                     <p class="bbc-cat-lead-summary">{{ lead.get_excerpt(190) | safe }}</p>
@@ -97,6 +96,9 @@
                     <img src="{{ lead.featured_image }}" data-psg-cover="{{ lead.featured_image|cover_image_badge }}" alt="{{ lead.featured_image_alt or lead.title }}" fetchpriority="high">
                     {% else %}
                     <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
+                    {% endif %}
+                    {% if lead.has_video %}
+                    <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
                     {% endif %}
                 </a>
             </div>

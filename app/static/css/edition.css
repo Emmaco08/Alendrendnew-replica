@@ -547,3 +547,46 @@ html[data-theme=dark] .bbc-inline-rel-title { color: #F5F5F5; }
 html[data-theme=dark] .bbc-inline-rel-meta,
 html[data-theme=dark] .bbc-related-card-excerpt { color: #B8BCBF !important; }
 
+/* BBC Monochrome Video Indicator Pill & Responsive 16:9 Inline Video Player */
+.ed-lead-media,
+.ed-bbc-side-media,
+.ed-card-media,
+.bbc-cat-hero-img-wrap,
+.bbc-cat-side-thumb { position: relative; }
+
+.bbc-video-pill {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    background: rgba(0, 0, 0, 0.86);
+    color: #FFFFFF;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.story-video-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0A0A0A;
+    overflow: hidden;
+}
+.story-video-wrapper iframe,
+.story-video-wrapper video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+

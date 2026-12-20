@@ -103,12 +103,6 @@
 
     <!-- 1. Centered 720px BBC Article Header -->
     <header class="bbc-article-head">
-        <div class="bbc-article-kicker">
-            {% if article.is_breaking %}
-            <span class="ed-live-tag"><span class="bbc-live-ring"></span> Live</span>
-            {% endif %}
-        </div>
-
         <h1 class="bbc-article-headline">{{ article.title }}</h1>
 
         {% if article.subtitle %}
@@ -182,16 +176,17 @@
     <!-- 3. Centered 640px BBC Editorial Body Prose -->
     <div class="bbc-article-body" id="story-body">
 
-        {% if article.ai_summary or (article.ai_bullets and article.ai_bullets|length > 0) %}
+        {% set glance = article.clean_at_a_glance %}
+        {% if glance.summary or (glance.bullets and glance.bullets|length > 0) %}
         <div class="bbc-highlights">
             <span class="bbc-highlights-label">At a glance</span>
-            {% if article.ai_summary %}
-            <p class="bbc-highlights-lead">{{ article.ai_summary }}</p>
+            {% if glance.summary %}
+            <p class="bbc-highlights-lead">{{ glance.summary }}</p>
             {% endif %}
-            {% if article.ai_bullets and article.ai_bullets is iterable and article.ai_bullets is not string %}
+            {% if glance.bullets %}
             <ul class="bbc-highlights-list">
-                {% for bullet in article.ai_bullets %}
-                {% if bullet %}<li>{{ bullet }}</li>{% endif %}
+                {% for bullet in glance.bullets %}
+                <li>{{ bullet }}</li>
                 {% endfor %}
             </ul>
             {% endif %}
@@ -226,7 +221,7 @@
             {% else %}
             <figure class="bbc-inline-figure">
                 <div class="bbc-article-media-frame">
-                    <img src="{{ block.url }}" alt="{{ block.alt or '' }}" loading="lazy">
+                    <img src="{{ block.url }}" data-psg-cover="{{ block.url|cover_image_badge }}" alt="{{ block.alt or article.title }}" loading="lazy">
                     {% if block.credit %}<span class="bbc-credit-pill">{{ block.credit }}</span>{% endif %}
                 </div>
                 {% if block.caption %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}

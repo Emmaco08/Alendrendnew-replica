@@ -117,29 +117,65 @@ def audio():
 @main_bp.route('/')
 def index():
     """BBC broadcast front page with 1:2:1 hero, truly latest rail + distinct Most Read, Only from PSG features, dark Spotlight, and zero-repetition desks."""
-    from sqlalchemy import func
+    from datetime import timedelta
+    from sqlalchemy import and_, case, func, or_
     from app.utils.search import get_smart_related_stories
 
-    # 1. HERO TOP 3 (1 Center Lead + 2 Left Rail Cards): Breaking / Featured newest top stories
-    hero_top = (
+    now_utc = datetime.now(timezone.utc)
+    fresh_breaking_cutoff = now_utc - timedelta(hours=18)
+    is_fresh_breaking = and_(
+        Article.is_breaking == True,
+        Article.published_at >= fresh_breaking_cutoff,
+        or_(Article.breaking_until.is_(None), Article.breaking_until > now_utc),
+    )
+
+    # 1. HERO TOP 3 (1 Center Lead + 2 Left Secondary Hero Cards):
+    # Fresh active breaking (<18h) FIRST, then newest featured flagship stories — NEVER locked by stale 3-day-old stories!
+    hero_pool = (
         Article.query
         .filter(Article.status == 'published')
-        .filter(Article.is_featured == True)
-        .order_by(Article.is_breaking.desc(), Article.published_at.desc(), Article.id.desc())
-        .limit(3)
+        .filter(or_(Article.is_featured == True, is_fresh_breaking))
+        .order_by(
+            case((is_fresh_breaking, 1), else_=0).desc(),
+            Article.published_at.desc(),
+            Article.id.desc(),
+        )
+        .limit(18)
         .all()
     )
-    if len(hero_top) < 3:
-        seen_top = [a.id for a in hero_top]
-        filler_top = (
+    if len(hero_pool) < 6:
+        seen_pool = [a.id for a in hero_pool]
+        hero_pool.extend(
             Article.query
             .filter(Article.status == 'published')
-            .filter(~Article.id.in_(seen_top) if seen_top else True)
+            .filter(~Article.id.in_(seen_pool) if seen_pool else True)
             .order_by(Article.published_at.desc(), Article.id.desc())
-            .limit(3 - len(hero_top))
+            .limit(8)
             .all()
         )
-        hero_top.extend(filler_top)
+
+    # Pick Center Lead (#1 freshest breaking/featured with photo) + 2 distinct-desk Left Secondary Hero cards
+    hero_top = []
+    # Center Lead prefers a story with a real photograph
+    lead_pick = next((a for a in hero_pool if a.featured_image), hero_pool[0] if hero_pool else None)
+    if lead_pick:
+        hero_top.append(lead_pick)
+    used_hero_ids = {a.id for a in hero_top}
+    used_hero_cats = {a.category_id for a in hero_top if a.category_id}
+
+    # Left Hero Pair (2 slots beside lead): strongly prefer fresh stories with images from diverse desks
+    for pass_diverse in (True, False):
+        for cand in hero_pool:
+            if len(hero_top) >= 3:
+                break
+            if cand.id in used_hero_ids:
+                continue
+            if pass_diverse and (not cand.featured_image or (cand.category_id and cand.category_id in used_hero_cats)):
+                continue
+            hero_top.append(cand)
+            used_hero_ids.add(cand.id)
+            if cand.category_id:
+                used_hero_cats.add(cand.category_id)
 
     lead = hero_top[0] if hero_top else None
     left_stories = hero_top[1:3] if len(hero_top) > 1 else []
@@ -403,12 +439,27 @@ def category(slug):
     page = max(1, request.args.get('page', 1, type=int))
     per_page = 14
 
-    articles_query = (
-        Article.query
-        .filter(Article.status == 'published')
-        .filter(Article.category_id == category.id)
-        .order_by(Article.published_at.desc(), Article.id.desc())
-    )
+    if category.slug == 'videos':
+        from sqlalchemy import cast, or_, Text
+        articles_query = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(
+                or_(
+                    Article.category_id == category.id,
+                    cast(Article.content_blocks, Text).ilike('%"type": "video"%'),
+                    cast(Article.content_blocks, Text).ilike('%"type":"video"%'),
+                )
+            )
+            .order_by(Article.published_at.desc(), Article.id.desc())
+        )
+    else:
+        articles_query = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(Article.category_id == category.id)
+            .order_by(Article.published_at.desc(), Article.id.desc())
+        )
 
     total = articles_query.count()
 

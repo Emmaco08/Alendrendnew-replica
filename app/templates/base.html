@@ -125,7 +125,7 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='podcast-v4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='desk-v5') }}">
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -139,7 +139,7 @@
     {% if breaking_alert_text %}
     <div class="bbc-global-alert" role="region" aria-label="Breaking news alert">
         <div class="psg-container bbc-global-alert-inner">
-            <span class="bbc-global-alert-badge"><span class="bbc-live-ring"></span> Breaking</span>
+            <span class="bbc-global-alert-badge">Breaking</span>
             {% if breaking_alert_url %}
             <a href="{{ breaking_alert_url }}" class="bbc-global-alert-link">
                 <span>{{ breaking_alert_text }}</span>

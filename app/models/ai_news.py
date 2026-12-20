@@ -271,6 +271,22 @@ DEFAULT_AI_SOURCES = [
         'is_active': True,
         'is_default': True,
     },
+    {
+        'name': 'DW News (Video & World)',
+        'url': 'https://rss.dw.com/rdf/rss-en-all',
+        'region': 'international',
+        'category_slug': 'world',
+        'is_active': True,
+        'is_default': True,
+    },
+    {
+        'name': 'The Guardian — Video Reports',
+        'url': 'https://www.theguardian.com/video/rss',
+        'region': 'international',
+        'category_slug': 'videos',
+        'is_active': True,
+        'is_default': True,
+    },
 ]
 
 

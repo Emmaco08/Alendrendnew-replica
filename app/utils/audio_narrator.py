@@ -97,34 +97,38 @@ _SCALE_WORDS = {
     'k': 'thousand', 'thousand': 'thousand',
 }
 
-# Acronyms spoken letter-by-letter vs pronounceable agencies normalized to Title Case
+# Expand abbreviations that neural voices stumble on into crisp spoken English (NEVER add slow dots between letters!)
 _ACRONYM_MAP = {
-    'PSG': 'P. S. G.', 'CBN': 'C. B. N.', 'EFCC': 'E. F. C. C.', 'NNPC': 'N. N. P. C.',
-    'NNPCL': 'N. N. P. C. Limited', 'NFF': 'N. F. F.', 'FCT': 'F. C. T.',
-    'FG': 'Federal Government', 'UK': 'U. K.', 'US': 'U. S.', 'USA': 'U. S. A.',
-    'UN': 'U. N.', 'EU': 'E. U.', 'AU': 'African Union', 'IMF': 'I. M. F.',
-    'GDP': 'G. D. P.', 'CEO': 'C. E. O.', 'CFO': 'C. F. O.', 'AI': 'A. I.',
-    'VAT': 'V. A. T.', 'FX': 'foreign exchange', 'NGN': 'naira',
-    'USD': 'U. S. dollars', 'GBP': 'British pounds',
-    'NLC': 'N. L. C.', 'TUC': 'T. U. C.', 'PDP': 'P. D. P.', 'APC': 'A. P. C.',
-    'ADC': 'A. D. C.', 'LP': 'Labour Party', 'SSG': 'Secretary to the State Government',
-    'DSS': 'D. S. S.', 'NSCDC': 'Civil Defence Corps', 'CBCN': 'C. B. C. N.',
-    'NPFL': 'N. P. F. L.', 'PVCs': 'P. V. C.s', 'PVC': 'P. V. C.',
-    'NCDMB': 'Nigerian Content Board', 'NISO': 'N. I. S. O.',
-    'CNG': 'C. N. G.', 'LGA': 'local government area', 'LGAs': 'local government areas',
+    'NNPCL': 'NNPC Limited',
+    'FG': 'Federal Government',
+    'AU': 'African Union',
+    'FX': 'foreign exchange',
+    'NGN': 'naira',
+    'USD': 'US dollars',
+    'GBP': 'British pounds',
+    'LP': 'Labour Party',
+    'SSG': 'Secretary to the State Government',
+    'NSCDC': 'Civil Defence Corps',
+    'NCDMB': 'Nigerian Content Board',
+    'LGA': 'local government area',
+    'LGAs': 'local government areas',
 }
 _ACRONYM_RE = re.compile(r'\b(' + '|'.join(re.escape(k) for k in _ACRONYM_MAP) + r')\b')
 
-# Pronounceable all-caps Nigerian & global names normalized so neural TTS reads them as words, not letters
+# Pronounceable all-caps Nigerian & global names normalized so neural TTS reads them smoothly as words
 _SPOKEN_WORD_ACRONYMS = {
     'FESTAC': 'Festac', 'LASEMA': 'Lasema', 'NIPCO': 'Nipco', 'INEC': 'Inek',
-    'ASUU': 'Asuu', 'NANS': 'Nans', 'NYSC': 'N. Y. S. C.', 'AFCON': 'Afcon',
+    'ASUU': 'Asuu', 'NANS': 'Nans', 'AFCON': 'Afcon',
     'ECOWAS': 'Ecowas', 'NASS': 'National Assembly', 'YABATECH': 'Yabatech',
     'OPEC': 'Opec', 'NATO': 'Nato', 'UNESCO': 'Unesco', 'UNICEF': 'Unicef',
-    'NAFDAC': 'Nafdac', 'NIMASA': 'Nimasa', 'NDLEA': 'N. D. L. E. A.',
-    'WAEC': 'Waec', 'JAMB': 'Jamb', 'NECO': 'Neco', 'FIRS': 'F. I. R. S.',
+    'NAFDAC': 'Nafdac', 'NIMASA': 'Nimasa',
+    'WAEC': 'Waec', 'JAMB': 'Jamb', 'NECO': 'Neco',
 }
 _SPOKEN_WORD_RE = re.compile(r'\b(' + '|'.join(re.escape(k) for k in _SPOKEN_WORD_ACRONYMS) + r')\b')
+
+# Collapse dotted letter-by-letter acronyms (e.g. 'P. S. G.' -> 'PSG', 'A. I.' -> 'AI', 'U.S.' -> 'US')
+# so neural voices never insert 400ms full-stop pauses between letters!
+_DOTTED_ACRONYM_RE = re.compile(r'\b(?:[A-Z]\.\s*){2,5}(?=[A-Z]\b|\s|$|[,;!?])')
 
 _CREDIT_LINE_RE = re.compile(
     r'^\s*(?:reporting compiled and adapted by psg global media|photo via\b|credit:|image source:)',
@@ -142,10 +146,9 @@ def resolve_voice(voice_id: str | None) -> dict[str, str]:
 
 def select_podcast_duo(article=None) -> dict[str, Any]:
     """
-    Choose the most natural UK or US Multilingual HD conversational duo (zero stiff TTS).
+    Choose the most natural UK or US conversational neural duo (zero robotic TTS).
     - UK / European / Premier League stories -> Clara & Ryan (British studio voices)
-    - Nigerian / African / US / Global stories -> Maya & Liam or Emma & Brian (Multilingual HD
-      Copilot conversational voices that handle global & Nigerian names smoothly)
+    - Nigerian / African / US / Global stories -> Maya & Liam or Emma & Brian
     """
     if article is None:
         return PODCAST_DUOS['studio_hd']
@@ -184,7 +187,7 @@ def _clean_plain(text: str | None) -> str:
 
 
 def prepare_broadcast_text(text: str) -> str:
-    """Normalize currencies, Nigerian/global acronyms, and punctuation for natural spoken delivery."""
+    """Normalize currencies, titles, and acronyms for crisp, brisk, natural spoken delivery."""
     if not text:
         return ''
 
@@ -208,6 +211,10 @@ def prepare_broadcast_text(text: str) -> str:
         parts.append('naira')
         return ' '.join(parts)
 
+    def _collapse_dotted(m: re.Match) -> str:
+        letters = re.sub(r'[^A-Z]', '', m.group(0))
+        return letters + (' ' if m.group(0).endswith(' ') else '')
+
     out = _CURRENCY_RE.sub(_replace_currency, text)
     out = _NAIRA_PREFIX_RE.sub(_replace_naira_n, out)
     out = _STAGE_DIR_RE.sub(' ', out)
@@ -217,6 +224,7 @@ def prepare_broadcast_text(text: str) -> str:
     out = re.sub(r'\bSen\.\s+', 'Senator ', out)
     out = re.sub(r'\bHon\.\s+', 'Honourable ', out)
     out = re.sub(r'\bDr\.\s+', 'Doctor ', out)
+    out = _DOTTED_ACRONYM_RE.sub(_collapse_dotted, out)
     out = out.replace('—', ', ').replace('–', ' to ').replace('&', ' and ').replace('*', '')
     out = _SPOKEN_WORD_RE.sub(lambda m: _SPOKEN_WORD_ACRONYMS[m.group(1)], out)
     out = _ACRONYM_RE.sub(lambda m: _ACRONYM_MAP[m.group(1)], out)
@@ -425,6 +433,21 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
     return winner
 
 
+_OUTRO_VARIATIONS = [
+    "VARIED OUTRO STYLE: Wrap up warmly and naturally invite listeners who enjoyed this conversation to head over to the Audio section on PSG Global Media to keep listening to more two-host deep dives and our Daily Newsroom Show.",
+    "VARIED OUTRO STYLE: Finish with a friendly co-host exchange and casually mention that if listeners want to keep catching up hands-free while commuting or working, the Audio hub right here on PSG Global Media has plenty more episodes waiting.",
+    "VARIED OUTRO STYLE: Close like real friends wrapping up a lively studio session — invite listeners to drop their own take in the comments or share this episode with their group chat, then sign off warmly.",
+    "VARIED OUTRO STYLE: Wrap up with a quick lighthearted studio remark between the two hosts, recommend checking out the Audio part of the PSG Global Media website for more conversations like this one, and say a crisp goodbye.",
+    "VARIED OUTRO STYLE: End on a sharp, memorable closing reflection on what to watch next, thank listeners for hanging out with PSG Global Media, and point them to the Audio section if they want to keep listening.",
+    "VARIED OUTRO STYLE: Keep the goodbye breezy and authentic — tease that the newsroom will stay on top of every new twist across Nigeria and the world, and remind listeners they can always jump into the PSG Global Media Audio page anytime.",
+]
+
+
+def _pick_outro_direction(seed_key: str) -> str:
+    idx = int(hashlib.sha1((seed_key or 'psg').encode('utf-8')).hexdigest()[:8], 16) % len(_OUTRO_VARIATIONS)
+    return _OUTRO_VARIATIONS[idx]
+
+
 def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
     """Warm, human-style two-host fallback conversation if LLM is temporarily unavailable."""
     host_a = duo['A']['name']
@@ -452,7 +475,7 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
     turns = [
         {
             'speaker': 'A',
-            'text': f"Hey everyone, welcome back to the P. S. G. Global Media Podcast. I'm {host_a}, sitting in the studio with {host_b}, and we've got a big {cat_name} story everyone's talking about today.",
+            'text': f"Hey everyone, welcome back to the PSG Global Media Podcast. I'm {host_a}, sitting in the studio with {host_b}, and we've got a big {cat_name} story everyone's talking about today.",
         },
         {
             'speaker': 'B',
@@ -474,17 +497,20 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
         })
         turns.append({
             'speaker': 'B',
-            'text': f"That's the exact point people on X and across news feeds are debating. Some see it as a turning point, while sceptics are waiting to see whether promises actually translate into real action.",
+            'text': "That's the exact point people on X and across news feeds are debating. Some see it as a turning point, while sceptics are waiting to see whether promises actually translate into real action.",
         })
     if p4 and p4 != p2 and p4 != p3:
         turns.append({
             'speaker': 'A',
             'text': f"So where does this go next? {p4}",
         })
-    turns.append({
-        'speaker': 'B',
-        'text': f"We're definitely keeping a close eye on it, {host_a}. Thanks for hanging out with us on P. S. G. Global Media — catch you on the next episode.",
-    })
+    outros = [
+        f"We're definitely keeping a close eye on it, {host_a}. If you enjoyed this conversation, head over to the Audio section on PSG Global Media for more two-host deep dives and our Daily Newsroom Show — catch you there.",
+        f"Always a pleasure breaking it down with you, {host_a}. Drop your take in the comments or pass this episode along to your group chat, and we'll talk soon on PSG Global Media.",
+        f"Plenty more to watch here, {host_a}. If you want to keep listening hands-free, jump into the Audio hub on PSG Global Media anytime — thanks for hanging out with us.",
+    ]
+    outro_idx = int(getattr(article, 'id', 0) or 0) % len(outros)
+    turns.append({'speaker': 'B', 'text': outros[outro_idx]})
 
     return [{'speaker': t['speaker'], 'text': _ensure_sentence_end(prepare_broadcast_text(t['text']))} for t in turns if t['text'].strip()]
 
@@ -493,7 +519,7 @@ def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') 
     """
     Generate a rich, genuinely human 2.5–3.5 minute two-host studio podcast conversation
     (10–12 alternating turns, ~430–520 words) with warm introductions, authentic banter/wit,
-    personal perspectives, and discussion of what people are debating online/on social media.
+    personal perspectives, social-media debate, and varied natural studio endings.
     """
     source_prose = build_article_narration_script(article, mode='full')
     if not source_prose or len(source_prose.split()) < 12:
@@ -515,6 +541,8 @@ def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') 
     else:
         length_spec = '10 to 12 alternating turns (A, B, A, B...) totaling around 430 to 520 words (~2.5 to 3.5 minutes — rich and engaging, NOT rushed and NOT dragging).'
 
+    outro_note = _pick_outro_direction(f"{getattr(article, 'id', 0)}:{article.title}")
+
     sys_prompt = (
         "You are the showrunner for the flagship PSG Global Media Podcast — think BBC Newscast meets The Daily meets two sharp, charismatic human co-hosts.\n"
         f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, grounded co-host and analyst).\n"
@@ -523,9 +551,10 @@ def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') 
         f"1. REAL HUMAN INTRO: Open naturally by introducing yourselves — e.g. {host_a} welcoming listeners to PSG Global Media and introducing {host_b}, with a quick natural studio exchange before diving straight into the story. NEVER say 'Good morning' or 'Good evening' (listeners play at any hour) and NEVER use clichés like 'Let's unpack this', 'dive deep', 'it's a stark reminder', 'in today's fast-paced world', or 'time will tell'.\n"
         "2. DISCUSS, DON'T RECITE: Talk like two intelligent friends who just read the report and are breaking it down over coffee in the studio. Use natural contractions (that's, didn't, honestly, wait a second, right?), push back gently on each other, ask real questions.\n"
         "3. ONLINE & SOCIAL MEDIA PULSE + OPINIONS: Both hosts should give their own thoughtful, balanced takes AND talk naturally about how everyday people and social media timelines (X, WhatsApp groups, online commenters) are reacting and arguing on BOTH sides of the issue — without inventing fake tweets or fake numbers.\n"
-        "4. STAY 100% FACTUAL to the article for all news facts, names, dates, and quotes. Write out tricky symbols cleanly and spell pronounceable names naturally so UK/US voices read them effortlessly.\n"
-        f"5. LENGTH & RHYTHM: {length_spec} Vary turn lengths naturally — mix punchy 1-sentence reactions with richer 3-sentence reflections, ending with a warm, natural sign-off.\n"
-        "6. SPOKEN ENGLISH ONLY: NO markdown, NO asterisks, NO stage directions like [laughs] or (chuckles), NO bullet lists.\n"
+        "4. CRISP ACRONYMS & FACTS: Stay 100% factual to the article for all news facts, names, dates, and quotes. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US — NEVER P. S. G. or A. I.) so they are spoken briskly and naturally.\n"
+        f"5. LENGTH & RHYTHM: {length_spec} Vary turn lengths naturally — mix punchy 1-sentence reactions with richer 3-sentence reflections.\n"
+        f"6. {outro_note}\n"
+        "7. SPOKEN ENGLISH ONLY: NO markdown, NO asterisks, NO stage directions like [laughs] or (chuckles), NO bullet lists.\n"
         'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
     )
     usr_prompt = f"DESK: {cat_name}\nHEADLINE: {article.title}\n\nSOURCE FACTS:\n{source_prose[:4600]}"
@@ -545,7 +574,7 @@ def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_labe
     turns = [
         {
             'speaker': 'A',
-            'text': f"Hey everyone, welcome back to the P. S. G. Global Media Podcast. I'm {host_a}, joined in the studio by {host_b}, and we've got a packed lineup of top stories {show_scope}.",
+            'text': f"Hey everyone, welcome back to the PSG Global Media Podcast. I'm {host_a}, joined in the studio by {host_b}, and we've got a packed lineup of top stories {show_scope}.",
         },
         {
             'speaker': 'B',
@@ -580,7 +609,7 @@ def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_labe
     })
     turns.append({
         'speaker': 'B',
-        'text': "Always a pleasure. Thanks for listening to P. S. G. Global Media — stay sharp and we'll talk soon.",
+        'text': "Always a pleasure. If you enjoyed hanging out with us, jump into the Audio section right here on PSG Global Media for full deep-dive episodes on every big story — talk soon!",
     })
     return [{'speaker': t['speaker'], 'text': _ensure_sentence_end(prepare_broadcast_text(t['text']))} for t in turns]
 
@@ -588,8 +617,8 @@ def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_labe
 def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_label: str = '') -> list[dict[str, str]]:
     """
     Generate a flagship 3–4 minute multi-story studio podcast show where two charismatic
-    human hosts introduce themselves, joke naturally, and discuss the top 4–5 latest news
-    stories together — including opinions and online social-media debate on each topic!
+    human hosts introduce themselves, joke naturally, discuss the top 4–5 latest news stories
+    together with social-media debate, and close with varied natural studio outros.
     """
     if not articles:
         return []
@@ -606,6 +635,8 @@ def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_la
         body_snip = build_article_narration_script(art, mode='full')[:750]
         briefs.append(f"STORY {idx} [{cat}]: {title}\nSummary: {sub}\nKey Facts: {body_snip}")
 
+    outro_note = _pick_outro_direction(f"roundup:{desk_label}:{articles[0].id}")
+
     sys_prompt = (
         f"You are the executive producer of the '{show_title}', a lively, smart, human two-host daily news round-up show.\n"
         f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, funny, grounded co-host).\n\n"
@@ -613,9 +644,10 @@ def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_la
         f"1. WARM STUDIO INTRO: Open like real human podcasters — {host_a} and {host_b} introduce themselves naturally, share one quick lighthearted studio moment or relatable remark, and set up today's biggest stories. NEVER say 'Good morning' or 'Good evening'.\n"
         "2. SEAMLESS MULTI-STORY FLOW: Cover ALL the top stories provided below in one smooth, engaging conversation — transitioning naturally between topics (e.g. 'Alright, speaking of pressure on the ground, let's jump to...', 'Before we wrap, I have to get your take on...').\n"
         "3. BANTER, OPINIONS & SOCIAL MEDIA PULSE: Do NOT read headlines like a news bulletin! Have real back-and-forth opinions, light wit where appropriate (stay respectful on tragedies/explosions/deaths!), and weave in what everyday people and online social media timelines (X, WhatsApp groups, public reactions) are debating on each story.\n"
-        "4. ZERO AI CLICHÉS: Never say 'let's unpack', 'dive deep', 'stark reminder', 'it remains to be seen', or 'only time will tell'. Use natural contractions and conversational pacing.\n"
-        "5. LENGTH & CLOSING: Write 14 to 16 alternating turns (A, B, A, B...), with most turns containing 2–3 lively conversational sentences (~35–45 words per turn, totaling ~520 to 620 words, about 3 to 3.5 minutes). You MUST touch on ALL stories listed below AND finish the final 2 turns with a warm, complete human studio sign-off — never cut off mid-topic.\n"
-        "6. SPOKEN ENGLISH ONLY: No markdown, no stage directions like [laughs], no bullets.\n"
+        "4. ZERO AI CLICHÉS & CRISP ACRONYMS: Never say 'let's unpack', 'dive deep', 'stark reminder', 'it remains to be seen', or 'only time will tell'. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US — NEVER P. S. G. or A. I.) so they sound brisk and natural.\n"
+        f"5. LENGTH & CLOSING: Write 14 to 16 alternating turns (A, B, A, B...), with most turns containing 2–3 lively conversational sentences (~35–45 words per turn, totaling ~520 to 620 words, about 3 to 3.5 minutes). You MUST touch on ALL stories listed below AND finish the final 2 turns cleanly — never cut off mid-topic.\n"
+        f"6. {outro_note}\n"
+        "7. SPOKEN ENGLISH ONLY: No markdown, no stage directions like [laughs], no bullets.\n"
         'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
     )
     usr_prompt = "TODAY'S TOP STORIES TO DISCUSS ON THE SHOW:\n\n" + "\n\n---\n\n".join(briefs)
@@ -848,7 +880,7 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
     if not source_prose or len(source_prose) < 12:
         return {'ok': False, 'error': 'Story does not contain enough text for podcast discussion.'}
 
-    digest = hashlib.sha1(f"podcast-v4|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
+    digest = hashlib.sha1(f"podcast-v5|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
     safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
     object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
 
@@ -873,7 +905,7 @@ def get_or_generate_daily_roundup_audio(articles: list, desk_slug: str = '', des
     duo = PODCAST_DUOS['studio_hd']
     sig_parts = [f"{a.id}:{(a.title or '')[:60]}" for a in top_stories]
     safe_desk = re.sub(r'[^a-z0-9-]+', '-', (desk_slug or 'all').lower()).strip('-') or 'all'
-    digest = hashlib.sha1(f"roundup-v4|{duo['id']}|{safe_desk}|{'|'.join(sig_parts)}".encode('utf-8')).hexdigest()[:12]
+    digest = hashlib.sha1(f"roundup-v5|{duo['id']}|{safe_desk}|{'|'.join(sig_parts)}".encode('utf-8')).hexdigest()[:12]
     object_key = f"audio/podcast/roundup-{safe_desk}-{digest}.mp3"
 
     show_title = f"PSG {desk_name} Podcast Round-Up" if desk_name else "PSG Daily Newsroom Podcast"

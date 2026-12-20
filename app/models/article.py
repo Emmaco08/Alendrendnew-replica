@@ -115,6 +115,43 @@ class Article(db.Model):
 
         return list(public_story_blocks(self.content_blocks))
 
+    @property
+    def has_video(self) -> bool:
+        for b in (self.content_blocks or ()):
+            if isinstance(b, dict) and b.get('type') == 'video' and str(b.get('url') or '').strip():
+                return True
+        return False
+
+    @property
+    def is_active_breaking(self) -> bool:
+        if not self.is_breaking or not self.published_at:
+            return False
+        now = datetime.now(timezone.utc)
+        pub = self.published_at
+        if pub.tzinfo is None:
+            pub = pub.replace(tzinfo=timezone.utc)
+        if (now - pub).total_seconds() > 18 * 3600:
+            return False
+        if self.breaking_until:
+            bu = self.breaking_until
+            if bu.tzinfo is None:
+                bu = bu.replace(tzinfo=timezone.utc)
+            if bu <= now:
+                return False
+        return True
+
+    @property
+    def clean_at_a_glance(self) -> dict:
+        from app.utils.story_quality import build_clean_at_a_glance
+
+        return build_clean_at_a_glance(
+            headline=self.title,
+            subtitle=self.subtitle,
+            raw_summary=self.ai_summary,
+            raw_bullets=self.ai_bullets,
+            blocks=self.public_content_blocks,
+        )
+
     def update_searchable_text(self):
         """Extract all text from content_blocks for full-text search."""
         text_parts = [self.title or '', self.subtitle or '']

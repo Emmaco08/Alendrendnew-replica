@@ -71,18 +71,23 @@ def client(app):
 
 
 def test_broadcast_script_pronunciation_and_credit_stripping(app):
-    from app.utils.audio_narrator import build_article_narration_script, format_duration
+    from app.utils.audio_narrator import build_article_narration_script, format_duration, prepare_broadcast_text
 
     with app.app_context():
         art = Article.query.first()
         script = build_article_narration_script(art, mode='full')
-        assert 'C. B. N.' in script
+        # Crisp broadcast acronyms WITHOUT slow dotted pauses!
+        assert 'CBN' in script and 'C. B. N.' not in script
         assert '500 billion naira' in script
         assert '2.4 million dollars' in script
         assert 'Ada Okafor said: Liquidity stability remains our top priority.' in script
         assert 'Reporting compiled and adapted' not in script
         assert format_duration(165) == '2:45'
         assert format_duration(45) == '0:45'
+        # Collapses any dotted acronyms cleanly
+        crisp = prepare_broadcast_text('P. S. G. Global Media covers A. I. and U. K. markets.')
+        assert 'PSG' in crisp and 'AI' in crisp and 'UK' in crisp
+        assert 'P. S. G.' not in crisp and 'A. I.' not in crisp
 
 
 def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, app, monkeypatch):
@@ -93,7 +98,7 @@ def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, a
 
     def fake_dialogue(article, duo, mode='full'):
         return [
-            {'speaker': 'A', 'text': "Hey everyone, welcome back to P. S. G. Global Media. I'm Maya here with Liam."},
+            {'speaker': 'A', 'text': "Hey everyone, welcome back to PSG Global Media. I'm Maya here with Liam."},
             {'speaker': 'B', 'text': 'This five hundred billion naira window targets commercial lenders.'},
             {'speaker': 'A', 'text': 'People online are debating how quickly businesses feel the relief.'},
             {'speaker': 'B', 'text': 'Analysts expect calmer market conditions within weeks.'},
@@ -101,10 +106,10 @@ def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, a
 
     def fake_roundup(articles, duo, desk_label=''):
         return [
-            {'speaker': 'A', 'text': "Welcome to the P. S. G. Daily Newsroom Podcast. I'm Maya alongside Liam."},
-            {'speaker': 'B', 'text': 'Huge stories to unpack today across Nigeria and the global economy.'},
+            {'speaker': 'A', 'text': "Welcome to the PSG Daily Newsroom Podcast. I'm Maya alongside Liam."},
+            {'speaker': 'B', 'text': 'Huge stories to discuss today across Nigeria and the global economy.'},
             {'speaker': 'A', 'text': 'First up is the Central Bank liquidity move everyone on social media is debating.'},
-            {'speaker': 'B', 'text': 'Right, and here is what everyday citizens are really watching for next.'},
+            {'speaker': 'B', 'text': 'Right, and head over to the Audio section on PSG Global Media for more episodes.'},
         ]
 
     def fake_synth_podcast(turns, duo):
@@ -178,6 +183,10 @@ def test_bbc_podcast_ui_is_clean_minimal_with_roundup_on_home_and_zero_clutter(c
     assert 'PSG Daily Newsroom Podcast' in home_html
     # Homepage podcast player MUST NOT display a single news article headline link
     assert 'class="voice-title"' not in home_html
+    # 'Live' badge removed across entire public website
+    assert 'ed-live-tag' not in home_html
+    assert 'bbc-live-link' not in home_html
+    assert 'bbc-live-ring' not in home_html
 
     for path in ('/', '/audio', '/article/cbn-unveils-500bn-liquidity-plan'):
         res = client.get(path)
@@ -191,6 +200,8 @@ def test_bbc_podcast_ui_is_clean_minimal_with_roundup_on_home_and_zero_clutter(c
         assert '1 / 1' not in html
         assert '1 / 5' not in html
         assert 'Reporting compiled and adapted' not in html
+        assert 'ed-live-tag' not in html
+        assert 'bbc-live-ring' not in html
 
     audio_html = client.get('/audio').get_data(as_text=True)
     assert 'data-roundup="1"' in audio_html

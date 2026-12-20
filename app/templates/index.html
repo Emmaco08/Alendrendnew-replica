@@ -26,6 +26,9 @@
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
+                                {% if story.has_video %}
+                                <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                                {% endif %}
                             </div>
                             <div class="ed-bbc-side-body">
                                 <h2 class="ed-bbc-side-headline">{{ story.title }}</h2>
@@ -57,13 +60,11 @@
                                 {% else %}
                                 <div class="ed-media-placeholder"></div>
                                 {% endif %}
+                                {% if lead.has_video %}
+                                <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                                {% endif %}
                             </div>
                             <div class="ed-lead-body">
-                                {% if lead.is_breaking %}
-                                <div class="ed-kicker-row">
-                                    <span class="ed-live-tag"><span class="bbc-live-ring"></span> Live</span>
-                                </div>
-                                {% endif %}
                                 <h1 class="ed-lead-headline">{{ lead.title }}</h1>
                                 <p class="ed-lead-excerpt">{{ lead.get_excerpt(215) | safe }}</p>
                                 <div class="ed-meta-line">

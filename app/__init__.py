@@ -180,10 +180,13 @@ def create_app(config_name=None):
         cats = []
         settings = SiteSetting.get_all()
         try:
+            from datetime import timedelta
+            fresh_cutoff = now - timedelta(hours=18)
             breaking_raw = (
                 Article.query
                 .filter(Article.status == 'published')
                 .filter(Article.is_breaking == True)
+                .filter(Article.published_at >= fresh_cutoff)
                 .filter(Article.breaking_until.isnot(None))
                 .filter(Article.breaking_until > now)
                 .order_by(Article.published_at.desc())

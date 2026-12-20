@@ -373,3 +373,112 @@ def test_top_latest_news_ranked_ahead_of_stale_and_fluff():
     assert s_fresh > s_fluff + 30
     assert s_fresh > s_stale + 80
 
+
+def test_clean_at_a_glance_eliminates_ellipsis_kicker_and_duplicates():
+    from app.utils.story_quality import build_clean_at_a_glance, scrub_editorial_paragraph
+
+    assert scrub_editorial_paragraph("...Presidential Air Fleet commander advised against President's flight – Onanuga") == ''
+
+    blocks = [
+        {'type': 'paragraph', 'content': 'The African Democratic Congress has accused President Bola Tinubu of cancelling his Kano trip to avoid facing angry crowds.'},
+        {'type': 'paragraph', 'content': 'Presidential spokesperson Bayo Onanuga dismissed the claim, explaining that the Presidential Air Fleet commander advised against flying due to poor visibility.'},
+        {'type': 'paragraph', 'content': 'Party leaders in Kano said residents had waited hours at the airport before officials confirmed the visit would be rescheduled.'},
+        {'type': 'paragraph', 'content': 'Political analysts say the clash highlights intensifying northern campaigning ahead of the 2027 national elections.'},
+    ]
+    glance = build_clean_at_a_glance(
+        headline='ADC accuses Tinubu of dodging hostile Kano reception',
+        subtitle="...Presidential Air Fleet commander advised against President's flight – Onanuga",
+        raw_summary="...Presidential Air Fleet commander advised against President's flight – Onanuga",
+        raw_bullets=["...Presidential Air Fleet commander advised against President's flight – Onanuga"],
+        blocks=blocks,
+    )
+    assert glance['summary'] and not glance['summary'].startswith('...')
+    assert len(glance['bullets']) == 3
+    for b in glance['bullets']:
+        assert not b.startswith('...')
+        assert b != glance['summary']
+
+
+def test_anti_ad_multi_image_and_editorial_video_extraction():
+    from app.utils.ai_newsroom import _extract_editorial_images, _extract_editorial_video
+
+    html = """
+    <article>
+      <p>Lead reporting paragraph.</p>
+      <figure><img src="https://cdn.example.org/photos/hero-main.jpg" alt="Hero"><figcaption>Lead</figcaption></figure>
+      <div class="ad-unit"><img src="https://ads.example.org/banner-728x90.jpg" width="728" height="90" alt="Advertisement"></div>
+      <a href="https://doubleclick.net/click"><img src="https://cdn.example.org/photos/forex-promo.jpg" width="800" height="500" alt="Forex trading"></a>
+      <aside class="related-stories"><img src="https://cdn.example.org/photos/other-story.jpg" width="800" height="450" alt="Other story"></aside>
+      <figure><img src="https://cdn.example.org/photos/scene-second.jpg" width="1200" height="720" alt="Emergency crews inspect the site"><figcaption>Firefighters surveying the Lagos warehouse.</figcaption></figure>
+      <figure><img src="https://cdn.example.org/photos/scene-third.jpg" width="1000" height="660" alt="Governor addresses crowd"><figcaption>Officials speaking to affected residents.</figcaption></figure>
+      <iframe data-lazy-src="https://www.youtube.com/embed/3Yt__A3PDi8?rel=0"></iframe>
+    </article>
+    """
+    imgs = _extract_editorial_images(html, 'https://example.org/story', hero_url='https://cdn.example.org/photos/hero-main.jpg')
+    urls = [i['url'] for i in imgs]
+    assert urls == [
+        'https://cdn.example.org/photos/scene-second.jpg',
+        'https://cdn.example.org/photos/scene-third.jpg',
+    ]
+    assert imgs[0]['caption'] == 'Firefighters surveying the Lagos warehouse.'
+
+    vid = _extract_editorial_video(html, html, 'https://example.org/story')
+    assert vid == 'https://www.youtube.com/embed/3Yt__A3PDi8'
+
+
+def test_breaking_promotion_and_stale_breaking_never_locks_hero(app, client):
+    from datetime import datetime, timedelta, timezone
+    import time as _t
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.user import User
+    from app.utils.ai_newsroom import _resolve_placement
+
+    # 1. Urgent fresh breaking story promotes cleanly to breaking
+    tier, score, is_feat, is_pick, is_brk, brk_until = _resolve_placement(
+        {'title': 'Factory explosion kills 16 and displaces thousands near capital', 'importance_score': 83, 'placement': 'hero_lead'},
+        {'ai_smart_placement': '1', 'ai_breaking_threshold': '88', 'ai_hero_threshold': '76'},
+        site_ctx={'active_breaking_count': 0, 'hero_needs_refresh': True},
+        published_ts=_t.time() - 1200,
+    )
+    assert tier == 'breaking' and is_brk is True and is_feat is True and brk_until is not None
+
+    # 2. A 3-day-old breaking story MUST NOT hijack the homepage Center Lead over today's featured story
+    with app.app_context():
+        admin = User.query.filter_by(role='superadmin').first()
+        cat = Category.query.first()
+        now = datetime.now(timezone.utc)
+        old_brk = Article(
+            title='Stale 3-Day-Old Grid Collapse Headline',
+            slug='stale-3-day-old-grid-collapse',
+            content_blocks=[{'type': 'paragraph', 'content': 'Old breaking story from three days ago.'}],
+            status='published',
+            is_featured=True,
+            is_breaking=True,
+            breaking_until=None,
+            featured_image='https://cdn.example.org/old.jpg',
+            published_at=now - timedelta(days=3),
+            author_id=admin.id,
+            category_id=cat.id,
+        )
+        fresh_lead = Article(
+            title='Fresh Breaking Dispatch From Today Takes Center Lead',
+            slug='fresh-breaking-dispatch-today',
+            content_blocks=[{'type': 'paragraph', 'content': 'Brand new headline published minutes ago.'}],
+            status='published',
+            is_featured=True,
+            is_breaking=False,
+            featured_image='https://cdn.example.org/new.jpg',
+            published_at=now - timedelta(minutes=5),
+            author_id=admin.id,
+            category_id=cat.id,
+        )
+        db.session.add_all([old_brk, fresh_lead])
+        db.session.commit()
+
+    html = client.get('/').get_data(as_text=True)
+    assert '<h1 class="ed-lead-headline">Fresh Breaking Dispatch From Today Takes Center Lead</h1>' in html
+    assert 'ed-live-tag' not in html
+
+

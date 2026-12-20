@@ -29,11 +29,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import escape, unescape
+from html.parser import HTMLParser
 
 from slugify import slugify
 
 from app.utils.story_quality import (
-    EditorialReviewRequired, depth_gap, editorial_depth,
+    EditorialReviewRequired, build_clean_at_a_glance, depth_gap, editorial_depth,
     extract_jsonld_article_body, extract_readable_story,
     has_enough_source, prepare_ai_blocks, sanitize_polished_blocks,
     scrub_editorial_paragraph,
@@ -177,9 +178,9 @@ def _is_duplicate_title(candidate_title: str, existing_token_sets: list[set[str]
             continue
         inter = len(cand_tokens & ref)
         union = len(cand_tokens | ref)
-        if union > 0 and (inter / union) >= 0.50:
+        if union > 0 and (inter / union) >= 0.45:
             return True
-        if inter >= 4 and (inter / min(len(cand_tokens), len(ref))) >= 0.65:
+        if inter >= 3 and (inter / min(len(cand_tokens), len(ref))) >= 0.60:
             return True
     return False
 
@@ -252,15 +253,15 @@ def _strip_tags(html_text: str) -> str:
 
 
 _STUB_URL_RE = re.compile(
-    r"/(?:videos?|av|sounds?|podcasts?|iplayer|promoted|sponsored|gallery|photo-gallery|cartoons?)/",
+    r"/(?:av|sounds?|podcasts?|iplayer|promoted|sponsored|gallery|photo-gallery|cartoons?)/",
     re.I,
 )
 
 _TIER1_WIRE_SIGNALS = (
     "bbc news — top", "bbc news — world", "bbc news — africa", "bbc news — business", "bbc news — politics",
-    "channels tv", "the punch", "punch", "premium times", "vanguard", "arise news", "thisday",
+    "channels tv", "channels television", "the punch", "punch", "premium times", "vanguard", "arise news", "thisday",
     "cnn", "al jazeera", "the guardian", "sky news", "reuters", "associated press", "businessday",
-    "daily trust", "leadership", "nairametrics",
+    "daily trust", "leadership", "nairametrics", "dw news",
 )
 
 _TOP_STORY_KEYWORDS = (
@@ -533,6 +534,270 @@ def discover_source_items(source_url: str, limit: int = 10) -> list[dict]:
     return items
 
 
+_YT_ID_RE = re.compile(
+    r'(?:youtube(?:-nocookie)?\.com\\?/(?:embed\\?/|watch\?v=|shorts\\?/|live\\?/)|youtu\.be\\?/)([A-Za-z0-9_-]{11})',
+    re.I,
+)
+_VIMEO_RE = re.compile(r'https?://(?:player\.)?vimeo\.com/(?:video/)?(\d{6,12})', re.I)
+_DM_RE = re.compile(r'https?://(?:www\.|geo\.)?dailymotion\.com/(?:embed/)?video/([A-Za-z0-9]+)', re.I)
+_MP4_RE = re.compile(r'https?://[^\s"\'<>\\]+\.(?:mp4|webm)(?:\?[^\s"\'<>\\]*)?', re.I)
+
+_AD_IMAGE_URL_RE = re.compile(
+    r'(?:advert|adslot|ad-?unit|ad-?banner|ads/|/ad[-_/]|doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|'
+    r'sponsored|sponsor|promo|banner|leaderboard|skyscraper|300x250|728x90|160x600|320x50|970x250|'
+    r'logo|brand-?mark|favicon|apple-touch|icon|avatar|gravatar|author[-_]|profile[-_]|badge|emoji|'
+    r'pixel|tracker|tracking|spacer|1x1|blank\.|placeholder|loading|spinner|'
+    r'whatsapp|telegram|facebook|twitter|instagram|youtube|tiktok|share[-_]|social[-_]|'
+    r'forex|crypto|binary|bet9ja|sportybet|casino|gambl|subscribe|newsletter|app-?store|google-?play|'
+    r'place-?your-?ad|flyer|poster-?ad|\.svg(?:$|\?)|\.gif(?:$|\?)|^data:image)',
+    re.I,
+)
+_AD_IMAGE_TEXT_RE = re.compile(
+    r'\b(?:advert(?:isement)?|sponsored|promoted|forex|crypto|binary|betting|casino|whatsapp|telegram|'
+    r'download\s+(?:the\s+)?app|subscribe|newsletter|place\s+your\s+ad|logo|avatar|icon|share\s+on|'
+    r'read\s+also|related\s+news|click\s+here)\b',
+    re.I,
+)
+_NON_EDITORIAL_IMG_CONTAINER_RE = re.compile(
+    r'(?:^|[\s_-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?box|ad-?wrap|ad-?container|adsbygoogle|dfp|taboola|outbrain|mgid|'
+    r'sponsored|promoted|promo|recommendations|recommended|related|also-?read|read-?also|read-?more|more-?stories|more-?on|'
+    r'see-?also|trending|most-?read|popular-?posts|cookie|comment|newsletter|subscribe|signup|sign-?up|'
+    r'whatsapp|telegram|social|share|author|avatar|byline|tags|breadcrumb|widget|sidebar|nav|menu|header|footer|'
+    r'card-?list|next-?story|prev-?story|recirculation)(?:$|[\s_-])',
+    re.I,
+)
+
+
+def _normalize_image_stem(url: str) -> str:
+    """Return canonical filename stem without WordPress resize suffixes like -1200x630 or query params."""
+    try:
+        path = urllib.parse.urlsplit(url).path.lower()
+        base = path.rsplit("/", 1)[-1]
+        base = re.sub(r"-\d{2,4}x\d{2,4}(?=\.[a-z]+$)", "", base)
+        base = re.sub(r"\.[a-z0-9]+$", "", base)
+        return base
+    except Exception:
+        return ""
+
+
+def _extract_editorial_video(html: str, scope_html: str, article_url: str, fallback_video: str = "") -> str:
+    """Extract a real playable editorial video (YouTube, Vimeo, Dailymotion, or MP4) without picking ad/footer videos."""
+    def _clean_vid(raw_u: str) -> str:
+        u = unescape((raw_u or "").replace("\\/", "/")).strip()
+        if not u or any(b in u.lower() for b in ("doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain")):
+            return ""
+        m_yt = _YT_ID_RE.search(u)
+        if m_yt:
+            return f"https://www.youtube.com/embed/{m_yt.group(1)}"
+        m_vm = _VIMEO_RE.search(u)
+        if m_vm:
+            return f"https://player.vimeo.com/video/{m_vm.group(1)}"
+        m_dm = _DM_RE.search(u)
+        if m_dm:
+            return f"https://www.dailymotion.com/embed/video/{m_dm.group(1)}"
+        if re.search(r"\.(?:mp4|webm)(?:\?|$)", u, re.I):
+            return urllib.parse.urljoin(article_url, u)
+        return ""
+
+    if fallback_video:
+        c = _clean_vid(fallback_video)
+        if c:
+            return c
+
+    # 1. Search inside main <article>/<main> scope FIRST (iframes, lazy-loaded embeds, WordPress blocks, <video>)
+    for zone in (scope_html,):
+        if not zone:
+            continue
+        # Lazy or eager iframe embeds
+        for im in re.finditer(r'<iframe\b[^>]*(?:data-lazy-src|data-src|data-litespeed-src|src)=["\']([^"\']+)["\']', zone, flags=re.I):
+            c = _clean_vid(im.group(1))
+            if c:
+                return c
+        # Direct YouTube / Vimeo / Dailymotion links inside article body
+        for rx in (_YT_ID_RE, _VIMEO_RE, _DM_RE):
+            m = rx.search(zone)
+            if m:
+                c = _clean_vid(m.group(0))
+                if c:
+                    return c
+        # Direct HTML5 video/source MP4 inside article body
+        for vm in re.finditer(r'<(?:video|source)\b[^>]*(?:data-src|src)=["\']([^"\']+)["\']', zone, flags=re.I):
+            c = _clean_vid(vm.group(1))
+            if c:
+                return c
+
+    # 2. JSON-LD VideoObject embedUrl / contentUrl
+    for jm in re.finditer(r'"(?:embedUrl|contentUrl)"\s*:\s*"(https?:\\?/\\?/[^"]+)"', html, flags=re.I):
+        c = _clean_vid(jm.group(1))
+        if c:
+            return c
+
+    # 3. OpenGraph og:video metadata
+    for prop in ("og:video:secure_url", "og:video:url", "og:video"):
+        m = (
+            re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(prop)}["\'][^>]+content=["\']([^"\']+)["\']', html, flags=re.I)
+            or re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{re.escape(prop)}["\']', html, flags=re.I)
+        )
+        if m:
+            c = _clean_vid(m.group(1))
+            if c:
+                return c
+
+    # 4. Page-wide MP4/YouTube fallback for known broadcast/video news domains
+    host = urllib.parse.urlsplit(article_url).netloc.lower()
+    if any(d in host for d in ("arise.tv", "channelstv.com", "tvcnews.tv", "dw.com", "theguardian.com", "sky.com", "france24.com", "euronews.com")):
+        for rx in (_YT_ID_RE, _VIMEO_RE, _MP4_RE):
+            m = rx.search(html)
+            if m:
+                c = _clean_vid(m.group(0))
+                if c:
+                    return c
+
+    return ""
+
+
+class _EditorialImageExtractor(HTMLParser):
+    """Extract strictly editorial inline images from inside article prose, rejecting ads, banners, logos & related-story thumbs."""
+
+    def __init__(self, base_url: str, hero_url: str = ""):
+        super().__init__(convert_charrefs=True)
+        self.base_url = base_url
+        self.hero_url = (hero_url or "").strip()
+        self.hero_stem = _normalize_image_stem(self.hero_url)
+        self.stack: list[dict] = []
+        self.images: list[dict] = []
+        self.seen_urls: set[str] = {self.hero_url} if self.hero_url else set()
+        self.seen_stems: set[str] = {self.hero_stem} if self.hero_stem else set()
+        self._in_figure = False
+        self._fig_img_idx: int | None = None
+        self._caption_buf: list[str] = []
+
+    def _is_hidden_or_non_editorial(self) -> bool:
+        return any(f["blocked"] for f in self.stack)
+
+    def _in_risky_anchor(self) -> bool:
+        for f in reversed(self.stack):
+            if f["tag"] == "a":
+                href = (f.get("href") or "").lower()
+                if not href or href.startswith("#"):
+                    return False
+                # Allow lightbox links directly to an image file; block links to external ads or other stories
+                if re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", href):
+                    return False
+                return True
+        return False
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        adict = {k.lower(): (v or "") for k, v in attrs}
+        attr_blob = f"{adict.get('class', '')} {adict.get('id', '')} {adict.get('data-component', '')} {adict.get('role', '')}"
+        blocked = (
+            self._is_hidden_or_non_editorial()
+            or t in ("aside", "nav", "footer", "header", "form", "script", "style", "template", "noscript", "button", "svg")
+            or "hidden" in adict
+            or adict.get("aria-hidden") == "true"
+            or bool(_NON_EDITORIAL_IMG_CONTAINER_RE.search(attr_blob))
+        )
+
+        if t == "img":
+            if blocked or self._in_risky_anchor() or len(self.images) >= 4:
+                return
+            raw_src = (
+                adict.get("data-lazy-src")
+                or adict.get("data-original")
+                or adict.get("data-src")
+                or adict.get("src")
+                or ""
+            ).strip()
+            # Prefer largest candidate from srcset if present and clean
+            srcset = (adict.get("data-lazy-srcset") or adict.get("srcset") or "").strip()
+            if srcset and (not raw_src or raw_src.startswith("data:")):
+                parts = [p.strip().split()[0] for p in srcset.split(",") if p.strip()]
+                if parts:
+                    raw_src = parts[-1]
+            if not raw_src or raw_src.startswith("data:"):
+                return
+            full_url = urllib.parse.urljoin(self.base_url, unescape(raw_src))
+            if not full_url.startswith(("http://", "https://")):
+                return
+            if _AD_IMAGE_URL_RE.search(full_url):
+                return
+            alt = re.sub(r"\s+", " ", unescape(adict.get("alt") or "")).strip()
+            cls = adict.get("class") or ""
+            if _AD_IMAGE_TEXT_RE.search(alt) or _AD_IMAGE_URL_RE.search(cls):
+                return
+            # Check explicit HTML dimensions to eliminate small thumbs & standard ad banners
+            try:
+                w = int(re.sub(r"\D", "", adict.get("width") or "0") or 0)
+                h = int(re.sub(r"\D", "", adict.get("height") or "0") or 0)
+            except ValueError:
+                w, h = 0, 0
+            if (w and w < 360) or (h and h < 200):
+                return
+            if w and h:
+                ratio = w / float(h)
+                if ratio > 2.6 or ratio < 0.50:
+                    return
+                if 280 <= w <= 340 and 230 <= h <= 280:
+                    return
+            stem = _normalize_image_stem(full_url)
+            if full_url in self.seen_urls or (stem and len(stem) >= 6 and stem in self.seen_stems):
+                return
+            if "ichef.bbci.co.uk" in full_url:
+                full_url = re.sub(r"/news/\d+/", "/news/976/", full_url)
+            self.seen_urls.add(full_url)
+            if stem:
+                self.seen_stems.add(stem)
+            self.images.append({"url": full_url, "alt": alt[:180], "caption": ""})
+            if self._in_figure:
+                self._fig_img_idx = len(self.images) - 1
+            return
+
+        if t not in ("area", "base", "br", "col", "embed", "hr", "input", "link", "meta", "param", "source", "track", "wbr"):
+            self.stack.append({"tag": t, "blocked": blocked, "href": adict.get("href", "")})
+            if t == "figure" and not blocked:
+                self._in_figure = True
+                self._fig_img_idx = None
+                self._caption_buf = []
+            elif t == "figcaption" and self._in_figure and not blocked:
+                self._caption_buf = []
+
+    def handle_data(self, data):
+        if self._in_figure and any(f["tag"] == "figcaption" for f in self.stack):
+            self._caption_buf.append(data)
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t == "figcaption" and self._fig_img_idx is not None and self._caption_buf:
+            cap = re.sub(r"\s+", " ", unescape("".join(self._caption_buf))).strip()
+            if cap and not _AD_IMAGE_TEXT_RE.search(cap) and len(cap) <= 220:
+                self.images[self._fig_img_idx]["caption"] = cap
+            elif cap and _AD_IMAGE_TEXT_RE.search(cap):
+                # Caption reveals an advert or promo — drop the image!
+                self.images[self._fig_img_idx]["_drop"] = True
+            self._caption_buf = []
+        elif t == "figure":
+            self._in_figure = False
+            self._fig_img_idx = None
+            self._caption_buf = []
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i]["tag"] == t:
+                del self.stack[i:]
+                break
+
+
+def _extract_editorial_images(scope_html: str, article_url: str, hero_url: str = "", limit: int = 3) -> list[dict]:
+    if not scope_html:
+        return []
+    try:
+        parser = _EditorialImageExtractor(article_url, hero_url=hero_url)
+        parser.feed(scope_html)
+        parser.close()
+        return [img for img in parser.images if not img.get("_drop")][:limit]
+    except Exception:
+        return []
+
+
 def extract_story_details(
     article_url: str,
     fallback_title: str = "",
@@ -541,9 +806,10 @@ def extract_story_details(
     fallback_video: str = "",
     fallback_html: str = "",
 ) -> dict:
-    """Fetch source article page and extract clean prose, high-res hero image, and embedded video."""
+    """Fetch source article page and extract clean prose, high-res hero photo, verified extra editorial photos, and embedded video."""
     image_url = fallback_img or ""
     video_url = fallback_video or ""
+    extra_images: list[dict] = []
     title = fallback_title
     paragraphs = []
     quotes = []
@@ -563,21 +829,8 @@ def extract_story_details(
             title = og_title
 
         og_img = _meta("og:image") or _meta("twitter:image")
-        if og_img and not og_img.lower().endswith(".svg"):
+        if og_img and not og_img.lower().endswith(".svg") and not _AD_IMAGE_URL_RE.search(og_img):
             image_url = urllib.parse.urljoin(article_url, og_img)
-
-        if not video_url:
-            og_vid = _meta("og:video:secure_url") or _meta("og:video")
-            if og_vid and any(k in og_vid.lower() for k in ("youtube", "youtu.be", "vimeo", ".mp4")):
-                video_url = og_vid
-        if not video_url:
-            yt = re.search(r'https?://(?:www\.)?(?:youtube\.com/(?:embed|watch\?v=)|youtu\.be/)[A-Za-z0-9_\-?=]+', html)
-            if yt:
-                video_url = yt.group(0)
-        if not video_url:
-            mp4 = re.search(r'<video[^>]*>.*?<source[^>]+src=["\'](https?://[^"\']+\.mp4[^"\']*)["\']', html, flags=re.I | re.S)
-            if mp4:
-                video_url = unescape(mp4.group(1))
 
         scope = html
         art_m = re.search(r"<article\b[^>]*>(.*?)</article>", html, flags=re.I | re.S)
@@ -588,10 +841,14 @@ def extract_story_details(
             if main_m:
                 scope = main_m.group(1)
 
-        if not image_url:
-            img_m = re.search(r'<img[^>]+src=["\'](https?://[^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']', scope, flags=re.I)
-            if img_m:
-                image_url = unescape(img_m.group(1))
+        video_url = _extract_editorial_video(html, scope, article_url, fallback_video=video_url)
+
+        body_imgs = _extract_editorial_images(scope, article_url, hero_url=image_url, limit=3)
+        if not image_url and body_imgs:
+            image_url = body_imgs[0]["url"]
+            extra_images = body_imgs[1:3]
+        else:
+            extra_images = body_imgs[:3]
 
         paragraphs, quotes = extract_readable_story(html)
         page_words = sum(len(text.split()) for text, _ in paragraphs)
@@ -612,6 +869,10 @@ def extract_story_details(
             feed_words = sum(len(text.split()) for text, _ in feed_paras)
             if feed_words > page_words:
                 paragraphs, quotes = feed_paras, feed_quotes
+            if not video_url:
+                video_url = _extract_editorial_video(fallback_html, fallback_html, article_url)
+            if not extra_images:
+                extra_images = _extract_editorial_images(fallback_html, article_url, hero_url=image_url, limit=2)
         except Exception:
             pass
 
@@ -628,25 +889,49 @@ def extract_story_details(
         "source_kind": source_kind,
         "quote_evidence": quotes,
         "image_url": image_url,
+        "extra_images": extra_images,
         "video_url": video_url,
     }
 
 
-def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news") -> str:
-    """Download a source image and optimize/upload it to Cloudflare R2."""
+def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news", enforce_editorial_dims: bool = False) -> str:
+    """
+    Download a source image, verify pixel dimensions & aspect ratio when `enforce_editorial_dims=True`
+    (blocking ad banners, skyscrapers, IAB 300x250 boxes, and tiny icons/avatars), and upload to Cloudflare R2.
+    Returns "" if `enforce_editorial_dims=True` and the image fails anti-ad verification.
+    """
     if not image_url:
+        return ""
+    if enforce_editorial_dims and _AD_IMAGE_URL_RE.search(image_url):
         return ""
     try:
         from app.utils.r2_helper import is_r2_configured, upload_to_r2
         from werkzeug.datastructures import FileStorage
 
-        if not is_r2_configured():
-            return image_url
-
         raw, ctype = _http_get(image_url, timeout=11, max_bytes=6_000_000)
-        if not raw or len(raw) < 1200:
-            return image_url
-        if "text/html" in (ctype or "").lower():
+        if not raw or len(raw) < (4500 if enforce_editorial_dims else 1200):
+            return "" if enforce_editorial_dims else image_url
+        if "text/html" in (ctype or "").lower() or "svg" in (ctype or "").lower():
+            return "" if enforce_editorial_dims else image_url
+
+        if enforce_editorial_dims:
+            try:
+                from PIL import Image
+                with Image.open(io.BytesIO(raw)) as im:
+                    w, h = im.size
+                if w < 420 or h < 240:
+                    return ""
+                ratio = w / float(max(1, h))
+                # Reject leaderboard ad banners (728x90, 970x250, 320x50) & skyscrapers (160x600, 300x600)
+                if ratio > 2.65 or ratio < 0.48:
+                    return ""
+                # Reject standard IAB 300x250 medium-rectangle ad box
+                if 280 <= w <= 340 and 230 <= h <= 280:
+                    return ""
+            except Exception:
+                return ""
+
+        if not is_r2_configured():
             return image_url
 
         ext = "jpg"
@@ -658,36 +943,85 @@ def _mirror_image_to_r2(image_url: str, title_hint: str = "ai-news") -> str:
         fname = f"{slugify(title_hint, max_length=48) or 'news'}.{ext}"
         fs = FileStorage(stream=io.BytesIO(raw), filename=fname, content_type=ctype or "image/jpeg")
         res = upload_to_r2(fs, folder="ai-news", max_width=1400)
-        return res.get("url") or image_url
+        return res.get("url") or ("" if enforce_editorial_dims else image_url)
     except Exception:
-        return image_url
+        return "" if enforce_editorial_dims else image_url
+
+
+def _format_age_label(dt_val, now_utc: datetime) -> tuple[str, float]:
+    if not dt_val:
+        return "unknown age", 999.0
+    dt_u = dt_val if dt_val.tzinfo else dt_val.replace(tzinfo=timezone.utc)
+    hrs = max(0.0, (now_utc - dt_u).total_seconds() / 3600.0)
+    if hrs < 1.0:
+        return f"{max(1, int(hrs * 60))}m ago", hrs
+    if hrs < 24.0:
+        return f"{int(hrs)}h ago", hrs
+    return f"{int(hrs // 24)}d ago", hrs
 
 
 def _get_site_editorial_context() -> dict:
-    """Build a live snapshot of PSG Global Media's homepage & desks so the AI knows our site."""
+    """Build a live snapshot of PSG Global Media's homepage zones WITH ages so Desk AI actively compares & refreshes stale leads."""
+    from sqlalchemy import and_, case, or_
     from app.models.article import Article
     from app.models.category import Category
 
     now = datetime.now(timezone.utc)
+    fresh_cut = now - timedelta(hours=18)
+    is_fresh_brk = and_(
+        Article.is_breaking == True,
+        Article.published_at >= fresh_cut,
+        or_(Article.breaking_until.is_(None), Article.breaking_until > now),
+    )
+
     cats = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
     hero_rows = (
         Article.query
-        .filter(Article.status == "published", Article.is_featured == True)
-        .order_by(Article.published_at.desc())
-        .limit(5)
+        .filter(Article.status == "published", or_(Article.is_featured == True, is_fresh_brk))
+        .order_by(case((is_fresh_brk, 1), else_=0).desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(6)
         .all()
     )
     breaking_rows = (
         Article.query
-        .filter(Article.status == "published", Article.is_breaking == True, Article.breaking_until > now)
+        .filter(Article.status == "published", is_fresh_brk)
         .order_by(Article.published_at.desc())
         .limit(4)
         .all()
     )
+    only_psg_rows = (
+        Article.query
+        .filter(Article.status == "published", Article.content_type.in_(["feature", "article", "opinion"]))
+        .order_by(Article.published_at.desc())
+        .limit(3)
+        .all()
+    )
+
+    def _fmt_row(a) -> dict:
+        age_lbl, age_hrs = _format_age_label(a.published_at, now)
+        desk = a.category.name if a.category else "News"
+        return {"title": a.title, "desk": desk, "age": age_lbl, "age_hours": round(age_hrs, 1)}
+
+    hero_meta = [_fmt_row(a) for a in hero_rows]
+    center_lead = hero_meta[0] if hero_meta else None
+    left_pair = hero_meta[1:3] if len(hero_meta) > 1 else []
+
+    hero_stale = (
+        not center_lead
+        or center_lead["age_hours"] >= 10.0
+        or len(left_pair) < 2
+        or any(x["age_hours"] >= 12.0 for x in left_pair)
+    )
+
     return {
         "categories": [{"slug": c.slug, "name": c.name, "desc": c.description or ""} for c in cats],
         "current_hero": [a.title for a in hero_rows],
-        "current_breaking": [a.title for a in breaking_rows],
+        "center_lead": center_lead,
+        "left_hero_pair": left_pair,
+        "hero_needs_refresh": hero_stale,
+        "current_breaking": [f"{a.title} ({_format_age_label(a.published_at, now)[0]})" for a in breaking_rows],
+        "active_breaking_count": len(breaking_rows),
+        "only_from_psg": [f"{a.title} [{a.category.name if a.category else 'News'}]" for a in only_psg_rows],
     }
 
 
@@ -844,13 +1178,32 @@ def _call_nvidia_rewrite(
     raise RuntimeError(f"NVIDIA NIM generation failed: {last_err or 'provider time budget exhausted'}")
 
 
+_BREAKING_SIGNAL_WORDS = (
+    "breaking", "killed", "kills", "explosion", "earthquake", "declares state of emergency",
+    "state of emergency", "grid collapses", "nationwide blackout", "resigns", "resignation",
+    "arrested", "arrests former", "attack", "airstrike", "ceasefire", "verdict", "sentenced",
+    "rate cut", "rate hike", "devaluation", "plane crash", "fire destroys", "protests turn violent",
+    "subversion", "coup", "impeach", "assassination", "hostage", "massacre",
+)
+
+
 def _resolve_placement(
     ai_doc: dict,
     settings: dict,
     placement_override: str = "auto",
     breaking_already_in_batch: int = 0,
+    site_ctx: dict | None = None,
+    published_ts: float = 0.0,
+    has_image: bool = True,
 ) -> tuple[str, int, bool, bool, bool, datetime | None]:
-    """Compute final placement tier, score, and Article flags honoring guardrails."""
+    """
+    Compute final placement tier, score, and Article flags with live front-page awareness:
+    - Breaking News (84-100): fresh (<14h) high-impact crises/shocks (up to 2 per batch)
+    - Hero Lead & Left Hero Pair (74-83): major fresh front-page stories (auto-refreshes stale hero!)
+    - Only from PSG Global Media (content_type='feature'/'article'/'opinion')
+    - Must Read & Spotlight (64-73): high-interest dark band
+    - Standard (1-63): Latest right-rail wire & desk grids
+    """
     now = datetime.now(timezone.utc)
     try:
         score = max(1, min(100, int(ai_doc.get("importance_score") or 60)))
@@ -858,8 +1211,15 @@ def _resolve_placement(
         score = 60
 
     smart_on = settings.get("ai_smart_placement", "1") == "1"
-    brk_thresh = int(settings.get("ai_breaking_threshold") or 88)
-    hero_thresh = int(settings.get("ai_hero_threshold") or 76)
+    # Keep breaking threshold responsive (cap legacy 88 down to 84 so real breaking news isn't starved)
+    brk_thresh = min(84, int(settings.get("ai_breaking_threshold") or 84))
+    hero_thresh = min(74, int(settings.get("ai_hero_threshold") or 74))
+
+    ctx = site_ctx or {}
+    age_hrs = max(0.0, (time.time() - published_ts) / 3600.0) if published_ts > 0 else 4.0
+    is_fresh = age_hrs <= 14.0
+    title_low = str(ai_doc.get("title") or "").lower()
+    has_urgent_signal = any(w in title_low for w in _BREAKING_SIGNAL_WORDS)
 
     if placement_override and placement_override != "auto":
         tier = placement_override
@@ -867,11 +1227,27 @@ def _resolve_placement(
         tier = "standard"
     else:
         raw_tier = str(ai_doc.get("placement") or "standard").strip().lower()
-        if raw_tier == "breaking" and score >= brk_thresh and breaking_already_in_batch < 1:
+        # Deterministic breaking safeguard: genuinely urgent fresh breaking stories promote cleanly
+        if (
+            is_fresh
+            and has_urgent_signal
+            and breaking_already_in_batch < 2
+            and (
+                (raw_tier == "breaking" and score >= brk_thresh - 2)
+                or (score >= 82 and int(ctx.get("active_breaking_count", 0)) < 2)
+            )
+        ):
+            tier = "breaking"
+            score = max(score, 86)
+        elif raw_tier == "breaking" and score >= brk_thresh and breaking_already_in_batch < 2 and is_fresh:
             tier = "breaking"
         elif (raw_tier in ("breaking", "hero_lead")) and score >= hero_thresh:
             tier = "hero_lead"
-        elif raw_tier == "spotlight" or (65 <= score < hero_thresh):
+        elif is_fresh and has_image and ctx.get("hero_needs_refresh") and score >= 70:
+            # Automatically refresh stale Center Lead or Left Hero Pair so homepage hero never goes days old
+            tier = "hero_lead"
+            score = max(score, 76)
+        elif raw_tier == "spotlight" or (64 <= score < hero_thresh):
             tier = "spotlight"
         else:
             tier = "standard"
@@ -884,7 +1260,7 @@ def _resolve_placement(
     if tier == "breaking":
         is_breaking = True
         is_featured = True
-        hrs = max(2, min(12, int(ai_doc.get("breaking_hours") or 4)))
+        hrs = max(3, min(12, int(ai_doc.get("breaking_hours") or 6)))
         breaking_until = now + timedelta(hours=hrs)
     elif tier == "hero_lead":
         is_featured = True
@@ -895,10 +1271,17 @@ def _resolve_placement(
 
 
 def _enforce_breaking_cap(max_active_breaking: int = 4):
-    """Keep the live breaking news ticker sharp by expiring surplus breaking flags beyond cap."""
+    """Keep the breaking news ticker sharp by expiring surplus or stale (>18h) breaking flags."""
     from app.models.article import Article
 
     now = datetime.now(timezone.utc)
+    stale_cut = now - timedelta(hours=18)
+    # Expire any stale breaking flags older than 18h automatically
+    Article.query.filter(
+        Article.is_breaking == True,
+        Article.published_at < stale_cut,
+    ).update({"is_breaking": False, "breaking_until": None}, synchronize_session=False)
+
     active = (
         Article.query
         .filter(Article.status == "published", Article.is_breaking == True, Article.breaking_until > now)
@@ -919,12 +1302,6 @@ _DESK_KEYWORDS = {
     "entertainment": ("music", "afrobeats", "nollywood", "film", "movie", "actor", "actress", "album", "grammy", "concert", "celebrity", "festival", "netflix", "art", "culture", "fashion"),
     "world": ("ukraine", "russia", "gaza", "israel", "china", "europe", "uk", "united states", "un ", "united nations", "middle east", "iran", "france", "germany", "sudan", "congo", "africa"),
 }
-
-_BREAKING_SIGNAL_WORDS = (
-    "breaking", "killed", "explosion", "earthquake", "declares state of emergency",
-    "resigns", "arrested", "attack", "airstrike", "ceasefire", "verdict", "sentenced",
-    "rate cut", "rate hike", "devaluation", "crash", "assassination",
-)
 
 
 def _infer_desk_slug(text_blob: str, fallback_slug: str | None, valid_slugs: set[str]) -> str:
@@ -979,25 +1356,27 @@ def _build_verbatim_fallback_doc(
 
     lead_para = raw_paras[0] if raw_paras else headline
     lead_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", lead_para) if s.strip()]
-    subtitle = (lead_sents[0] if lead_sents else lead_para)[:240]
-    summary = " ".join(lead_sents[:2])[:360] if lead_sents else lead_para[:360]
+    subtitle = re.sub(r"^(?:\.{2,}|…)\s*", "", (lead_sents[0] if lead_sents else lead_para)).strip()[:240]
 
-    bullets = []
-    for p in raw_paras[:4]:
-        first_s = re.split(r"(?<=[.!?])\s+", p)[0].strip()
-        if 20 <= len(first_s) <= 170:
-            bullets.append(first_s)
-    if not bullets and lead_para:
-        bullets = [lead_para[:140]]
+    # Build distinct, zero-duplicate At a glance summary + 3 full-story takeaways
+    glance = build_clean_at_a_glance(
+        headline=headline,
+        subtitle=subtitle,
+        raw_summary=" ".join(lead_sents[:2])[:340] if lead_sents else "",
+        raw_bullets=[],
+        blocks=blocks,
+    )
 
     valid_slugs = {c["slug"].lower() for c in (site_ctx.get("categories") or []) if c.get("slug")}
     desk_slug = _infer_desk_slug(headline + " " + " ".join(raw_paras[:4]), fallback_cat_slug, valid_slugs)
 
     low_head = headline.lower()
     if any(w in low_head for w in _BREAKING_SIGNAL_WORDS):
-        score, placement = 82, "hero_lead"
-    elif len(raw_paras) >= 7:
-        score, placement = 72, "spotlight"
+        score, placement = 86, "breaking"
+    elif len(raw_paras) >= 8:
+        score, placement = 76, "hero_lead"
+    elif len(raw_paras) >= 5:
+        score, placement = 70, "spotlight"
     else:
         score, placement = 62, "standard"
 
@@ -1015,10 +1394,10 @@ def _build_verbatim_fallback_doc(
         "content_type": "news",
         "importance_score": score,
         "placement": placement,
-        "breaking_hours": 3,
+        "breaking_hours": 6,
         "placement_reason": f"Full {source_name} report placed in {desk_slug.title()} ({placement.replace('_', ' ')}).",
-        "summary": summary,
-        "bullets": bullets[:3],
+        "summary": glance["summary"],
+        "bullets": glance["bullets"],
         "tags": tags,
         "blocks": blocks,
     }
@@ -1036,14 +1415,11 @@ def _fine_tune_story(
     fallback_cat_slug: str | None = None,
 ) -> tuple[dict, str]:
     """
-    Desk AI v3.5 Editorial Rewriter with Automatic Clean Fallback:
-    1) Rewrites & enriches the FULL scrubbed source report in PSG Global Media's own vivid,
-       authoritative BBC journalistic voice — original phrasing, crisp context, structured
-       subheadings, authentic quotes, ZERO adverts or rival-site related links.
-    2) Educated on every PSG Global Media homepage zone (Breaking, Hero Lead, Only from PSG
-       Global Media [feature/article/opinion], Spotlight Dark Band, and Latest/Category Desks).
-    3) Only if every AI model fails or times out does it fall back cleanly to the scrubbed
-       word-for-word full source report so great journalism is NEVER skipped.
+    Desk AI v4.0 Editorial Rewriter with Live Front-Page Comparison & Automatic Clean Fallback:
+    1) Compares incoming story against the live Center Hero Lead, the 2 Left Secondary Hero Cards,
+       the Breaking Ticker, and Only from PSG Global Media (with ages!) so the front page stays fresh.
+    2) Produces spotless, non-duplicate 'At a glance' executive summary + 3 distinct takeaways.
+    3) Rewrites richly in PSG Global Media's BBC voice with zero adverts/junk/dangling headings.
     """
     source_text = (story.get("text") or "").strip()
     source_words = len(source_text.split())
@@ -1054,45 +1430,63 @@ def _fine_tune_story(
 
     models_to_try = [model_id] + [m for m in NVIDIA_RECOMMENDED_MODELS if m != model_id]
     desks_desc = "; ".join(f"{c['slug']} ({c['name']})" for c in site_ctx["categories"]) or "news (News)"
-    hero_list = " | ".join(site_ctx["current_hero"][:4]) or "None yet"
-    breaking_list = " | ".join(site_ctx["current_breaking"][:3]) or "None active"
+
+    cl = site_ctx.get("center_lead")
+    center_lead_desc = (
+        f"'{cl['title']}' [{cl['desk']}, {cl['age']}{' — STALE, NEEDS REPLACEMENT!' if cl['age_hours'] >= 10 else ''}]"
+        if cl else "EMPTY — nominate a strong lead!"
+    )
+    lp = site_ctx.get("left_hero_pair") or []
+    left_pair_desc = (
+        " | ".join(
+            f"#{i+1}: '{x['title']}' [{x['desk']}, {x['age']}{' — STALE' if x['age_hours'] >= 12 else ''}]"
+            for i, x in enumerate(lp)
+        )
+        or "EMPTY — nominate strong front-page stories!"
+    )
+    breaking_list = " | ".join(site_ctx.get("current_breaking") or []) or "EMPTY — nominate genuinely urgent breaking crises!"
+    only_psg_list = " | ".join(site_ctx.get("only_from_psg") or []) or "None yet"
 
     min_target_words = max(160, min(int(source_words * 0.72), 620))
     system_prompt = (
-        "You are the Senior Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
+        "You are the Chief Front-Page Editor and Senior Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
         "Nigeria's premier BBC-style international digital newsroom.\n\n"
         f"VOICE & STYLE: {tone or 'Authoritative, vivid, deeply readable BBC broadcast journalism.'}\n\n"
         f"NEWSROOM PLAYBOOK:\n{playbook}\n\n"
-        "PSG GLOBAL MEDIA HOMEPAGE ARCHITECTURE (ASSIGN ACCURATELY — ZERO GUESSING):\n"
+        "LIVE FRONT-PAGE SNAPSHOT (COMPARE THIS INCOMING STORY AGAINST EVERY SLOT BELOW!):\n"
         f"- Active News Desks (category_slug): {desks_desc}\n"
-        f"- Current Hero Headlines: {hero_list}\n"
-        f"- Current Breaking Ticker: {breaking_list}\n"
-        "- Homepage Zones & Content Types:\n"
-        "  1. 'breaking' (importance_score 88-100, content_type='news'): ONLY major breaking crises, attacks, disasters, urgent presidential/CBN/global shocks happening right now.\n"
-        "  2. 'hero_lead' (importance_score 76-87, content_type='news'): Top 3 Front-Page Lead stories (major national/global developments of the hour).\n"
-        "  3. 'only_from_psg' showcase (content_type='feature' or 'article' or 'opinion', placement='spotlight' or 'standard'): In-depth features, explainers, investigations, policy analyses, human-interest profiles, or commentary (500+ words). NEVER label routine short news updates as feature/opinion.\n"
-        "  4. 'spotlight' (importance_score 66-75, content_type='news' or 'feature'): Dark Spotlight & Must-Read band — compelling economy, diplomacy, tech, culture, or major sports stories.\n"
-        "  5. 'standard' (importance_score 1-65, content_type='news'): Timely beat dispatches that populate the right-rail 'Latest' feed, 4-column 'Latest News' strip, and their assigned desk.\n\n"
-        "EDITORIAL CRAFT RULES (ORIGINAL, RICH PSG JOURNALISM — NOT LAZY COPY-PASTE):\n"
-        "- REWRITE the report in PSG Global Media's own authoritative, crisp, vivid BBC journalistic prose. Use fresh sentence structure, sharper transitions, and clearer background context rather than copying the source word for word.\n"
+        f"- Current CENTER HERO LEAD (Slot #1 — largest top photo & headline): {center_lead_desc}\n"
+        f"- Current LEFT HERO PAIR (Slots #2 & #3 — the 2 prominent visual cards beside the lead): {left_pair_desc}\n"
+        f"- Current Active BREAKING TICKER (<18h): {breaking_list}\n"
+        f"- Current 'Only from PSG Global Media' (2 Feature/Analysis cards): {only_psg_list}\n\n"
+        "HOW TO ASSIGN HOMEPAGE PLACEMENT & CONTENT TYPE (COMPARE ACTIVELY — DO NOT BE PASSIVE!):\n"
+        "  1. 'breaking' (importance_score 84-100, breaking_hours 4-8, content_type='news'): Use for genuinely urgent, fresh national or major global breaking developments happening now — explosions, mass casualties, national grid collapse, violent protests/attacks, arrests of senior figures, major court verdicts, CBN/presidential economic shocks, major resignations, or major election results. If the Breaking Ticker is EMPTY and this is a major urgent news event, DO nominate 'breaking'!\n"
+        "  2. 'hero_lead' (importance_score 74-83, content_type='news'): Populates BOTH the Center Hero Lead AND the 2 prominent Left Secondary Hero Cards beside it! COMPARE against the Current Center Lead and Current Left Hero Pair above: if this story is fresher or more impactful for Nigerian & global readers than what is currently in those 3 hero slots (especially if any hero slot is >10h old or minor), assign 'hero_lead' so our front page stays commanding and current!\n"
+        "  3. 'only_from_psg' (content_type='feature' or 'article' or 'opinion', placement='spotlight' or 'standard'): In-depth features, explainers, investigations, policy analyses, or profiles (450+ words). Never tag brief routine updates as feature/opinion.\n"
+        "  4. 'spotlight' (importance_score 64-73, content_type='news' or 'feature'): Dark Must Read & Spotlight showcase — compelling economy, diplomacy, tech, culture, or major sport reporting.\n"
+        "  5. 'standard' (importance_score 1-63, content_type='news'): Timely beat coverage in the Right-Rail 'Latest' feed, 4-column 'Latest News' strip, and category desks.\n\n"
+        "MANDATORY 'AT A GLANCE' QUALITY RULES (ZERO MISTAKES, ZERO REPETITION):\n"
+        "- 'summary': Write 1–2 crisp, complete sentences (20–45 words) giving the full big-picture takeaway of the story. NEVER copy the headline, NEVER copy the subtitle word for word, NEVER start with '...' or a newspaper attribution fragment like '...commander advised – Onanuga'.\n"
+        "- 'bullets': Write EXACTLY 3 genuinely distinct, self-contained factual takeaways (10–25 words each) covering DIFFERENT angles: (1) core action/event, (2) key reaction/figure/impact, (3) context or what happens next. NEVER repeat 'summary' or repeat another bullet!\n\n"
+        "EDITORIAL CRAFT RULES (ORIGINAL, RICH PSG JOURNALISM):\n"
+        "- REWRITE the report in PSG Global Media's own authoritative, crisp, vivid BBC journalistic prose. Use fresh sentence structure, sharper transitions, and clear background context.\n"
         "- Preserve EVERY verified fact, name, title, timeline, location, figure, and authentic speaker quote from the source. Never invent facts, quotes, or statistics.\n"
         f"- DEPTH & RICHNESS: Write a complete, well-paced report of at least {min_target_words} words across clear paragraphs, with 2–3 descriptive subheadings (`heading` blocks) for stories over 350 words.\n"
-        "- STRICT ANTI-CONTAMINATION RULE: Completely IGNORE and EXCLUDE any scraped advertisements, forex/crypto/domain spam, 'Read also / Also read / Related stories / More on this story' teasers, WhatsApp/app download plugs, newsletter prompts, photo credits, or rival outlet promos.\n"
-        "- STRUCTURAL INTEGRITY: NEVER start with a heading, NEVER put two headings in a row, and NEVER end an article with a heading — every heading MUST be followed by at least 2 substantial paragraphs.\n"
-        "- Add a `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY for real speaker quotes present in the source.\n"
-        "- NEVER add credit footers like 'Reporting compiled and adapted by...'.\n"
+        "- STRICT ANTI-CONTAMINATION RULE: Completely IGNORE any scraped adverts, forex/crypto spam, 'Read also / Related stories' teasers, WhatsApp/app plugs, newsletter prompts, photo credits, or rival outlet promos.\n"
+        "- STRUCTURAL INTEGRITY: NEVER start with a heading, NEVER place two headings back-to-back, and NEVER end with a heading.\n"
+        "- Add a `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY for real speaker quotes in the source. NEVER add credit footers like 'Reporting compiled and adapted by...'.\n"
         "- Return ONLY valid JSON (no markdown fences) with exact keys:\n"
         "{\n"
         '  "title": "Original, sharp BBC-style headline in sentence case (55-100 chars)",\n'
-        '  "subtitle": "1-2 crisp sentences capturing the core significance",\n'
+        '  "subtitle": "1-2 crisp sentences capturing core significance (never starting with ...)",\n'
         '  "category_slug": "Exact matching slug from Active News Desks",\n'
         '  "content_type": "news | feature | article | opinion",\n'
         '  "importance_score": 78,\n'
         '  "placement": "breaking | hero_lead | spotlight | standard",\n'
-        '  "breaking_hours": 3,\n'
-        '  "placement_reason": "1-sentence editorial rationale explaining zone & desk fit",\n'
-        '  "summary": "Crisp 1-2 sentence At-a-Glance summary",\n'
-        '  "bullets": ["Key takeaway 1", "Key takeaway 2", "Key takeaway 3"],\n'
+        '  "breaking_hours": 6,\n'
+        '  "placement_reason": "1-sentence comparison explaining why this belongs in Breaking / Hero Lead / Left Hero Pair / Only from PSG / Spotlight / Desk",\n'
+        '  "summary": "Crisp 1-2 sentence executive At-a-Glance summary (distinct from headline, subtitle & bullets)",\n'
+        '  "bullets": ["Distinct factual takeaway 1", "Distinct factual takeaway 2", "Distinct factual takeaway 3"],\n'
         '  "tags": ["Tag1", "Tag2", "Tag3", "Tag4"],\n'
         '  "blocks": [\n'
         '    {"type": "paragraph", "content": "..."},\n'
@@ -1104,7 +1498,8 @@ def _fine_tune_story(
 
     user_prompt = (
         f"Source Desk: {source_name} ({source_region.upper()})\n"
-        f"Original Headline: {story.get('title', '')}\n\n"
+        f"Original Headline: {story.get('title', '')}\n"
+        f"Has Embedded Broadcast Video: {'YES' if story.get('video_url') else 'NO'}\n\n"
         f"CLEANED SOURCE REPORT (rewrite richly in PSG Global Media's own BBC voice):\n{source_text[:7800]}"
     )
 
@@ -1156,7 +1551,7 @@ def _fine_tune_story(
                 for b in polished
                 if b.get("type") in ("paragraph", "quote")
             )
-            min_acceptable = max(100, int(source_words * 0.50)) if source_words >= 180 else max(45, int(source_words * 0.55))
+            min_acceptable = max(100, int(source_words * 0.50)) if source_words >= 180 else max(35, int(source_words * 0.55))
             if polished and polished_words >= min_acceptable:
                 parsed["blocks"] = polished
                 return parsed, cand
@@ -1180,10 +1575,13 @@ def _persist_generated_story(
     placement_override: str = "auto",
     publish_mode: str | None = None,
     hero_img_override: str | None = None,
+    extra_images_override: list[dict] | None = None,
     breaking_already_in_batch: int = 0,
     trusted_polish: bool = False,
+    site_ctx: dict | None = None,
+    published_ts: float = 0.0,
 ) -> dict:
-    """Create Article + AIRunLog with R2 image mirroring, embedded video, and smart placement."""
+    """Create Article + AIRunLog with R2 hero & verified multi-image mirroring, embedded video, clean At-a-Glance, and smart placement."""
     from app.extensions import db
     from app.models.article import Article
     from app.models.ai_news import AIRunLog
@@ -1228,10 +1626,13 @@ def _persist_generated_story(
     if hero_img:
         media_tags.append("image")
 
+    # Insert verified embedded video near the top (after opening paragraph) so readers can watch immediately
     video_url = details.get("video_url") or ""
+    video_inserted_idx = -1
     if include_video and video_url:
+        video_inserted_idx = min(1, len(clean_blocks))
         clean_blocks.insert(
-            min(2, len(clean_blocks)),
+            video_inserted_idx,
             {
                 "type": "video",
                 "url": video_url,
@@ -1239,6 +1640,53 @@ def _persist_generated_story(
             },
         )
         media_tags.append("video")
+
+    # Weave up to 2 strictly anti-ad-verified inline editorial photos inside longer articles
+    if extra_images_override is not None:
+        verified_extra_imgs = list(extra_images_override)[:2]
+    else:
+        verified_extra_imgs = []
+        for idx_img, img_meta in enumerate(details.get("extra_images") or []):
+            if len(verified_extra_imgs) >= 2:
+                break
+            raw_u = (img_meta.get("url") or "").strip()
+            if not raw_u or raw_u == hero_img:
+                continue
+            mirrored = _mirror_image_to_r2(raw_u, f"{headline[:40]}-{idx_img+2}", enforce_editorial_dims=True)
+            if mirrored:
+                verified_extra_imgs.append({
+                    "url": mirrored,
+                    "alt": (img_meta.get("alt") or headline)[:180],
+                    "caption": (img_meta.get("caption") or "")[:200],
+                })
+
+    if verified_extra_imgs:
+        para_positions = [i for i, b in enumerate(clean_blocks) if b.get("type") == "paragraph"]
+        # Place inline photos after paragraph 3 and paragraph 7 (never right next to hero photo or video!)
+        target_para_slots = [2, 6]
+        inserted_offset = 0
+        for img_idx, img_item in enumerate(verified_extra_imgs):
+            if img_idx >= len(target_para_slots):
+                break
+            p_slot = target_para_slots[img_idx]
+            if len(para_positions) <= p_slot:
+                continue
+            pos = para_positions[p_slot] + 1 + inserted_offset
+            # Never split a heading from its paragraph or place right next to video
+            if pos > 0 and clean_blocks[pos - 1].get("type") in ("heading", "video"):
+                pos = min(len(clean_blocks), pos + 1)
+            img_block = {
+                "type": "image",
+                "url": img_item["url"],
+                "alt": img_item.get("alt") or headline[:180],
+                "credit": source_name,
+            }
+            if img_item.get("caption"):
+                img_block["caption"] = img_item["caption"]
+            clean_blocks.insert(pos, img_block)
+            inserted_offset += 1
+        if f"{len(verified_extra_imgs)} extra photos" not in media_tags:
+            media_tags.append(f"+{len(verified_extra_imgs)} photos")
 
     chosen_slug = (ai_doc.get("category_slug") or fallback_cat_slug or "news").lower().strip()
     cat_obj = cat_map.get(chosen_slug) or cat_map.get((fallback_cat_slug or "").lower()) or (cats[0] if cats else None)
@@ -1252,6 +1700,26 @@ def _persist_generated_story(
         settings,
         placement_override=placement_override,
         breaking_already_in_batch=breaking_already_in_batch,
+        site_ctx=site_ctx,
+        published_ts=published_ts,
+        has_image=bool(hero_img),
+    )
+
+    # Clean subtitle & guarantee mistake-free, zero-duplicate 'At a glance'
+    raw_sub = scrub_editorial_paragraph(ai_doc.get("subtitle") or "")
+    raw_sub = re.sub(r"^(?:\.{2,}|…)\s*", "", raw_sub).strip()
+    if not raw_sub and clean_blocks:
+        first_p = next((b.get("content", "") for b in clean_blocks if b.get("type") == "paragraph"), "")
+        first_s = re.split(r"(?<=[.!?])\s+", unescape(re.sub(r"<[^>]+>", "", first_p)))[0].strip()
+        raw_sub = first_s
+    clean_subtitle = raw_sub[:300]
+
+    glance = build_clean_at_a_glance(
+        headline=headline,
+        subtitle=clean_subtitle,
+        raw_summary=str(ai_doc.get("summary") or "").strip(),
+        raw_bullets=ai_doc.get("bullets") or [],
+        blocks=clean_blocks,
     )
 
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
@@ -1265,14 +1733,14 @@ def _persist_generated_story(
     article = Article(
         title=headline,
         slug=final_slug,
-        subtitle=str(ai_doc.get("subtitle") or "").strip()[:300],
+        subtitle=clean_subtitle,
         content_blocks=clean_blocks,
         content_type=ctype,
         featured_image=hero_img or None,
         featured_image_alt=headline[:220],
         featured_image_credit=source_name if hero_img else None,
-        ai_summary=str(ai_doc.get("summary") or "").strip()[:450],
-        ai_bullets=[str(x).strip() for x in (ai_doc.get("bullets") or []) if str(x).strip()][:4],
+        ai_summary=glance["summary"][:450] if glance["summary"] else None,
+        ai_bullets=glance["bullets"][:3],
         ai_tags=[str(x).strip() for x in (ai_doc.get("tags") or []) if str(x).strip()][:6],
         status="published" if auto_publish else "draft",
         is_featured=is_featured,
@@ -2072,7 +2540,7 @@ def _prepare_story_payload(
     mirror_r2: bool,
     flask_app=None,
 ) -> dict:
-    """Thread-safe worker: extract full source report, fine-tune with AI (or verbatim fallback), and mirror image to R2."""
+    """Thread-safe worker: extract full source report, video & verified extra editorial photos, fine-tune with AI, and mirror images to R2."""
     details = extract_story_details(
         item["url"],
         fallback_title=item.get("title", ""),
@@ -2082,8 +2550,9 @@ def _prepare_story_payload(
         fallback_html=item.get("feed_html", ""),
     )
     extracted_words = len((details.get("text") or "").split())
-    if extracted_words < 55:
-        raise ValueError("Source page had no readable article text (likely a video clip or login wall).")
+    min_words_needed = 35 if details.get("video_url") else 55
+    if extracted_words < min_words_needed:
+        raise ValueError("Source page had no readable article text (likely a login wall or stub).")
 
     ai_doc, used_model = _fine_tune_story(
         details,
@@ -2097,14 +2566,33 @@ def _prepare_story_payload(
         fallback_cat_slug=item.get("category_slug"),
     )
 
+    headline_hint = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:120]
     hero_img = details.get("image_url") or ""
-    if hero_img and mirror_r2:
-        headline_hint = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:120]
-        if flask_app is not None:
-            with flask_app.app_context():
-                hero_img = _mirror_image_to_r2(hero_img, headline_hint)
-        else:
+    extra_images_verified: list[dict] = []
+
+    def _mirror_all():
+        nonlocal hero_img
+        if hero_img and mirror_r2:
             hero_img = _mirror_image_to_r2(hero_img, headline_hint)
+        for idx_img, img_meta in enumerate(details.get("extra_images") or []):
+            if len(extra_images_verified) >= 2:
+                break
+            raw_u = (img_meta.get("url") or "").strip()
+            if not raw_u or raw_u == (details.get("image_url") or "") or raw_u == hero_img:
+                continue
+            mirrored = _mirror_image_to_r2(raw_u, f"{headline_hint[:40]}-{idx_img+2}", enforce_editorial_dims=True)
+            if mirrored:
+                extra_images_verified.append({
+                    "url": mirrored,
+                    "alt": (img_meta.get("alt") or headline_hint)[:180],
+                    "caption": (img_meta.get("caption") or "")[:200],
+                })
+
+    if flask_app is not None:
+        with flask_app.app_context():
+            _mirror_all()
+    else:
+        _mirror_all()
 
     return {
         "item": item,
@@ -2112,6 +2600,7 @@ def _prepare_story_payload(
         "ai_doc": ai_doc,
         "used_model": used_model,
         "hero_img": hero_img,
+        "extra_images": extra_images_verified,
     }
 
 
@@ -2278,7 +2767,7 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
             job.append_event(f"Skipped already-covered URL from {it.get('source_name', 'Wire')}.", "info")
             continue
 
-        if _is_duplicate_title(ai_doc.get("title", ""), recent_token_sets):
+        if _is_duplicate_title(ai_doc.get("title", ""), recent_token_sets) or _is_duplicate_title(it.get("title", ""), recent_token_sets):
             job.append_event(f"Skipped near-duplicate story from {it.get('source_name', 'Wire')}.", "info")
             continue
 
@@ -2296,8 +2785,11 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
                 placement_override=job.placement_override,
                 publish_mode=job.publish_mode,
                 hero_img_override=payload["hero_img"],
+                extra_images_override=payload.get("extra_images"),
                 breaking_already_in_batch=breaking_in_batch,
                 trusted_polish=True,
+                site_ctx=site_ctx,
+                published_ts=float(it.get("published_ts") or 0.0),
             )
 
             if it.get("source_id"):
@@ -2309,13 +2801,18 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
             job.created_articles = existing_created
             job.completed_count = len(existing_created)
             recent_token_sets.append(_title_tokens(art_info["title"]))
+            if it.get("title"):
+                recent_token_sets.append(_title_tokens(it["title"]))
             if art_info["placement"] == "breaking":
                 breaking_in_batch += 1
+                site_ctx["active_breaking_count"] = int(site_ctx.get("active_breaking_count", 0)) + 1
+            if art_info["placement"] in ("breaking", "hero_lead"):
+                site_ctx["hero_needs_refresh"] = False
 
             pl_lbl = art_info["placement"].replace("_", " ").upper()
             st_lbl = "Published" if art_info["status"] == "published" else "Draft"
             job.append_event(
-                f"[{pl_lbl} · {art_info['category']}] {st_lbl} ({art_info['word_count']}w): {art_info['title'][:78]}",
+                f"[{pl_lbl} · {art_info['category']}] {st_lbl} ({art_info['word_count']}w · {art_info.get('media', 'text')}): {art_info['title'][:72]}",
                 "success",
             )
             db.session.commit()

@@ -85,11 +85,20 @@ _DROP_PARAGRAPH_RE = re.compile(
 )
 
 
+_KICKER_ELLIPSIS_RE = re.compile(r'^(?:\.{2,}|…)\s*')
+
+
 def scrub_editorial_paragraph(text: str) -> str:
-    """Strip inline adverts, newsletter plugs, and rival-site related links from prose."""
+    """Strip inline adverts, newsletter plugs, rival-site related links, and broken sub-kickers from prose."""
     cleaned = _plain(text)
     if not cleaned:
         return ''
+    # Drop short Nigerian newspaper ellipsis sub-kickers (e.g. '...Presidential Air Fleet commander – Onanuga')
+    if _KICKER_ELLIPSIS_RE.match(cleaned):
+        stripped_k = _KICKER_ELLIPSIS_RE.sub('', cleaned).strip()
+        if len(_words(stripped_k)) <= 18 or re.search(r'[—–-]\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s*$', stripped_k):
+            return ''
+        cleaned = stripped_k
     if _NEWSROOM_CREDIT_RE.search(cleaned) or _DROP_PARAGRAPH_RE.search(cleaned):
         return ''
     # Remove glued ad markers like '...Nigeria.”AdvertisementAdvertisement'
@@ -569,4 +578,129 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
         clean.pop()
 
     return clean
+
+
+def _clean_glance_line(text: str | None) -> str:
+    """Clean one At-a-Glance summary or bullet line: no leading ellipses/bullets/kicker prefixes."""
+    if not text or not isinstance(text, str):
+        return ''
+    line = scrub_editorial_paragraph(text)
+    if not line:
+        return ''
+    line = re.sub(r'^(?:[•\-\*–—]+\s*|(?:BREAKING|JUST\s*IN|JUSTIN|UPDATE|WATCH|VIDEO)\s*:\s*)+', '', line, flags=re.I).strip()
+    line = _KICKER_ELLIPSIS_RE.sub('', line).strip()
+    if not line:
+        return ''
+    # Reject newspaper attribution fragments like 'Something happened – Onanuga'
+    if re.search(r'\s+[—–-]\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s*$', line) and len(_words(line)) < 16:
+        return ''
+    if line[-1] not in '.!?':
+        line = line.rstrip(',;:') + '.'
+    return line
+
+
+def _text_similar(a: str, b: str, threshold: float = 0.64) -> bool:
+    wa, wb = _words(a), _words(b)
+    if not wa or not wb:
+        return False
+    if wa == wb:
+        return True
+    sa, sb = set(wa), set(wb)
+    overlap = len(sa & sb) / max(1, min(len(sa), len(sb)))
+    if overlap >= 0.72:
+        return True
+    return SequenceMatcher(None, wa, wb, autojunk=False).ratio() >= threshold
+
+
+def build_clean_at_a_glance(
+    headline: str | None = '',
+    subtitle: str | None = '',
+    raw_summary: str | None = '',
+    raw_bullets=None,
+    blocks=None,
+) -> dict:
+    """
+    Produce a publication-grade BBC 'At a glance' package:
+    - `summary`: 1–2 crisp complete sentences capturing the whole story (never a broken fragment)
+    - `bullets`: 2–3 distinct, factual takeaways that NEVER repeat `summary`, `headline`, or each other
+    """
+    head_clean = _plain(headline or '')
+    sub_clean = _plain(subtitle or '')
+
+    # Collect clean candidate sentences across the article body (lead, middle, conclusion)
+    body_paras: list[str] = []
+    for b in (blocks or ()):
+        if isinstance(b, dict) and b.get('type') == 'paragraph':
+            p = scrub_editorial_paragraph(b.get('content'))
+            if p and len(_words(p)) >= 10:
+                body_paras.append(p)
+
+    body_sents: list[str] = []
+    for p in body_paras:
+        for s in re.split(r'(?<=[.!?])\s+', p):
+            sc = _clean_glance_line(s)
+            wc = len(_words(sc))
+            if 9 <= wc <= 38:
+                body_sents.append(sc)
+
+    # 1. Build clean executive summary
+    summary = _clean_glance_line(raw_summary)
+    if (
+        not summary
+        or len(_words(summary)) < 11
+        or (head_clean and _text_similar(summary, head_clean, threshold=0.82))
+    ):
+        # Synthesize clean executive lead from subtitle or first strong body sentence
+        cand_sum = _clean_glance_line(sub_clean) if len(_words(sub_clean)) >= 11 else ''
+        if not cand_sum and body_sents:
+            cand_sum = body_sents[0]
+            if len(body_sents) > 1 and len(_words(cand_sum)) < 18 and not _text_similar(cand_sum, body_sents[1]):
+                cand_sum = f"{cand_sum} {body_sents[1]}"
+        summary = cand_sum[:340]
+
+    # 2. Build 3 genuinely distinct bullet takeaways
+    bullets: list[str] = []
+    anchors = [x for x in (head_clean, summary) if x]
+
+    def _try_add_bullet(raw_item: str) -> bool:
+        b = _clean_glance_line(raw_item)
+        wc = len(_words(b))
+        if not (8 <= wc <= 34) or len(b) > 210:
+            return False
+        if any(_text_similar(b, ref, threshold=0.62) for ref in anchors):
+            return False
+        if any(_text_similar(b, prev, threshold=0.60) for prev in bullets):
+            return False
+        bullets.append(b)
+        return True
+
+    if isinstance(raw_bullets, (list, tuple)):
+        for item in raw_bullets:
+            if len(bullets) >= 3:
+                break
+            _try_add_bullet(str(item))
+
+    # Backfill distinct factual bullets spread across the article body (not just line 1!)
+    if len(bullets) < 3 and body_sents:
+        # Spread picks across start, middle, and later paragraphs for full-story coverage
+        n = len(body_sents)
+        ordered_idx = list(range(1, n)) + [0]
+        if n >= 6:
+            ordered_idx = [1, n // 3, (2 * n) // 3, 2, n - 2, n - 1] + [i for i in range(n) if i not in (1, n // 3, (2 * n) // 3, 2, n - 2, n - 1)]
+        for idx in ordered_idx:
+            if len(bullets) >= 3:
+                break
+            if 0 <= idx < n:
+                _try_add_bullet(body_sents[idx])
+
+    # Never display a box where summary is identical to subtitle and there are zero distinct bullets
+    if summary and sub_clean and _text_similar(summary, sub_clean, threshold=0.86) and bullets:
+        # If summary just echoes the standfirst directly above, let the 3 crisp bullets lead cleanly!
+        summary = ''
+
+    return {
+        'summary': summary[:380] if summary else '',
+        'bullets': bullets[:3],
+    }
+
 

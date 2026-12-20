@@ -28,13 +28,6 @@
                         <path d="M18 6L6 18M6 6l12 12"/>
                     </svg>
                 </button>
-
-                {% if breaking %}
-                <a href="{{ url_for('main.article', slug=breaking[0].slug) }}" class="bbc-live-link">
-                    <span class="bbc-live-ring" aria-hidden="true"></span>
-                    <span>Live</span>
-                </a>
-                {% endif %}
             </div>
 
             <!-- Center Brand: Pure Monochrome [P][S][G] 3-Square BBC Mark -->
@@ -232,14 +225,8 @@
                 {% endif %}
             </nav>
 
-            <!-- BBC Bottom Utility Links (Matches BBC's Weather / Newsletters / Watch Live footer inside drawer) -->
+            <!-- BBC Bottom Utility Links -->
             <div class="bbc-drawer-utilities">
-                {% if breaking %}
-                <a href="{{ url_for('main.article', slug=breaking[0].slug) }}" class="bbc-drawer-util bbc-drawer-util--live">
-                    <span class="bbc-live-ring" aria-hidden="true"></span>
-                    <span>Breaking Live</span>
-                </a>
-                {% endif %}
                 <a href="{{ url_for('main.subscribe') }}" class="bbc-drawer-util">Newsletters &amp; Briefings</a>
                 <a href="{{ url_for('main.about_us') }}" class="bbc-drawer-util">About {{ site_name }}</a>
                 <a href="{{ url_for('main.advertise') }}" class="bbc-drawer-util">Advertise With Us</a>
