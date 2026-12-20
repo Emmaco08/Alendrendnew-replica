@@ -651,8 +651,9 @@ html[data-theme=dark] .bbc-related-card-excerpt { color: #B8BCBF !important; }
 .bbc-sec-page .bbc-topic-eyebrow + .bbc-sec-title { margin-top: 6px; }
 .bbc-sec-page .bbc-sec-title { margin: 16px 0 6px; }
 .bbc-topic-desc {
-    margin: 0 0 18px;
+    margin: 0 auto 18px;
     max-width: 680px;
+    text-align: center;
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.48;

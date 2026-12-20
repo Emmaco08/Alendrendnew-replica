@@ -519,6 +519,11 @@ def category(slug):
 
     articles = articles_query.limit(per_page).offset((page - 1) * per_page).all()
 
+    if page == 1 and len(articles) > 1 and not articles[0].featured_image:
+        with_img_idx = next((i for i, a in enumerate(articles) if a.featured_image), None)
+        if with_img_idx is not None:
+            articles.insert(0, articles.pop(with_img_idx))
+
     if page == 1 and articles:
         lead = articles[0]
         hero_right = articles[1:4]
