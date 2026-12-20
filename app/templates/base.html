@@ -222,7 +222,7 @@
     <script src="{{ url_for('static', filename='js/main.js', v='reader-2') }}"></script>
     <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v10') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-12') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-13') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

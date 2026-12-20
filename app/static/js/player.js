@@ -110,7 +110,7 @@
         audioCache.delete(key);
         if (inflight.has(key)) return inflight.get(key);
 
-        const p = fetchWithTimeout(url, 32000)
+        const p = fetchWithTimeout(url, 45000)
             .then(async res => {
                 const data = await res.json();
                 if (!res.ok || !data.ok || !data.audio_url) {

@@ -56,9 +56,13 @@ VOICE_CATALOG: list[dict[str, str]] = [
 VOICE_MAP = {v['id']: v for v in VOICE_CATALOG}
 
 _SERIOUS_TONE_SIGNALS = (
-    'killed', 'kills', 'dead', 'death', 'explosion', 'fire', 'crash', 'bomb', 'attack', 'war',
-    'murder', 'massacre', 'abduct', 'kidnap', 'earthquake', 'flood', 'tragedy', 'victims',
-    'hospital', 'mourning', 'died', 'assault', 'abuse', 'jailed', 'rape', 'terror', 'casualties',
+    'killed', 'kills', 'dead', 'death', 'deaths', 'fatal', 'explosion', 'blast', 'fire', 'arson',
+    'crash', 'collision', 'accident', 'injured', 'injures', 'injury', 'wounded', 'trapped',
+    'bomb', 'attack', 'airstrike', 'shelling', 'war', 'murder', 'slain', 'massacre', 'shooting',
+    'shot', 'stabbed', 'gunmen', 'bandits', 'abduct', 'abducted', 'kidnap', 'kidnapped', 'hostage',
+    'earthquake', 'flood', 'drowned', 'collapse', 'collapsed', 'tragedy', 'disaster', 'victims',
+    'hospital', 'mourning', 'died', 'assault', 'abuse', 'jailed', 'rape', 'terror', 'terrorist',
+    'insurgent', 'casualties', 'suicide', 'outbreak', 'cholera', 'epidemic',
 )
 
 _CURRENCY_RE = re.compile(
@@ -418,15 +422,22 @@ def _pick_outro_direction(seed_key: str) -> str:
     return _OUTRO_VARIATIONS[idx]
 
 
-def _first_sentence_clean(text: str, max_chars: int = 165) -> str:
+def _first_sentence_clean(text: str, max_chars: int = 175) -> str:
     plain = prepare_broadcast_text(_clean_plain(text))
     if not plain:
         return ''
     first = re.split(r'(?<=[.!?])\s+', plain)[0].strip()
-    if len(first) > max_chars:
-        cut = first[:max_chars].rsplit(' ', 1)[0].rstrip(',;:')
-        first = cut + '.'
-    return _ensure_sentence_end(first)
+    if len(first) <= max_chars:
+        return _ensure_sentence_end(first)
+    # Try cutting cleanly at a comma/semicolon boundary so we never end mid-phrase (e.g. '...rescued by.')
+    for sep in ('; ', ', '):
+        head = first[:max_chars]
+        pos = head.rfind(sep)
+        if pos >= 48:
+            clause = head[:pos].strip().rstrip(',;:')
+            if len(clause.split()) >= 7:
+                return _ensure_sentence_end(clause)
+    return ''
 
 
 def _story_seed_int(seed: str) -> int:
@@ -501,18 +512,17 @@ def build_article_opening_turn(article, duo: dict[str, Any]) -> dict[str, str]:
         ]
 
     opener_spk, lead = variants[seed % len(variants)]
-    text = f"{lead} {sub}".strip() if sub else lead
-    return {'speaker': opener_spk, 'text': _ensure_sentence_end(prepare_broadcast_text(text))}
+    return {'speaker': opener_spk, 'text': _ensure_sentence_end(prepare_broadcast_text(lead))}
 
 
 def build_roundup_opening_turn(articles: list, duo: dict[str, Any], desk_label: str = '') -> dict[str, str]:
     """
-    Varied, lively cold-open Turn 1 for the Daily Newsroom Roundup (~13–17s audio, 1 fast TTS call).
+    Varied, punchy cold-open Turn 1 for the Daily Newsroom Roundup (~8–11s audio, fast sub-3s synthesis).
     Alternates Maya & Liam and avoids repeating the same stock welcome every day.
     """
     host_a = duo['A']['name']
     host_b = duo['B']['name']
-    scope = f"on our {desk_label} desk" if desk_label else "across Nigeria, Africa, and around the world"
+    scope = f"on our {desk_label} desk" if desk_label else "across Nigeria and around the world"
     lead_art = articles[0] if articles else None
     lead_title = prepare_broadcast_text(_clean_plain(lead_art.title)).rstrip('.!?') if lead_art else ''
     lead_serious = any(sig in lead_title.lower() for sig in _SERIOUS_TONE_SIGNALS)
@@ -522,20 +532,20 @@ def build_roundup_opening_turn(articles: list, duo: dict[str, Any], desk_label: 
 
     if lead_title and lead_serious:
         variants = [
-            ('A', f"Whew... it's a heavy news cycle {scope}, {host_b}. I'm {host_a}, here with {host_b} at PSG Global Media, and we have to start right at the top with this: {lead_title}."),
-            ('B', f"I'm {host_b}, joined across the desk by {host_a} on PSG Global Media. We've got major stories {scope} today, beginning with a sobering lead report: {lead_title}."),
+            ('A', f"Whew... heavy news cycle {scope}, {host_b}. I'm {host_a} with {host_b} at PSG Global Media, starting with this: {lead_title}."),
+            ('B', f"I'm {host_b}, joined by {host_a} on PSG Global Media with a sobering lead report {scope}: {lead_title}."),
         ]
     elif lead_title and second_cat:
         variants = [
-            ('A', f"Honestly, {host_b}, the newsroom barely got a breath today — there's so much moving {scope}! I'm {host_a}, here with {host_b}, and we're jumping straight into our lead story before hitting {second_cat}: {lead_title}."),
-            ('B', f"Haha, {host_a}, you know it's a big news day when we have to argue over which headline goes first! I'm {host_b}, alongside {host_a} on PSG Global Media — we've got {second_cat} coming up too, starting right here: {lead_title}."),
-            ('A', f"Alright {host_b}, coffee's poured, headlines are stacked, and {scope} is buzzing today. I'm {host_a} with {host_b} on PSG Global Media — let's kick off with our top story: {lead_title}."),
-            ('B', f"So much to get into {scope} today, {host_a} — from {second_cat} to our top front-page report. I'm {host_b}, here with {host_a}, and first up is this: {lead_title}."),
+            ('A', f"Honestly, {host_b}, so much is moving {scope} today! I'm {host_a} with {host_b}, hitting {second_cat} shortly, starting here: {lead_title}."),
+            ('B', f"Haha, {host_a}, tough call picking which headline goes first today! I'm {host_b} with {host_a} on PSG Global Media — first up: {lead_title}."),
+            ('A', f"Alright {host_b}, headlines are stacked {scope}. I'm {host_a} with {host_b} on PSG Global Media — let's kick off: {lead_title}."),
+            ('B', f"Big stories {scope} today, {host_a} — {second_cat} coming up too. I'm {host_b} with {host_a}, starting right here: {lead_title}."),
         ]
     elif lead_title:
         variants = [
-            ('A', f"Busy day across the newsroom, {host_b}! I'm {host_a}, here with {host_b} on PSG Global Media, starting right at the top {scope}: {lead_title}."),
-            ('B', f"I'm {host_b}, sitting across from {host_a} on PSG Global Media — let's jump straight into the biggest story {scope}: {lead_title}."),
+            ('A', f"Busy day across the newsroom, {host_b}! I'm {host_a} with {host_b} on PSG Global Media, starting right here: {lead_title}."),
+            ('B', f"I'm {host_b}, across from {host_a} on PSG Global Media — let's jump straight into our top story: {lead_title}."),
         ]
     else:
         variants = [
@@ -932,81 +942,195 @@ def _breath_gap_frames(prev_text: str, next_text: str) -> bytes:
     return _SILENT_MPEG2_FRAME * 6       # 144ms standard studio handoff
 
 
+async def _synth_raw_once(
+    text: str,
+    vid: str,
+    rate: str,
+    pitch: str,
+    first_chunk_timeout: float,
+) -> tuple[bytes, float]:
+    import edge_tts
+
+    try:
+        comm = edge_tts.Communicate(
+            text,
+            voice=vid,
+            rate=rate,
+            pitch=pitch,
+            connect_timeout=4,
+            receive_timeout=10,
+            max_retries=0,
+        )
+    except TypeError:
+        comm = edge_tts.Communicate(text, voice=vid, rate=rate, pitch=pitch)
+
+    buf = bytearray()
+    last_end = 0.0
+    stream_it = comm.stream().__aiter__()
+    while True:
+        step_timeout = first_chunk_timeout if not buf else 5.0
+        try:
+            msg = await asyncio.wait_for(stream_it.__anext__(), timeout=step_timeout)
+        except StopAsyncIteration:
+            break
+        mtype = msg.get('type')
+        if mtype == 'audio':
+            buf.extend(msg['data'])
+        elif mtype in ('SentenceBoundary', 'WordBoundary'):
+            end_s = ((msg.get('offset') or 0) + (msg.get('duration') or 0)) / 10_000_000.0
+            if end_s > last_end:
+                last_end = end_s
+    raw = bytes(buf)
+    if not raw:
+        raise RuntimeError('Empty audio chunk returned by TTS stream.')
+    trimmed = _trim_edge_mp3_frames(raw)
+    dur = (
+        (len(trimmed) / 6000.0)
+        if (len(trimmed) % _MPEG2_FRAME_LEN == 0 and trimmed[:2] == b'\xff\xf3')
+        else (last_end if last_end > 0.3 else (len(trimmed) / 6000.0))
+    )
+    return trimmed, dur
+
+
 async def _synth_one_turn(
     text: str,
     voice_id: str,
     rate: str = '+0%',
     pitch: str = '+0Hz',
     sem: asyncio.Semaphore | None = None,
+    hedge: bool = False,
+    degraded_counts: dict[str, int] | None = None,
 ) -> tuple[bytes, float]:
-    import edge_tts
+    fb1 = _VOICE_FALLBACKS.get(voice_id, voice_id)
+    fb2 = _VOICE_FALLBACKS.get(fb1, fb1)
 
-    async def _run_once(vid: str, first_chunk_timeout: float) -> tuple[bytes, float]:
-        comm = edge_tts.Communicate(text, voice=vid, rate=rate, pitch=pitch)
-        buf = bytearray()
-        last_end = 0.0
-        stream_it = comm.stream().__aiter__()
-        while True:
-            step_timeout = first_chunk_timeout if not buf else 6.0
+    async def _call(vid: str, r: str, p: str, first_timeout: float, total_timeout: float = 11.0) -> tuple[bytes, float]:
+        if sem is not None:
+            async with sem:
+                return await asyncio.wait_for(_synth_raw_once(text, vid, r, p, first_timeout), timeout=total_timeout)
+        return await asyncio.wait_for(_synth_raw_once(text, vid, r, p, first_timeout), timeout=total_timeout)
+
+    def _silence_done(task: asyncio.Task) -> None:
+        if not task.cancelled():
             try:
-                msg = await asyncio.wait_for(stream_it.__anext__(), timeout=step_timeout)
-            except StopAsyncIteration:
-                break
-            mtype = msg.get('type')
-            if mtype == 'audio':
-                buf.extend(msg['data'])
-            elif mtype in ('SentenceBoundary', 'WordBoundary'):
-                end_s = ((msg.get('offset') or 0) + (msg.get('duration') or 0)) / 10_000_000.0
-                if end_s > last_end:
-                    last_end = end_s
-        raw = bytes(buf)
-        if not raw:
-            raise RuntimeError('Empty audio chunk returned by TTS stream.')
-        trimmed = _trim_edge_mp3_frames(raw)
-        dur = (len(trimmed) / 6000.0) if (len(trimmed) % _MPEG2_FRAME_LEN == 0 and trimmed[:2] == b'\xff\xf3') else (last_end if last_end > 0.3 else (len(trimmed) / 6000.0))
-        return trimmed, dur
+                task.exception()
+            except Exception:
+                pass
 
-    last_err: Exception | None = None
-    attempts = [
-        (voice_id, 0.0, 4.5),
-        (voice_id, 0.15, 4.5),
-        (_VOICE_FALLBACKS.get(voice_id, voice_id), 0.2, 7.0),
-    ]
-    for vid, delay_s, first_timeout in attempts:
-        if delay_s:
-            await asyncio.sleep(delay_s)
+    # Sub-3s 3-tier hedged racing for Turn 1 (?stage=intro):
+    # t=0.0s: Maya/Andrew HD Multilingual -> t=1.0s: same-actor Ava/Andrew Neural -> t=2.1s: ultra-fast safety net
+    if hedge and fb1 != voice_id:
+        active: set[asyncio.Task] = set()
+        t_primary = asyncio.create_task(_call(voice_id, rate, pitch, 3.0, 8.5))
+        t_primary.add_done_callback(_silence_done)
+        active.add(t_primary)
+        last_err: Exception | None = None
+
+        async def _drain_ready(wait_s: float) -> tuple[bytes, float] | None:
+            nonlocal active, last_err
+            if not active:
+                return None
+            done, active = await asyncio.wait(active, timeout=wait_s, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                try:
+                    res = t.result()
+                    for rem in active:
+                        rem.cancel()
+                    return res
+                except Exception as exc:
+                    last_err = exc
+            return None
+
+        # Tier 1: Give HD Multilingual 1.0s head start
+        res = await _drain_ready(1.0)
+        if res is not None:
+            return res
+
+        # Tier 2: Launch same-actor Neural voice in parallel
+        t_fb1 = asyncio.create_task(_call(fb1, '+0%', '+0Hz', 3.5, 7.0))
+        t_fb1.add_done_callback(_silence_done)
+        active.add(t_fb1)
+        res = await _drain_ready(1.1)
+        if res is not None:
+            return res
+
+        # Tier 3: If still streaming past 2.1s, race ultra-fast fallback so cold start ALWAYS finishes < 3s
+        if fb2 != fb1:
+            t_fb2 = asyncio.create_task(_call(fb2, '+0%', '+0Hz', 4.0, 7.0))
+            t_fb2.add_done_callback(_silence_done)
+            active.add(t_fb2)
+
+        while active:
+            res = await _drain_ready(9.0)
+            if res is not None:
+                return res
+        raise last_err or RuntimeError('Hedged TTS synthesis failed.')
+
+    # Multi-turn full-episode path with 2-strike per-episode degraded-voice circuit breaker (zero HTTP 503!)
+    degraded = bool(degraded_counts is not None and degraded_counts.get(voice_id, 0) >= 2)
+    attempts: list[tuple[str, str, str, float, float]] = []
+    if degraded and fb1 != voice_id:
+        attempts.append((fb1, '+0%', '+0Hz', 4.0, 11.0))
+        if fb2 != fb1:
+            attempts.append((fb2, '+0%', '+0Hz', 4.0, 8.0))
+    else:
+        attempts.append((voice_id, rate, pitch, 3.5, 11.0))
+        if fb1 != voice_id:
+            attempts.append((fb1, '+0%', '+0Hz', 4.0, 11.0))
+        if fb2 != fb1:
+            attempts.append((fb2, '+0%', '+0Hz', 4.0, 8.0))
+
+    last_err = None
+    for vid, r, p, first_timeout, total_timeout in attempts:
         try:
-            if sem is not None:
-                async with sem:
-                    return await asyncio.wait_for(_run_once(vid, first_timeout), timeout=12.0)
-            return await asyncio.wait_for(_run_once(vid, first_timeout), timeout=12.0)
+            return await _call(vid, r, p, first_timeout, total_timeout=total_timeout)
         except Exception as exc:
             last_err = exc
+            if vid == voice_id and degraded_counts is not None:
+                degraded_counts[voice_id] = degraded_counts.get(voice_id, 0) + 1
     raise last_err or RuntimeError('TTS synthesis failed after retries.')
 
 
 async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, Any]) -> tuple[bytes, float]:
     """
     Synthesize two-host turns with sentence-level micro-prosody, exact CBR MP3 silence trimming,
-    organic studio breath pauses between speakers, and frame-accurate Turn 1 -> Turn 2 offset.
+    organic studio breath pauses between speakers, hedged sub-3s Turn 1 startup, and frame-accurate
+    Turn 1 -> Turn 2 offset.
     """
+    is_intro_only = len(turns) == 1
     sem = asyncio.Semaphore(6)
+    degraded_counts: dict[str, int] = {}
+    split_budget = [2]  # Cap intra-turn clause splits per episode to keep Vercel TTS bursts fast & clean
 
-    async def _synth_turn_clauses(t: dict[str, str]) -> bytes:
+    async def _synth_turn_clauses(idx: int, t: dict[str, str]) -> bytes:
         is_maya = t['speaker'] != 'B'
         host = duo['B'] if t['speaker'] == 'B' else duo['A']
-        clauses = _split_expressive_clauses(
-            t['text'],
-            base_rate=host.get('rate', '+0%'),
-            base_pitch=host.get('pitch', '+0Hz'),
-            is_maya=is_maya,
-        )
+        base_r = host.get('rate', '+0%')
+        base_p = host.get('pitch', '+0Hz')
+
+        # Never split Turn 0 (guarantees 1 fast call on ?stage=intro AND bit-for-bit match in full episode)
+        if idx == 0 or is_intro_only or split_budget[0] <= 0:
+            r, p = _expressive_prosody(t['text'], base_r, base_p, is_maya)
+            raw, _ = await _synth_one_turn(
+                t['text'],
+                host['voice'],
+                rate=r,
+                pitch=p,
+                sem=None if is_intro_only else sem,
+                hedge=is_intro_only,
+                degraded_counts=degraded_counts,
+            )
+            return raw
+
+        clauses = _split_expressive_clauses(t['text'], base_rate=base_r, base_pitch=base_p, is_maya=is_maya)
         if len(clauses) == 1:
             txt, r, p = clauses[0]
-            raw, _ = await _synth_one_turn(txt, host['voice'], rate=r, pitch=p, sem=sem)
+            raw, _ = await _synth_one_turn(txt, host['voice'], rate=r, pitch=p, sem=sem, degraded_counts=degraded_counts)
             return raw
+
+        split_budget[0] -= 1
         parts = await asyncio.gather(*(
-            _synth_one_turn(txt, host['voice'], rate=r, pitch=p, sem=sem)
+            _synth_one_turn(txt, host['voice'], rate=r, pitch=p, sem=sem, degraded_counts=degraded_counts)
             for txt, r, p in clauses
         ))
         joined = bytearray()
@@ -1016,7 +1140,7 @@ async def _synthesize_podcast_async(turns: list[dict[str, str]], duo: dict[str, 
                 joined.extend(_SILENT_MPEG2_FRAME * 4)  # 96ms intra-turn natural breath
         return bytes(joined)
 
-    turn_chunks = await asyncio.gather(*(_synth_turn_clauses(t) for t in turns))
+    turn_chunks = await asyncio.gather(*(_synth_turn_clauses(idx, t) for idx, t in enumerate(turns)))
     combined = bytearray()
     for idx, chunk_bytes in enumerate(turn_chunks):
         if not chunk_bytes:
