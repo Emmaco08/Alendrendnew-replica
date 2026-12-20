@@ -559,9 +559,13 @@ def api_audio_article(slug):
         mode = 'full'
 
     try:
-        options = {'cache_only': True} if request.args.get('cached') == '1' else {}
+        options = {}
+        if request.args.get('cached') == '1':
+            options['cache_only'] = True
+        elif request.args.get('stage') == 'intro':
+            options['intro_only'] = True
         result = get_or_generate_article_audio(article, voice_id=voice_id, mode=mode, **options)
-        if options and not result.get('ok'):
+        if options.get('cache_only') and not result.get('ok'):
             return jsonify(result)
     except Exception as exc:
         return jsonify({'ok': False, 'error': f'Audio synthesis temporarily unavailable: {str(exc)[:140]}'}), 503
@@ -576,7 +580,10 @@ def api_audio_article(slug):
         'image': article.featured_image or '',
     })
     resp = jsonify(result)
-    resp.headers['Cache-Control'] = 'public, max-age=3600'
+    if result.get('stage') == 'intro':
+        resp.headers['Cache-Control'] = 'no-store'
+    else:
+        resp.headers['Cache-Control'] = 'public, max-age=3600'
     return resp
 
 
@@ -641,9 +648,13 @@ def api_audio_roundup():
         return jsonify({'ok': False, 'error': 'No published stories available yet.'}), 404
 
     try:
-        options = {'cache_only': True} if request.args.get('cached') == '1' else {}
+        options = {}
+        if request.args.get('cached') == '1':
+            options['cache_only'] = True
+        elif request.args.get('stage') == 'intro':
+            options['intro_only'] = True
         result = get_or_generate_daily_roundup_audio(articles, desk_slug=desk_slug, desk_name=desk_name, **options)
-        if options and not result.get('ok'):
+        if options.get('cache_only') and not result.get('ok'):
             return jsonify(result)
     except Exception as exc:
         return jsonify({'ok': False, 'error': f'Daily podcast temporarily unavailable: {str(exc)[:140]}'}), 503
@@ -652,7 +663,10 @@ def api_audio_roundup():
         return jsonify(result), 400
 
     resp = jsonify(result)
-    resp.headers['Cache-Control'] = 'public, max-age=120'
+    if result.get('stage') == 'intro':
+        resp.headers['Cache-Control'] = 'no-store'
+    else:
+        resp.headers['Cache-Control'] = 'public, max-age=120'
     return resp
 
 

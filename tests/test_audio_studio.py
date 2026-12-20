@@ -195,7 +195,9 @@ def test_bbc_podcast_ui_is_clean_minimal_with_roundup_on_home_and_zero_clutter(c
         assert 'voice-total' in html
         assert 'data-seek="-15"' in html
         assert 'data-seek="15"' in html
-        assert 'Two-host discussion' in html
+        assert 'Two-host discussion' not in html
+        assert 'voice-credit' not in html
+        assert 'AI presenters' not in html
         assert 'voice-select' not in html
         assert '1 / 1' not in html
         assert '1 / 5' not in html

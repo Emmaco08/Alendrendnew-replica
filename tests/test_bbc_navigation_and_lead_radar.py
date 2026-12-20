@@ -866,19 +866,22 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert 'class="newsflash"' in header_slice, "Breaking news bar must live inside sticky <header class='bbc-header'>"
     assert home_html.count('class="newsflash"') == 1, "Breaking news bar must render exactly once"
 
-    # 2. Audio card must NOT display 'AI presenters' or 'Links open in a new tab'
+    # 2. Audio card must NOT display 'AI presenters', 'Links open in a new tab', 'Two-host discussion', or .voice-credit
     r_art = client.get("/article/cbn-naira-liquidity-rally")
     assert r_art.status_code == 200
     art_html = r_art.get_data(as_text=True)
     for html in (home_html, art_html):
         assert "AI presenters" not in html
         assert "Links open in a new tab" not in html
+        assert "Two-host discussion" not in html
+        assert "voice-credit" not in html
 
-    # 3. CSS checks: glitch-free single-line breaking bar, dark-mode fixes, and A-/A/A+ font scales
+    # 3. CSS checks: pulsing red breaking badge, glitch-free single-line breaking bar, dark-mode fixes, and A-/A/A+ font scales
     repo = Path(__file__).resolve().parents[1]
     reader_css = (repo / "app/static/css/reader.css").read_text(encoding="utf-8")
+    assert "@keyframes breaking-blink" in reader_css
     assert ".flash-inner {display:flex;align-items:center;gap:10px;height:44px;min-height:44px;padding-block:0;overflow:hidden}" in reader_css
-    assert "white-space:nowrap;overflow:hidden;text-overflow:ellipsis" in reader_css
+    assert "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in reader_css
     assert "html[data-theme=dark] .story-comment-form {background:transparent!important;border:0!important}" in reader_css
     assert "html[data-theme=dark] .story-comments :is(.story-comment-submit,.story-comment-register-btn) {background:#ffffff!important;color:#000000!important" in reader_css
     assert ".story-nav-link {padding:14px 16px;" in reader_css
@@ -967,12 +970,136 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert duo["A"]["name"] in roundup_turns[0]["text"]
     assert duo["B"]["name"] in roundup_turns[0]["text"]
 
-    # Cache keys bumped to podcast-v8 / roundup-v8
+    # Cache keys bumped to podcast-v9 / roundup-v9
     narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
-    assert "podcast-v8|" in narrator_src
-    assert "roundup-v8|" in narrator_src
+    assert "podcast-v9|" in narrator_src
+    assert "roundup-v9|" in narrator_src
 
 
+def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_app, monkeypatch):
+    from pathlib import Path
+    from app.utils import ai_newsroom as ai
+    from app.utils import audio_narrator
 
+    repo = Path(__file__).resolve().parents[1]
 
+    # 1. Breaking news smooth GPU vertical cross-slide transition + pulsing red badge
+    reader_js = (repo / "app/static/js/reader.js").read_text(encoding="utf-8")
+    assert "translate3d(0,-100%,0)" in reader_js
+    assert "translate3d(0,100%,0)" in reader_js
 
+    # 2. Sub-3s ?stage=intro progressive endpoint returns inline base64 MP3 with no-store & exact intro_duration_seconds
+    synth_calls = []
+
+    def fake_synth(turns, duo):
+        synth_calls.append(len(turns))
+        return b"ID3" + (b"\x00" * 6000), 14.5 if len(turns) == 1 else 168.0
+
+    monkeypatch.setattr(audio_narrator, "synthesize_podcast_mp3", fake_synth)
+    monkeypatch.setattr(audio_narrator, "_call_fast_podcast_llm", lambda *a, **kw: [
+        {"speaker": "B", "text": "Thanks, Maya. The central bank says the liquidity plan begins Monday."},
+        {"speaker": "A", "text": "And markets reacted quickly across Lagos and London trading desks."},
+        {"speaker": "B", "text": "Analysts expect interbank rates to ease if inflows hold steady."},
+        {"speaker": "A", "text": "We will track the official auction numbers later this week."},
+        {"speaker": "B", "text": "Thanks for listening — visit the Audio section on PSG Global Media for more."},
+        {"speaker": "A", "text": "Goodbye from the studio."},
+    ])
+
+    client = bbc_app.test_client()
+    r_intro = client.get("/api/audio/article/cbn-naira-liquidity-rally?stage=intro")
+    assert r_intro.status_code == 200
+    d_intro = r_intro.get_json()
+    assert d_intro["ok"] is True
+    assert d_intro["stage"] == "intro"
+    assert d_intro["audio_url"].startswith("data:audio/mpeg;base64,")
+    assert d_intro["intro_duration_seconds"] > 0
+    assert "no-store" in r_intro.headers.get("Cache-Control", "")
+    assert "Vercel-CDN-Cache-Control" not in r_intro.headers
+    assert synth_calls == [1]
+
+    # Now full episode synthesizes seamlessly continuing from Turn 1 -> Turn 2 and caches!
+    r_full = client.get("/api/audio/article/cbn-naira-liquidity-rally")
+    assert r_full.status_code == 200
+    d_full = r_full.get_json()
+    assert d_full["ok"] is True
+    assert d_full["stage"] == "full"
+    assert d_full["intro_duration_seconds"] > 0
+
+    # Once cached, ?stage=intro returns stage='full' directly without re-synthesizing an intro clip!
+    r_intro_cached = client.get("/api/audio/article/cbn-naira-liquidity-rally?stage=intro")
+    assert r_intro_cached.status_code == 200
+    assert r_intro_cached.get_json()["stage"] == "full"
+    assert r_intro_cached.get_json()["cached"] is True
+
+    # Roundup ?stage=intro also returns sub-3s inline base64 MP3!
+    r_ru_intro = client.get("/api/audio/roundup?stage=intro")
+    assert r_ru_intro.status_code == 200
+    d_ru_intro = r_ru_intro.get_json()
+    assert d_ru_intro["stage"] == "intro"
+    assert d_ru_intro["audio_url"].startswith("data:audio/mpeg;base64,")
+
+    # 3. Desk AI multi-source corroboration enriches thin video/wire reports AND recovers peer photos
+    monkeypatch.setattr(ai, "_discover_corroborating_reports", lambda title, url, max_items=3: [
+        {"title": "Surat furniture factory fire kills nine workers in India", "url": "https://peer-outlet.in/surat-fire", "source_name": "National Herald"}
+    ])
+    orig_extract = ai.extract_story_details
+
+    def fake_peer_extract(article_url, **kw):
+        if "peer-outlet.in" in article_url:
+            return {
+                "title": "Surat furniture factory fire kills nine workers in India",
+                "url": article_url,
+                "text": " ".join(["Nine workers died from smoke inhalation after a fire tore through a four-storey furniture warehouse in Surat's Ichchhapor area while eleven others were injured and rushed to hospital."] * 8),
+                "source_kind": "article",
+                "quote_evidence": ["Fire officials said the blaze broke out around 2am."],
+                "image_url": "https://peer-outlet.in/photos/surat-factory-fire.jpg",
+                "hero_candidates": ["https://peer-outlet.in/photos/surat-factory-fire.jpg"],
+                "extra_images": [],
+                "video_url": "",
+                "hero_credit_map": {},
+                "corroborated_by": [],
+            }
+        return orig_extract(article_url, **kw)
+
+    monkeypatch.setattr(ai, "extract_story_details", fake_peer_extract)
+    thin_details = {
+        "title": "Fire kills furniture factory workers in India",
+        "url": "https://www.aljazeera.com/video/newsfeed/2026/12/20/fire-kills-furniture-factory-workers-in-india",
+        "text": "A fire at a furniture factory in India has killed at least nine workers.",
+        "source_kind": "article",
+        "quote_evidence": [],
+        "image_url": "",
+        "hero_candidates": [],
+        "extra_images": [],
+        "video_url": "https://www.youtube.com/embed/abc123",
+        "hero_credit_map": {},
+        "corroborated_by": [],
+    }
+    enriched = ai.enrich_story_with_corroboration(thin_details, min_words=240, require_image=True)
+    assert len(enriched["text"].split()) >= 200
+    assert "National Herald" in enriched["corroborated_by"]
+    assert "https://peer-outlet.in/photos/surat-factory-fire.jpg" in enriched["hero_candidates"]
+    assert enriched["hero_credit_map"]["https://peer-outlet.in/photos/surat-factory-fire.jpg"] == "National Herald"
+
+    # 4. 3-tier hero photo recovery falls back to Wikimedia editorial photography when primary photos fail logo check
+    monkeypatch.setattr(ai, "_discover_corroborating_reports", lambda *a, **kw: [])
+    monkeypatch.setattr(ai, "_find_wikimedia_editorial_photo_candidates", lambda **kw: [
+        "https://upload.wikimedia.org/wikipedia/commons/test/nigerian-army-editorial.jpg"
+    ])
+    monkeypatch.setattr(ai, "_mirror_image_to_r2", lambda url, *a, **kw: (
+        "https://cdn.r2.dev/ai-news/recovered-army.webp" if "wikimedia.org" in url else ""
+    ))
+    logo_only_details = {
+        "title": "Nigerian military deploys maximum security for Christmas",
+        "url": "https://www.thisdaylive.com/2026/12/20/military-security/",
+        "text": "Defence Headquarters announced nationwide festive security deployments.",
+        "image_url": "https://global.ariseplay.com/amg/www.thisdaylive.com/uploads/bad-thumb-150x150.jpg",
+        "hero_candidates": ["https://global.ariseplay.com/amg/www.thisdaylive.com/uploads/bad-thumb-150x150.jpg"],
+        "extra_images": [],
+        "hero_credit_map": {},
+    }
+    hero_url, chosen_src = ai._resolve_and_mirror_hero_image(
+        logo_only_details, logo_only_details["title"], mirror_r2=True, category_slug="security"
+    )
+    assert hero_url == "https://cdn.r2.dev/ai-news/recovered-army.webp"
+    assert logo_only_details["hero_credit_map"][chosen_src] == "Wikimedia Commons"

@@ -100,6 +100,8 @@ def _http_get(url: str, timeout: int = 12, max_bytes: int = 2_500_000, referer: 
         "Upgrade-Insecure-Requests": "1",
         "Cache-Control": "no-cache",
     }
+    if "wikimedia.org" in (url or "").lower() or "wikipedia.org" in (url or "").lower():
+        headers["User-Agent"] = "PSGGlobalMediaNewsroom/1.0 (https://www.psgglobalmedia.com.ng; psgglobalworldltd@gmail.com)"
     if referer:
         headers["Referer"] = referer
     try:
@@ -1185,6 +1187,7 @@ def extract_story_details(
     fallback_img: str = "",
     fallback_video: str = "",
     fallback_html: str = "",
+    allow_enrich: bool = True,
 ) -> dict:
     """Fetch source article page and extract clean prose, ordered non-logo hero candidates, verified extra editorial photos, and embedded video."""
     hero_candidates: list[str] = []
@@ -1294,7 +1297,7 @@ def extract_story_details(
     readable_text = "\n\n".join(text for text, _ in paragraphs) if paragraphs else fallback_desc
     image_url = hero_candidates[0] if hero_candidates else ""
 
-    return {
+    details = {
         "title": title,
         "url": article_url,
         "text": readable_text,
@@ -1304,7 +1307,353 @@ def extract_story_details(
         "hero_candidates": hero_candidates[:8],
         "extra_images": extra_images,
         "video_url": video_url,
+        "hero_credit_map": {},
+        "corroborated_by": [],
     }
+
+    # Auto-enrich thin reports (e.g. short video blurbs like Al Jazeera /video/newsfeed/ or wire stubs < 240 words)
+    # or imageless primary pages by fetching verified corroborating reporting from peer outlets.
+    if allow_enrich and (len(readable_text.split()) < 240 or not hero_candidates):
+        details = enrich_story_with_corroboration(details, min_words=240, require_image=True)
+
+    return details
+
+
+_SYNTHETIC_TEST_HOSTS = ("example.org", "example.com", "example.net", "localhost", "127.0.0.1", "test.local")
+
+_WIKIMEDIA_BAD_TITLE_RE = re.compile(
+    r"(?:logo|flag[_ ]of|coat[_ ]of[_ ]arms|emblem|seal[_ ]of|crest|map[_ ]of|location[_ ]map|"
+    r"locator|icon|diagram|chart|graph|signature|stamp|badge|banner|wordmark|\.svg\b)",
+    re.I,
+)
+
+_DESK_EDITORIAL_PHOTO_QUERIES: dict[str, list[str]] = {
+    "politics": ["National Assembly Abuja", "Bola Tinubu Nigeria", "Abuja Nigeria"],
+    "business": ["Central Bank Nigeria", "Lagos Nigeria", "Economy of Nigeria"],
+    "news": ["Lagos Nigeria", "Abuja Nigeria", "National Assembly Abuja"],
+    "world": ["United Nations Headquarters", "Abuja Nigeria", "Lagos Nigeria"],
+    "africa": ["African Union Addis Ababa", "Lagos Nigeria", "Abuja Nigeria"],
+    "sports": ["African football stadium", "Nigeria national football team"],
+    "technology": ["Data center server", "Lagos Nigeria"],
+    "entertainment": ["Nollywood Lagos", "Lagos Nigeria"],
+    "culture": ["National Theatre Lagos", "Lagos Nigeria"],
+    "health": ["Hospital Nigeria", "Medical laboratory"],
+    "security": ["Nigerian Army soldiers", "Nigerian Armed Forces"],
+    "energy": ["Nigeria oil refinery", "Petroleum industry in Nigeria"],
+    "education": ["University of Lagos", "University of Ibadan"],
+}
+
+
+def _is_synthetic_test_url(url: str) -> bool:
+    try:
+        host = (urllib.parse.urlsplit(url or "").netloc or "").lower().split(":")[0]
+        return not host or any(host == h or host.endswith("." + h) for h in _SYNTHETIC_TEST_HOSTS)
+    except Exception:
+        return True
+
+
+def _clean_search_query_from_title(title: str, max_words: int = 9) -> str:
+    clean = re.sub(r"^(?:breaking|just in|video|watch|live|updated|exclusive)\s*[:–—-]\s*", "", (title or "").strip(), flags=re.I)
+    clean = re.sub(r"[^\w\s'-]", " ", clean)
+    words = [w for w in clean.split() if len(w) >= 2]
+    return " ".join(words[:max_words]).strip()
+
+
+def _discover_corroborating_reports(title: str, primary_url: str, max_items: int = 3) -> list[dict]:
+    """
+    Search Bing News RSS (zero API key) for peer news outlets reporting the EXACT same event.
+    Requires strong headline token overlap so unrelated stories are never merged.
+    """
+    if not title or _is_synthetic_test_url(primary_url):
+        return []
+    query = _clean_search_query_from_title(title, max_words=9)
+    if len(query.split()) < 3:
+        return []
+
+    primary_host = (urllib.parse.urlsplit(primary_url).netloc or "").lower().replace("www.", "")
+    primary_tokens = _title_tokens(title)
+    if len(primary_tokens) < 2:
+        return []
+
+    rss_url = "https://www.bing.com/news/search?" + urllib.parse.urlencode({"q": query, "format": "rss"})
+    try:
+        raw, _ = _http_get(rss_url, timeout=6, max_bytes=400_000)
+        root = ET.fromstring(raw)
+    except Exception:
+        return []
+
+    scored: list[tuple[float, int, dict]] = []
+    seen_hosts: set[str] = {primary_host}
+    for it in root.findall(".//item")[:14]:
+        cand_title = unescape((it.findtext("title") or "").strip())
+        raw_link = (it.findtext("link") or "").strip()
+        if not cand_title or not raw_link:
+            continue
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(raw_link).query)
+        real_url = (qs.get("url", [raw_link])[0] or "").strip()
+        if not real_url.startswith(("http://", "https://")):
+            continue
+        low_u = real_url.lower()
+        if any(seg in low_u for seg in ("/video/", "/videos/", "/watch/", "/live/", "youtube.com", "youtu.be", "msn.com/en-")):
+            continue
+        cand_host = (urllib.parse.urlsplit(real_url).netloc or "").lower().replace("www.", "")
+        if not cand_host or cand_host in seen_hosts:
+            continue
+
+        cand_tokens = _title_tokens(cand_title)
+        if not cand_tokens:
+            continue
+        shared = len(primary_tokens & cand_tokens)
+        denom = max(1, min(len(primary_tokens), len(cand_tokens)))
+        overlap = shared / denom
+        if shared >= 3 or (shared >= 2 and overlap >= 0.45):
+            # Extract clean publisher label from Bing <news:source> or hostname
+            pub = ""
+            for child in it:
+                if child.tag.lower().endswith("source") and (child.text or "").strip():
+                    pub = child.text.strip()
+                    break
+            if not pub:
+                pub = cand_host.split(".")[0].replace("-", " ").title()
+            seen_hosts.add(cand_host)
+            scored.append((overlap, shared, {"title": cand_title, "url": real_url, "source_name": pub}))
+
+    scored.sort(key=lambda x: (x[1], x[0]), reverse=True)
+    return [row[2] for row in scored[:max_items]]
+
+
+def enrich_story_with_corroboration(
+    details: dict,
+    *,
+    min_words: int = 240,
+    require_image: bool = True,
+) -> dict:
+    """
+    When a primary report is too brief (e.g. a 40–150 word video blurb or wire note) OR lacks
+    verified hero photos, automatically consult peer news coverage of the exact same event and
+    merge verified additional reporting, quotes, and editorial photographs.
+    """
+    if not isinstance(details, dict):
+        return details
+    if details.get("_corroboration_checked"):
+        return details
+    details["_corroboration_checked"] = True
+
+    primary_words = len((details.get("text") or "").split())
+    needs_text = primary_words < min_words
+    needs_img = require_image and not (details.get("hero_candidates") or [])
+    if not needs_text and not needs_img:
+        return details
+
+    peers = _discover_corroborating_reports(details.get("title") or "", details.get("url") or "", max_items=3)
+    if not peers:
+        return details
+
+    def _fetch_peer(peer: dict) -> tuple[dict, dict] | None:
+        try:
+            d = extract_story_details(peer["url"], fallback_title=peer["title"], allow_enrich=False)
+            return peer, d
+        except Exception:
+            return None
+
+    fetched: list[tuple[dict, dict]] = []
+    with ThreadPoolExecutor(max_workers=min(2, len(peers))) as ex:
+        futs = [ex.submit(_fetch_peer, p) for p in peers[:3]]
+        for fut in as_completed(futs, timeout=11):
+            try:
+                res = fut.result()
+                if res:
+                    fetched.append(res)
+            except Exception:
+                continue
+
+    credit_map = details.setdefault("hero_credit_map", {})
+    corrob_names = details.setdefault("corroborated_by", [])
+    hero_cands = list(details.get("hero_candidates") or [])
+    seen_cands = set(hero_cands)
+    quotes = list(details.get("quote_evidence") or [])
+    merged_sections: list[str] = []
+
+    for peer, pdata in fetched:
+        pub_name = peer.get("source_name") or "Corroborating News Wire"
+        p_text = (pdata.get("text") or "").strip()
+        p_words = len(p_text.split())
+
+        if needs_text and p_words >= 100 and len(merged_sections) < 2:
+            merged_sections.append(f"--- Corroborating report from {pub_name} ---\n{p_text[:3200]}")
+            if pub_name not in corrob_names:
+                corrob_names.append(pub_name)
+            for q in (pdata.get("quote_evidence") or [])[:4]:
+                if q not in quotes:
+                    quotes.append(q)
+
+        for cand_u in list(pdata.get("hero_candidates") or [])[:3]:
+            if cand_u and cand_u not in seen_cands and _is_valid_hero_image_url(cand_u):
+                seen_cands.add(cand_u)
+                hero_cands.append(cand_u)
+                credit_map[cand_u] = pub_name
+
+    if merged_sections:
+        base_text = (details.get("text") or "").strip()
+        details["text"] = (base_text + "\n\n" + "\n\n".join(merged_sections)).strip()
+        details["source_kind"] = "article"
+        details["quote_evidence"] = quotes[:12]
+
+    if hero_cands:
+        details["hero_candidates"] = hero_cands[:12]
+        if not details.get("image_url"):
+            details["image_url"] = hero_cands[0]
+
+    return details
+
+
+def _extract_photo_search_queries(title: str, category_slug: str = "", body_text: str = "") -> list[str]:
+    """Derive clean entity/location-focused editorial photo queries from headline, body, and desk."""
+    queries: list[str] = []
+    seen: set[str] = set()
+
+    def _add_q(q: str) -> None:
+        clean = re.sub(r"\s+", " ", (q or "").strip())
+        if clean and len(clean) >= 4 and clean.lower() not in seen:
+            seen.add(clean.lower())
+            queries.append(clean)
+
+    raw_title = re.sub(r"^(?:breaking|just in|video|watch|live)\s*[:–—-]\s*", "", (title or "").strip(), flags=re.I)
+    blob_low = f"{raw_title} {(body_text or '')[:450]}".lower()
+
+    # High-accuracy Nigerian & global institutional/entity photo anchors
+    entity_anchors = [
+        (("tinubu",), "Bola Tinubu Nigeria"),
+        (("nigerian army", "nigerian military", "defence headquarters", "armed forces"), "Nigerian Army soldiers"),
+        (("police", "igp", "npf"), "Nigeria Police Force"),
+        (("central bank", "cbn", "naira"), "Central Bank Nigeria"),
+        (("national assembly", "senate", "house of representatives"), "National Assembly Abuja"),
+        (("nnpcl", "refinery", "dangote refinery", "petrol", "crude oil"), "Nigeria oil refinery"),
+        (("ebonyi",), "Ebonyi State Nigeria"),
+        (("lagos",), "Lagos Nigeria"),
+        (("abuja", "fct"), "Abuja Nigeria"),
+        (("kano",), "Kano Nigeria"),
+        (("rivers state", "port harcourt"), "Port Harcourt Nigeria"),
+        (("ascon", "badagry"), "Badagry Nigeria"),
+        (("super eagles", "afcon", "premier league", "champions league"), "African football stadium"),
+        (("united nations", "un "), "United Nations Headquarters"),
+    ]
+    for triggers, anchor_q in entity_anchors:
+        if any(t in blob_low for t in triggers):
+            _add_q(anchor_q)
+
+    # Extract top proper-noun phrase from headline (e.g. "Orji Uzor Kalu", "Surat India", "Iran Tehran")
+    proper_tokens = [
+        w.strip(".,:;!?\"'()[]")
+        for w in raw_title.split()
+        if len(w) >= 3 and w[0].isupper() and w.lower() not in STOPWORDS
+    ]
+    if len(proper_tokens) >= 2:
+        _add_q(" ".join(proper_tokens[:4]))
+    elif len(proper_tokens) == 1:
+        _add_q(proper_tokens[0])
+
+    # Desk-level guaranteed editorial photo fallbacks
+    slug_low = (category_slug or "news").lower().strip()
+    for dq in _DESK_EDITORIAL_PHOTO_QUERIES.get(slug_low, _DESK_EDITORIAL_PHOTO_QUERIES["news"]):
+        _add_q(dq)
+    _add_q("Lagos Nigeria")
+    return queries[:5]
+
+
+def _find_wikimedia_editorial_photo_candidates(
+    title: str,
+    category_slug: str = "",
+    body_text: str = "",
+    limit: int = 4,
+) -> list[str]:
+    """
+    Tier-3 guaranteed real-photography fallback (zero API keys): queries Wikipedia PageImages
+    and Wikimedia Commons for high-resolution editorial JPEG/WebP photographs (strictly rejecting
+    SVGs, logos, flags, maps, and diagrams) so Desk AI never publishes an imageless story.
+    """
+    queries = _extract_photo_search_queries(title, category_slug=category_slug, body_text=body_text)
+    found: list[tuple[int, str]] = []  # (landscape_priority, url)
+    seen: set[str] = set()
+
+    def _accept_candidate(url: str, label: str, w: int, h: int, mime: str = "") -> None:
+        if not url or url in seen:
+            return
+        low_u = url.lower()
+        if ".svg" in low_u or _WIKIMEDIA_BAD_TITLE_RE.search(label or "") or _WIKIMEDIA_BAD_TITLE_RE.search(low_u):
+            return
+        if mime and mime not in ("image/jpeg", "image/webp"):
+            return
+        if not mime and not any(ext in low_u for ext in (".jpg", ".jpeg", ".webp")):
+            return
+        if w < 520 or h < 320:
+            return
+        aspect = w / max(1, h)
+        if aspect < 0.55 or aspect > 2.6:
+            return
+        seen.add(url)
+        prio = 2 if aspect >= 1.15 else 1
+        found.append((prio, url))
+
+    for q in queries:
+        if len(found) >= limit:
+            break
+        # 1. Wikipedia PageImages (returns curated editorial photography for people, cities, institutions)
+        try:
+            wiki_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": q,
+                "gsrlimit": "5",
+                "prop": "pageimages",
+                "piprop": "thumbnail",
+                "pithumbsize": "1200",
+                "format": "json",
+            })
+            raw, _ = _http_get(wiki_url, timeout=6, max_bytes=300_000)
+            data = json.loads(raw.decode("utf-8", errors="ignore"))
+            pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+            for p in pages:
+                th = p.get("thumbnail") or {}
+                src = (th.get("source") or "").strip()
+                _accept_candidate(src, p.get("title") or "", int(th.get("width") or 0), int(th.get("height") or 0))
+        except Exception:
+            pass
+
+        if len(found) >= limit:
+            break
+
+        # 2. Wikimedia Commons bitmap file search
+        try:
+            cm_url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
+                "action": "query",
+                "generator": "search",
+                "gsrnamespace": "6",
+                "gsrlimit": "6",
+                "gsrsearch": q,
+                "prop": "imageinfo",
+                "iiprop": "url|size|mime",
+                "iiurlwidth": "1200",
+                "format": "json",
+            })
+            raw, _ = _http_get(cm_url, timeout=6, max_bytes=300_000)
+            data = json.loads(raw.decode("utf-8", errors="ignore"))
+            pages = list((data.get("query") or {}).get("pages", {}).values())
+            for p in pages:
+                ii = (p.get("imageinfo") or [{}])[0]
+                src = (ii.get("thumburl") or ii.get("url") or "").strip()
+                _accept_candidate(
+                    src,
+                    p.get("title") or "",
+                    int(ii.get("thumbwidth") or ii.get("width") or 0),
+                    int(ii.get("thumbheight") or ii.get("height") or 0),
+                    mime=(ii.get("mime") or "").lower(),
+                )
+        except Exception:
+            pass
+
+    found.sort(key=lambda x: x[0], reverse=True)
+    return [u for _, u in found[:limit]]
 
 
 def _mirror_image_to_r2(
@@ -1365,32 +1714,70 @@ def _resolve_and_mirror_hero_image(
     title_hint: str,
     mirror_r2: bool = True,
     referer_url: str = "",
+    category_slug: str = "",
 ) -> tuple[str, str]:
     """
-    Try ordered hero photo candidates until one passes publisher-logo / pixel / dimension validation
-    (and mirrors cleanly to R2 when enabled). Returns `(final_hero_url, chosen_source_url)`.
+    3-Tier Editorial Hero Photo Waterfall (guarantees Desk AI never misses a hero photo!):
+      Tier 1: Primary source candidates (og:image, JSON-LD, featured <img>, <article> body photos)
+      Tier 2: Corroborating news reports covering the exact same event (Bing News RSS)
+      Tier 3: Verified real editorial photography from Wikipedia PageImages / Wikimedia Commons
+    Every candidate passes publisher-logo / pixel / dimension validation and mirrors cleanly to R2.
+    Returns `(final_hero_url, chosen_source_url)`.
     """
-    candidates: list[str] = []
-    seen: set[str] = set()
-    for raw_u in [details.get("image_url") or ""] + list(details.get("hero_candidates") or []):
-        u = (raw_u or "").strip()
-        if u and u not in seen and _is_valid_hero_image_url(u):
-            seen.add(u)
-            candidates.append(u)
-    for img_meta in (details.get("extra_images") or []):
-        u = (img_meta.get("url") or "").strip() if isinstance(img_meta, dict) else ""
-        if u and u not in seen and _is_valid_hero_image_url(u):
-            seen.add(u)
-            candidates.append(u)
-
+    tried: set[str] = set()
     ref = referer_url or details.get("url") or ""
-    for cand in candidates:
-        if mirror_r2:
-            mirrored = _mirror_image_to_r2(cand, title_hint, enforce_editorial_dims=False, referer_url=ref)
-            if mirrored:
-                return mirrored, cand
-        else:
-            return cand, cand
+
+    def _try_pool(urls: list[str], credit_label: str = "") -> tuple[str, str]:
+        for raw_u in urls:
+            u = (raw_u or "").strip()
+            if not u or u in tried or not _is_valid_hero_image_url(u):
+                continue
+            tried.add(u)
+            if mirror_r2:
+                cand_ref = "" if "wikimedia.org" in u.lower() else ref
+                mirrored = _mirror_image_to_r2(u, title_hint, enforce_editorial_dims=False, referer_url=cand_ref)
+                if mirrored:
+                    if credit_label:
+                        details.setdefault("hero_credit_map", {})[u] = credit_label
+                    return mirrored, u
+            else:
+                if credit_label:
+                    details.setdefault("hero_credit_map", {})[u] = credit_label
+                return u, u
+        return "", ""
+
+    # Tier 1: Primary + already-merged corroboration hero candidates & body extras
+    tier1: list[str] = [details.get("image_url") or ""] + list(details.get("hero_candidates") or [])
+    for img_meta in (details.get("extra_images") or []):
+        if isinstance(img_meta, dict) and img_meta.get("url"):
+            tier1.append(img_meta["url"])
+    hero, chosen = _try_pool(tier1)
+    if hero:
+        return hero, chosen
+
+    # Skip network fallback lookups for synthetic/offline test URLs
+    if _is_synthetic_test_url(details.get("url") or ""):
+        return "", ""
+
+    # Tier 2: If all primary candidates were rejected as logos/tiny thumbnails, pull photos from corroborating news outlets
+    if not details.get("_corroboration_checked"):
+        details["hero_candidates"] = []
+        enrich_story_with_corroboration(details, min_words=0, require_image=True)
+        hero, chosen = _try_pool(list(details.get("hero_candidates") or []))
+        if hero:
+            return hero, chosen
+
+    # Tier 3: Verified real editorial photography via Wikipedia PageImages & Wikimedia Commons
+    wiki_cands = _find_wikimedia_editorial_photo_candidates(
+        title=title_hint or details.get("title") or "",
+        category_slug=category_slug or "",
+        body_text=(details.get("text") or "")[:600],
+        limit=5,
+    )
+    hero, chosen = _try_pool(wiki_cands, credit_label="Wikimedia Commons")
+    if hero:
+        return hero, chosen
+
     return "", ""
 
 
@@ -2143,12 +2530,15 @@ def _persist_generated_story(
     media_tags = []
     source_ref_url = details.get("url") or ""
     chosen_hero_src = details.get("image_url") or ""
+    hero_cat_hint = (ai_doc.get("category_slug") or fallback_cat_slug or "news").lower().strip()
     if hero_img_override is not None:
         hero_img = hero_img_override
     else:
         hero_img, chosen_hero_src = _resolve_and_mirror_hero_image(
-            details, headline, mirror_r2=mirror_r2, referer_url=source_ref_url
+            details, headline, mirror_r2=mirror_r2, referer_url=source_ref_url, category_slug=hero_cat_hint
         )
+        if chosen_hero_src:
+            details["_resolved_hero_credit"] = (details.get("hero_credit_map") or {}).get(chosen_hero_src) or ""
 
     # Weave up to 2 strictly anti-ad-verified inline editorial photos inside longer articles
     if extra_images_override is not None:
@@ -2282,7 +2672,7 @@ def _persist_generated_story(
         content_type=ctype,
         featured_image=hero_img or None,
         featured_image_alt=headline[:220],
-        featured_image_credit=source_name if hero_img else None,
+        featured_image_credit=((details.get("_resolved_hero_credit") or source_name) if hero_img else None),
         ai_summary=glance["summary"][:450] if glance["summary"] else None,
         ai_bullets=glance["bullets"][:3],
         ai_tags=[str(x).strip() for x in (ai_doc.get("tags") or []) if str(x).strip()][:6],
@@ -3153,9 +3543,12 @@ def _prepare_story_payload(
 
     def _mirror_all():
         nonlocal hero_img
+        worker_cat = (ai_doc.get("category_slug") or item.get("category_slug") or "news").lower().strip()
         hero_img, chosen_src = _resolve_and_mirror_hero_image(
-            details, headline_hint, mirror_r2=mirror_r2, referer_url=source_ref_url
+            details, headline_hint, mirror_r2=mirror_r2, referer_url=source_ref_url, category_slug=worker_cat
         )
+        if chosen_src:
+            details["_resolved_hero_credit"] = (details.get("hero_credit_map") or {}).get(chosen_src) or ""
         hero_stem = _normalize_image_stem(chosen_src or hero_img)
         for idx_img, img_meta in enumerate(details.get("extra_images") or []):
             if len(extra_images_verified) >= 2:

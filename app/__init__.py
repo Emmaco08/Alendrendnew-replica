@@ -192,6 +192,8 @@ def create_app(config_name=None):
             and request.endpoint in _CDN_CACHE_RULES
             and 'Set-Cookie' not in response.headers
             and request.cookies.get('psg_logged_in') != '1'
+            and request.args.get('stage') != 'intro'
+            and request.args.get('cached') != '1'
         ):
             cc, cdn_cc, vercel_cc = _CDN_CACHE_RULES[request.endpoint]
             if request.args.get('partial') == '1':

@@ -6,6 +6,7 @@
     const RATE_STORAGE_KEY = 'psg_audio_rate';
     const audioCache = new Map();
     const inflight = new Map();
+    const knownUncached = new Set();
     let activeController = null;
 
     function fmtTime(seconds) {
@@ -73,6 +74,7 @@
                 if (!res.ok || !data.ok || !data.audio_url) {
                     throw new Error(data.error || 'Podcast unavailable');
                 }
+                knownUncached.delete(key);
                 if (audioCache.size >= 32) audioCache.delete(audioCache.keys().next().value);
                 audioCache.set(key, {data, until: Date.now() + (key.startsWith('roundup') ? 120000 : 3600000)});
                 return data;
@@ -83,16 +85,43 @@
         return p;
     }
 
+    function fetchStageIntro(url, fullKey) {
+        return fetch(url, { headers: { Accept: 'application/json' } })
+            .then(async res => {
+                const data = await res.json();
+                if (!res.ok || !data.ok || !data.audio_url) {
+                    throw new Error(data.error || 'Podcast unavailable');
+                }
+                if (data.stage === 'full' || data.cached) {
+                    knownUncached.delete(fullKey);
+                    audioCache.set(fullKey, {data, until: Date.now() + (fullKey.startsWith('roundup') ? 120000 : 3600000)});
+                }
+                return data;
+            });
+    }
+
     function fetchPodcastTrack(slug, mode) {
         const cleanMode = mode === 'brief' ? 'brief' : 'full';
         const url = `/api/audio/article/${encodeURIComponent(slug)}?mode=${encodeURIComponent(cleanMode)}`;
         return fetchJsonAudio(`story|${slug}|${cleanMode}`, url);
     }
 
+    function fetchPodcastIntro(slug, mode) {
+        const cleanMode = mode === 'brief' ? 'brief' : 'full';
+        const url = `/api/audio/article/${encodeURIComponent(slug)}?mode=${encodeURIComponent(cleanMode)}&stage=intro`;
+        return fetchStageIntro(url, `story|${slug}|${cleanMode}`);
+    }
+
     function fetchRoundupShow(desk) {
         const d = (desk || '').trim();
         const url = d ? `/api/audio/roundup?desk=${encodeURIComponent(d)}` : '/api/audio/roundup';
         return fetchJsonAudio(`roundup|${d || 'all'}`, url);
+    }
+
+    function fetchRoundupIntro(desk) {
+        const d = (desk || '').trim();
+        const url = d ? `/api/audio/roundup?desk=${encodeURIComponent(d)}&stage=intro` : '/api/audio/roundup?stage=intro';
+        return fetchStageIntro(url, `roundup|${d || 'all'}`);
     }
 
     function mountVoice(root) {
@@ -129,7 +158,6 @@
         const elapsedEl = q('.voice-elapsed');
         const sepEl = q('.voice-sep');
         const totalEl = q('.voice-total');
-        const hostsEl = q('.voice-hosts');
         const statusEl = q('.voice-status');
         const titleLink = q('.voice-title');
         const kickerTitle = q('.voice-kicker strong');
@@ -141,6 +169,11 @@
 
         let playingRoundup = supportsRoundup;
         let measuredDuration = 0;
+        let currentHosts = '';
+        let introMode = false;
+        let introDuration = 0;
+        let pendingFull = null;
+        let prewarmAudio = null;
         let currentIdx = 0;
         let rateIdx = getSavedRateIndex();
         let state = 'idle'; // idle | loading | playing | paused
@@ -156,9 +189,14 @@
         });
         function setRecording(payload = {}) {
             measuredDuration = Number(payload.duration_seconds) || 0;
+            const hasWave = Array.isArray(payload.waveform) && payload.waveform.length > 0;
             barElements.forEach((bar, i) => {
-                const level = payload.waveform?.[i] || 0;
-                bar.style.height = Math.max(5, level) + '%';
+                let level = hasWave ? (payload.waveform[i] || 0) : 0;
+                if (!hasWave && payload.stage === 'intro') {
+                    // Clean broadcast cadence preview until the measured 96-bar RMS profile arrives
+                    level = 18 + Math.round(Math.abs(Math.sin(i * 0.42) * 44) + ((i * 19) % 24));
+                }
+                bar.style.height = Math.max(5, Math.min(100, level)) + '%';
             });
         }
         setRecording();
@@ -184,6 +222,7 @@
         }
 
         function activeDuration() {
+            if (introMode && measuredDuration > 0) return measuredDuration;
             return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : measuredDuration;
         }
 
@@ -402,7 +441,7 @@
             try {
                 navigator.mediaSession.metadata = new MediaMetadata({
                     title: activeTitle(),
-                    artist: `PSG Global Media · ${hostsEl?.textContent || 'Podcast Studio'}`,
+                    artist: `PSG Global Media · ${currentHosts || 'Podcast Studio'}`,
                     album: playingRoundup ? 'Daily Newsroom Show' : (tr?.category || 'News Podcasts'),
                     artwork: (!playingRoundup && tr?.image) ? [{ src: tr.image, sizes: '512x512', type: 'image/webp' }] : [],
                 });
@@ -473,54 +512,154 @@
             activeController = controller;
         }
 
+        function resetIntroState() {
+            introMode = false;
+            introDuration = 0;
+            pendingFull = null;
+            if (prewarmAudio) {
+                try { prewarmAudio.removeAttribute('src'); prewarmAudio.load(); } catch {}
+                prewarmAudio = null;
+            }
+        }
+
+        function startAudioAt(url, targetTime, shouldPlay, myGen) {
+            const targetSrc = url.startsWith('data:') ? url : new URL(url, window.location.origin).href;
+            const needsLoad = audio.src !== targetSrc;
+            if (needsLoad) {
+                audio.src = url;
+            }
+            audio.playbackRate = RATES[rateIdx];
+            const seekAndPlay = async () => {
+                if (myGen !== loadGen) return;
+                if (targetTime > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
+                    audio.currentTime = Math.min(Math.max(0, targetTime), Math.max(0, audio.duration - 0.25));
+                } else if (targetTime > 0) {
+                    try { audio.currentTime = targetTime; } catch {}
+                }
+                if (shouldPlay) {
+                    await audio.play();
+                    if (myGen !== loadGen) return;
+                    state = 'playing';
+                    statusEl.textContent = '';
+                    syncUI();
+                    startRaf();
+                } else {
+                    updateProgressUI();
+                }
+            };
+            if (!needsLoad && audio.readyState >= 1) {
+                return seekAndPlay();
+            }
+            return new Promise((resolve, reject) => {
+                const onReady = () => {
+                    cleanup();
+                    seekAndPlay().then(resolve, reject);
+                };
+                const onErr = () => {
+                    cleanup();
+                    reject(new Error('Audio failed to load'));
+                };
+                const cleanup = () => {
+                    audio.removeEventListener('loadedmetadata', onReady);
+                    audio.removeEventListener('canplay', onReady);
+                    audio.removeEventListener('error', onErr);
+                };
+                audio.addEventListener('loadedmetadata', onReady, { once: true });
+                audio.addEventListener('canplay', onReady, { once: true });
+                audio.addEventListener('error', onErr, { once: true });
+                if (needsLoad) audio.load();
+            });
+        }
+
+        async function swapToFull(fullPayload, targetSec, shouldPlay, myGen) {
+            if (myGen !== loadGen || !fullPayload?.audio_url) return;
+            resetIntroState();
+            setRecording(fullPayload);
+            if (fullPayload.hosts) currentHosts = fullPayload.hosts;
+            if (playingRoundup) {
+                for (const slug of fullPayload.covered_slugs || []) seen.add(slug);
+            } else {
+                const tr = currentTrack();
+                if (tr) seen.add(tr.slug);
+            }
+            await startAudioAt(fullPayload.audio_url, targetSec, shouldPlay, myGen);
+        }
+
         async function playCurrent(resumeTime = 0) {
             waiting = false;
             if (queueState) queueState.textContent = '';
             claimExclusive();
             const myGen = ++loadGen;
+            resetIntroState();
             const tr = currentTrack();
             const cacheKey = playingRoundup
                 ? `roundup|${deskSlug || 'all'}`
                 : `story|${tr?.slug || ''}|full`;
-            const cached = audioCache.has(cacheKey);
+            const cachedEntry = audioCache.get(cacheKey);
+            const hasFullCached = Boolean(cachedEntry && Date.now() < cachedEntry.until);
 
             state = 'loading';
-            statusEl.textContent = cached ? '' : (playingRoundup ? 'Tuning into studio show…' : 'Starting studio podcast…');
+            statusEl.textContent = hasFullCached ? '' : (playingRoundup ? 'Tuning into studio show…' : 'Starting podcast…');
             syncUI();
 
             try {
-                const payload = playingRoundup
-                    ? await fetchRoundupShow(deskSlug)
-                    : await fetchPodcastTrack(tr.slug, 'full');
+                // Fast path 1: Full episode is already cached in memory / R2 -> plays in ~0.1s
+                if (hasFullCached || resumeTime > 0) {
+                    const payload = playingRoundup
+                        ? await fetchRoundupShow(deskSlug)
+                        : await fetchPodcastTrack(tr.slug, 'full');
+                    if (myGen !== loadGen) return;
+                    await swapToFull(payload, resumeTime, true, myGen);
+                    return;
+                }
+
+                // Fast path 2: Launch sub-3s fast-start intro (and parallel full generation if known uncached)
+                const launchFull = () => (
+                    playingRoundup
+                        ? fetchRoundupShow(deskSlug)
+                        : fetchPodcastTrack(tr.slug, 'full')
+                );
+                const fullPromiseEarly = knownUncached.has(cacheKey) ? launchFull() : null;
+                const introPayload = playingRoundup
+                    ? await fetchRoundupIntro(deskSlug)
+                    : await fetchPodcastIntro(tr.slug, 'full');
                 if (myGen !== loadGen) return;
 
-                setRecording(payload);
-                if (playingRoundup) {
-                    for (const slug of payload.covered_slugs || []) seen.add(slug);
-                } else if (tr) {
-                    seen.add(tr.slug);
-                }
-                if (hostsEl && payload.hosts) {
-                    hostsEl.textContent = payload.hosts;
+                // If Cloudflare R2 already had the finished full MP3, play it directly right away!
+                if (introPayload.stage === 'full' || introPayload.cached) {
+                    await swapToFull(introPayload, 0, true, myGen);
+                    return;
                 }
 
-                const targetSrc = new URL(payload.audio_url, window.location.origin).href;
-                if (audio.src !== targetSrc) {
-                    audio.src = payload.audio_url;
-                }
-                audio.playbackRate = RATES[rateIdx];
-                if (resumeTime > 0) {
-                    audio.currentTime = resumeTime;
-                }
+                // Stage 1 (sub-3s startup): Play inline Turn 1 intro immediately while full episode completes
+                introMode = true;
+                introDuration = Number(introPayload.intro_duration_seconds) || 0;
+                if (introPayload.hosts) currentHosts = introPayload.hosts;
+                setRecording(introPayload);
 
-                await audio.play();
-                if (myGen !== loadGen) return;
-                state = 'playing';
-                statusEl.textContent = '';
-                syncUI();
-                startRaf();
+                const fullPromise = fullPromiseEarly || launchFull();
+                const holder = { promise: fullPromise, payload: null, gen: myGen };
+                pendingFull = holder;
+
+                fullPromise.then(fullPayload => {
+                    if (myGen !== loadGen || pendingFull !== holder) return;
+                    holder.payload = fullPayload;
+                    // Upgrade waveform & exact duration live while intro continues playing
+                    setRecording(fullPayload);
+                    if (fullPayload.hosts) currentHosts = fullPayload.hosts;
+                    // Pre-warm the full R2 MP3 in browser cache so Turn 1 -> Turn 2 handoff is instantaneous
+                    if (fullPayload.audio_url && !fullPayload.audio_url.startsWith('data:')) {
+                        prewarmAudio = new Audio();
+                        prewarmAudio.preload = 'auto';
+                        prewarmAudio.src = fullPayload.audio_url;
+                    }
+                    updateProgressUI();
+                }).catch(() => {});
+
+                await startAudioAt(introPayload.audio_url, 0, true, myGen);
             } catch (err) {
                 if (myGen !== loadGen) return;
+                resetIntroState();
                 state = 'idle';
                 statusEl.textContent = 'Podcast audio could not load right now. Tap play to try again.';
                 syncUI();
@@ -556,6 +695,7 @@
             waiting = false;
             setSleep(0);
             loadGen++;
+            resetIntroState();
             stopRaf();
             audio.pause();
             try { audio.currentTime = 0; } catch {}
@@ -583,7 +723,8 @@
                 return;
             }
             if (!playingRoundup) {
-                if (hostsEl) hostsEl.textContent = 'Two-host discussion';
+                currentHosts = '';
+                resetIntroState();
                 setRecording();
                 playingRoundup = true;
                 audio.pause();
@@ -597,7 +738,13 @@
 
         function skipBy(deltaSeconds) {
             if (!audio.src || !Number.isFinite(audio.duration)) return;
-            audio.currentTime = Math.max(0, Math.min(audio.duration - 0.1, audio.currentTime + deltaSeconds));
+            const target = Math.max(0, audio.currentTime + deltaSeconds);
+            if (introMode && pendingFull?.payload && target >= (audio.duration - 0.25)) {
+                const myGen = ++loadGen;
+                swapToFull(pendingFull.payload, target, state === 'playing', myGen).catch(() => {});
+                return;
+            }
+            audio.currentTime = Math.max(0, Math.min(audio.duration - 0.1, target));
             updateProgressUI();
         }
 
@@ -610,7 +757,8 @@
                 return;
             }
             loadGen++;
-            if (hostsEl) hostsEl.textContent = 'Two-host discussion';
+            currentHosts = '';
+            resetIntroState();
             setRecording();
             playingRoundup = false;
             currentIdx = next;
@@ -625,11 +773,15 @@
 
         audio.addEventListener('loadedmetadata', () => {
             if (Number.isFinite(audio.duration) && audio.duration > 0) {
-                measuredDuration = audio.duration;
-                if (!playingRoundup && trackButtons[currentIdx]) {
-                    const pill = trackButtons[currentIdx].closest('li').querySelector('.audio-ep-dur-pill');
-                    pill.textContent = fmtTime(audio.duration);
-                    pill.hidden = false;
+                if (!introMode) {
+                    measuredDuration = audio.duration;
+                    if (!playingRoundup && trackButtons[currentIdx]) {
+                        const pill = trackButtons[currentIdx].closest('li').querySelector('.audio-ep-dur-pill');
+                        pill.textContent = fmtTime(audio.duration);
+                        pill.hidden = false;
+                    }
+                } else if (!introDuration) {
+                    introDuration = audio.duration;
                 }
                 updateProgressUI();
             }
@@ -643,7 +795,33 @@
             root.classList.remove('is-buffering');
         });
 
-        audio.addEventListener('ended', () => {
+        audio.addEventListener('ended', async () => {
+            if (introMode && pendingFull) {
+                const holder = pendingFull;
+                const myGen = loadGen;
+                const fallbackOffset = introDuration || (Number.isFinite(audio.duration) ? audio.duration : 0);
+                stopRaf();
+                try {
+                    let fullPayload = holder.payload;
+                    if (!fullPayload) {
+                        state = 'loading';
+                        statusEl.textContent = 'Continuing discussion…';
+                        syncUI();
+                        fullPayload = await holder.promise;
+                    }
+                    if (myGen !== loadGen) return;
+                    const handoffAt = Math.max(0, (Number(fullPayload.intro_duration_seconds) || fallbackOffset) - 0.08);
+                    await swapToFull(fullPayload, handoffAt, true, myGen);
+                    return;
+                } catch {
+                    if (myGen !== loadGen) return;
+                    resetIntroState();
+                    state = 'idle';
+                    statusEl.textContent = 'Tap play to continue the full episode.';
+                    syncUI();
+                    return;
+                }
+            }
             stopRaf();
             if (autoplay?.checked) {
                 advance();
@@ -656,6 +834,7 @@
 
         audio.addEventListener('error', () => {
             if (state === 'playing' || state === 'loading') {
+                resetIntroState();
                 stopRaf();
                 state = 'idle';
                 statusEl.textContent = 'Stream interrupted. Tap play to reconnect.';
@@ -712,8 +891,14 @@
             isSeeking = false;
             if (scrubTip) scrubTip.hidden = true;
             const pct = Number(seekInput.value) / 1000;
+            const target = pct * activeDuration();
+            if (introMode && pendingFull?.payload) {
+                const myGen = ++loadGen;
+                swapToFull(pendingFull.payload, target, state === 'playing', myGen).catch(() => {});
+                return;
+            }
             if (audio.src && Number.isFinite(audio.duration) && audio.duration > 0) {
-                audio.currentTime = pct * audio.duration;
+                audio.currentTime = Math.min(audio.duration - 0.1, target);
                 updateProgressUI();
             }
         };
@@ -794,8 +979,8 @@
         const controller = { togglePlay, pausePlayback, stopAll, skipBy };
         syncUI();
 
-        // Intent-based prefetch (hover/focus only) so casual readers trigger zero background function calls,
-        // while listeners hovering or focusing Play still start instantaneously from Cloudflare R2.
+        // Viewport cache check: if R2 already holds the finished episode, pre-buffer audio immediately
+        // for ~0.1s playback; if uncached, mark knownUncached so clicking Play launches sub-3s intro + full in parallel.
         let prefetched = false;
         const prefetchPrimary = () => {
             if (prefetched) return;
@@ -807,16 +992,16 @@
             req.then(payload => {
                 if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
                 setRecording(payload);
-                if (hostsEl && payload?.hosts) {
-                    hostsEl.textContent = payload.hosts;
+                if (payload?.hosts) currentHosts = payload.hosts;
+                if (payload?.audio_url && !audio.src) {
+                    audio.src = payload.audio_url;
+                    audio.preload = 'auto';
                 }
                 if (state === 'idle') updateProgressUI();
             }).catch(() => { prefetched = false; });
         };
         if (!navigator.connection?.saveData) {
             root.addEventListener('pointerenter', prefetchPrimary, { once: true });
-            root.addEventListener('pointerdown', prefetchPrimary, { once: true });
-            // Only check for a finished recording near the viewport. No synthesis on a page view.
             if ('IntersectionObserver' in window) {
                 const warm = new IntersectionObserver(entries => {
                     if (!entries[0].isIntersecting) return;
@@ -826,12 +1011,16 @@
                     const path = supportsRoundup ? 'roundup?cached=1&desk=' + encodeURIComponent(deskSlug) :
                         'article/' + encodeURIComponent(tracks[0].slug) + '?cached=1';
                     fetch('/api/audio/' + path).then(response => response.json()).then(data => {
-                        if (!data.ok || !data.audio_url || prefetched || state !== 'idle' ||
-                            playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                        if (!data.ok || !data.audio_url) {
+                            knownUncached.add(key);
+                            return;
+                        }
+                        if (prefetched || state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                        knownUncached.delete(key);
                         audioCache.set(key, {data, until: Date.now() + (supportsRoundup ? 120000 : 3600000)});
                         prefetchPrimary();
                     }).catch(() => {});
-                }, {rootMargin: '200px'});
+                }, {rootMargin: '240px'});
                 warm.observe(root);
             }
         }

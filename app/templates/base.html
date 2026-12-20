@@ -126,8 +126,8 @@
 
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v10') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='3') }}">
-    <script defer src="{{ url_for('static', filename='js/reader.js', v='2') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='4') }}">
+    <script defer src="{{ url_for('static', filename='js/reader.js', v='3') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -215,7 +215,7 @@
     <script src="{{ url_for('static', filename='js/main.js', v='reader-1') }}"></script>
     <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v10') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-10') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-11') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

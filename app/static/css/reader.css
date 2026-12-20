@@ -35,16 +35,20 @@
 html[data-theme=dark] {--accent:#ff6b77;--focus:#f5f5f5;color-scheme:dark}
 html body :is(input,textarea,select,[contenteditable]):focus {border-color:var(--focus)!important;outline:2px solid var(--focus)!important;outline-offset:2px;box-shadow:none!important}
 html body :is(input,textarea,select) {accent-color:var(--focus)}
+@keyframes breaking-blink {
+    0%,100% {background-color:#e61c34;box-shadow:0 0 0 0 rgba(230,28,52,.42)}
+    50% {background-color:#8b0d1c;box-shadow:0 0 8px 0 rgba(230,28,52,.12)}
+}
 .newsflash {background:#121212;color:white;font:700 15px/1.25 var(--font-sans);border-top:1px solid #262626}
 .flash-inner {display:flex;align-items:center;gap:10px;height:44px;min-height:44px;padding-block:0;overflow:hidden}
-.flash-label {flex:none;background:#be172c;color:white;font:800 11px/1 var(--font-sans);letter-spacing:.07em;text-transform:uppercase;padding:6px 9px}
-.flash-window {flex:1;min-width:0;overflow:hidden;white-space:nowrap}
-.flash-window a {display:block;max-width:100%;color:#fff;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flash-label,.bbc-global-alert-badge {flex:none;background:#e61c34;color:white;font:800 11px/1 var(--font-sans);letter-spacing:.07em;text-transform:uppercase;padding:6px 9px;animation:breaking-blink 1.45s ease-in-out infinite}
+.flash-window {position:relative;flex:1;min-width:0;height:100%;overflow:hidden;white-space:nowrap}
+.flash-window.is-overflowing {-webkit-mask-image:linear-gradient(to right,#000 0%,#000 94%,transparent 100%);mask-image:linear-gradient(to right,#000 0%,#000 94%,transparent 100%)}
+.flash-window a {position:absolute;inset:0;display:flex;align-items:center;max-width:100%;color:#fff;text-decoration:none;white-space:nowrap;overflow:hidden;will-change:transform,opacity}
 .flash-window a:hover,.flash-window a:focus-visible {text-decoration:underline;text-underline-offset:3px}
-.flash-window span {display:inline-block;white-space:nowrap;vertical-align:middle}
-.rolling .flash-window a {overflow:hidden;text-overflow:clip}
-.rolling .flash-window span {display:block;width:max-content;white-space:nowrap;will-change:transform}
-.newsflash button {flex:none;color:white;background:none;cursor:pointer;border:0;padding:6px;min-width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center}
+.flash-window span {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.rolling .flash-window span {max-width:none;overflow:visible;text-overflow:clip;width:max-content;will-change:transform}
+.newsflash button {flex:none;color:white;background:none;cursor:pointer;border:0;padding:6px;min-width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;transition:background-color .15s ease}
 .newsflash button:hover {background:#383838}
 .newsflash svg {margin:auto}
 @media(max-width:620px){
