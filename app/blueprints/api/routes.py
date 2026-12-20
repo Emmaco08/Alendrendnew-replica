@@ -617,10 +617,25 @@ def _prepare_next_programme():
         return
     show = get_or_generate_daily_roundup_audio(stories)
     if show.get('cached'):
-        for story in stories[:3]:
+        warmed = 0
+        recent = (
+            Article.query.filter_by(status='published')
+            .order_by(Article.published_at.desc(), Article.id.desc())
+            .limit(10)
+            .all()
+        )
+        seen_ids = set()
+        candidates = []
+        for s in list(stories) + recent:
+            if s.id not in seen_ids:
+                seen_ids.add(s.id)
+                candidates.append(s)
+        for story in candidates[:10]:
             if not get_or_generate_article_audio(story, cache_only=True).get('cached'):
                 get_or_generate_article_audio(story)
-                break
+                warmed += 1
+                if warmed >= 2:
+                    break
 
 
 @api_bp.route('/audio/roundup', methods=['GET'])

@@ -975,10 +975,10 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert duo["B"]["name"] in first_two_roundup
     assert roundup_turns[0]["speaker"] != roundup_turns[1]["speaker"]
 
-    # Cache keys bumped to podcast-v11 / roundup-v11 (locked Maya HD + Andrew HD, varied intros & CBR frame stitching)
+    # Cache keys bumped to podcast-v12 / roundup-v12 (2-turn instant Maya+Liam intro, fast Nemotron racer & zero-gap handoff)
     narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
-    assert "podcast-v11|" in narrator_src
-    assert "roundup-v11|" in narrator_src
+    assert "podcast-v12|" in narrator_src
+    assert "roundup-v12|" in narrator_src
 
 
 def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_app, monkeypatch):
@@ -993,21 +993,21 @@ def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_a
     assert "translate3d(0,-100%,0)" in reader_js
     assert "translate3d(0,100%,0)" in reader_js
 
-    # 2. Sub-3s ?stage=intro progressive endpoint returns inline base64 MP3 with no-store & exact intro_duration_seconds
+    # 2. Instant 2-turn ?stage=intro progressive endpoint returns inline base64 MP3 with no-store & exact intro_duration_seconds
     synth_calls = []
 
     def fake_synth(turns, duo):
         synth_calls.append(len(turns))
-        return b"ID3" + (b"\x00" * 6000), 14.5 if len(turns) == 1 else 168.0
+        return b"ID3" + (b"\x00" * 6000), 24.5 if len(turns) <= 2 else 168.0
 
     monkeypatch.setattr(audio_narrator, "synthesize_podcast_mp3", fake_synth)
     monkeypatch.setattr(audio_narrator, "_call_fast_podcast_llm", lambda *a, **kw: [
-        {"speaker": "B", "text": "Thanks, Maya. The central bank says the liquidity plan begins Monday."},
         {"speaker": "A", "text": "And markets reacted quickly across Lagos and London trading desks."},
         {"speaker": "B", "text": "Analysts expect interbank rates to ease if inflows hold steady."},
         {"speaker": "A", "text": "We will track the official auction numbers later this week."},
         {"speaker": "B", "text": "Thanks for listening — visit the Audio section on PSG Global Media for more."},
         {"speaker": "A", "text": "Goodbye from the studio."},
+        {"speaker": "B", "text": "Take care everyone."},
     ])
 
     client = bbc_app.test_client()
@@ -1020,7 +1020,7 @@ def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_a
     assert d_intro["intro_duration_seconds"] > 0
     assert "no-store" in r_intro.headers.get("Cache-Control", "")
     assert "Vercel-CDN-Cache-Control" not in r_intro.headers
-    assert synth_calls == [1]
+    assert synth_calls == [2]
 
     # Now full episode synthesizes seamlessly continuing from Turn 1 -> Turn 2 and caches!
     r_full = client.get("/api/audio/article/cbn-naira-liquidity-rally")
@@ -1199,12 +1199,19 @@ def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_studio_podcast_
     assert len(open_prefixes) >= 6
     assert open_speakers == {"A", "B"}
 
-    # 7. Player.js implements instant RAM Blob seeking, separated playOpGen, and seamless Turn 1 -> Turn 2 handoff
+    # 7. Player.js implements instant RAM Blob seeking, pre-warmed introCache, separated playOpGen & seamless handoff
     player_js = (repo / "app/static/js/player.js").read_text(encoding="utf-8")
     assert "hydrateBlobUrl" in player_js
+    assert "introCache" in player_js
+    assert "prewarmUncached" in player_js
     assert "transitionIntroToFull" in player_js
     assert "seekToSeconds" in player_js
     assert "playOpGen" in player_js
     assert "if (!audio.getAttribute('src')) return;" in player_js
+
+    # 8. 2-turn opening exchange alternates both hosts cleanly for a long zero-break runway
+    ex = audio_narrator.build_article_opening_exchange(samples[1], duo)
+    assert len(ex) == 2 and ex[0]["speaker"] != ex[1]["speaker"]
+
 
 

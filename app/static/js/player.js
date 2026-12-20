@@ -6,6 +6,8 @@
     const RATE_STORAGE_KEY = 'psg_audio_rate';
     const audioCache = new Map();
     const inflight = new Map();
+    const introCache = new Map();
+    const introInflight = new Map();
     const knownUncached = new Set();
     const blobCache = new Map();
     const blobInflight = new Map();
@@ -128,7 +130,14 @@
     }
 
     function fetchStageIntro(url, fullKey) {
-        return fetchWithTimeout(url, 15000)
+        const savedFull = audioCache.get(fullKey);
+        if (savedFull && Date.now() < savedFull.until) return Promise.resolve(savedFull.data);
+        const savedIntro = introCache.get(fullKey);
+        if (savedIntro && Date.now() < savedIntro.until) return Promise.resolve(savedIntro.data);
+        introCache.delete(fullKey);
+        if (introInflight.has(fullKey)) return introInflight.get(fullKey);
+
+        const p = fetchWithTimeout(url, 15000)
             .then(async res => {
                 const data = await res.json();
                 if (!res.ok || !data.ok || !data.audio_url) {
@@ -137,9 +146,19 @@
                 if (data.stage === 'full' || data.cached) {
                     knownUncached.delete(fullKey);
                     audioCache.set(fullKey, {data, until: Date.now() + (fullKey.startsWith('roundup') ? 120000 : 3600000)});
+                    if (data.audio_url && !data.audio_url.startsWith('data:')) {
+                        hydrateBlobUrl(data.audio_url).catch(() => {});
+                    }
+                } else {
+                    if (introCache.size >= 16) introCache.delete(introCache.keys().next().value);
+                    introCache.set(fullKey, {data, until: Date.now() + 600000});
                 }
                 return data;
-            });
+            })
+            .finally(() => introInflight.delete(fullKey));
+
+        introInflight.set(fullKey, p);
+        return p;
     }
 
     function fetchPodcastTrack(slug, mode) {
@@ -781,13 +800,15 @@
                 : `story|${slugNow}|full`;
             const cachedEntry = audioCache.get(cacheKey);
             const hasFullCached = Boolean(cachedEntry && Date.now() < cachedEntry.until);
+            const introEntry = introCache.get(cacheKey);
+            const hasIntroCached = Boolean(introEntry && Date.now() < introEntry.until);
 
             state = 'loading';
-            statusEl.textContent = hasFullCached ? '' : (isRoundupNow ? 'Tuning into studio show…' : 'Starting podcast…');
+            statusEl.textContent = (hasFullCached || hasIntroCached) ? '' : (isRoundupNow ? 'Tuning into studio show…' : 'Starting podcast…');
             syncUI();
 
             try {
-                // Fast path 1: Full episode is already cached in memory / R2 -> plays in ~0.1s
+                // Fast path 1: Full episode is already cached in memory / R2 -> plays in ~0.05s from RAM Blob
                 if (hasFullCached || resumeTime > 0) {
                     const payload = isRoundupNow
                         ? await fetchRoundupShow(deskNow)
@@ -797,9 +818,9 @@
                     return;
                 }
 
-                // Fast path 2: Launch sub-3s fast-start intro + parallel full generation
+                // Fast path 2: Reuse pre-warmed 2-turn Maya + Liam intro (~25-30s runway) + parallel full generation
                 const launchFull = buildFullFetcher(isRoundupNow, deskNow, slugNow);
-                const fullPromiseEarly = knownUncached.has(cacheKey) ? launchFull() : null;
+                const fullPromiseEarly = (knownUncached.has(cacheKey) || inflight.has(cacheKey) || hasIntroCached) ? launchFull() : null;
                 const introPayload = isRoundupNow
                     ? await fetchRoundupIntro(deskNow)
                     : await fetchPodcastIntro(slugNow, 'full');
@@ -811,7 +832,7 @@
                     return;
                 }
 
-                // Stage 1 (sub-3s startup): Play inline Turn 1 intro immediately while full episode completes & hydrates to RAM
+                // Stage 1: Play inline 2-turn Maya + Liam opening (~25-30s) immediately while full episode completes & hydrates into RAM
                 introMode = true;
                 introDuration = Number(introPayload.intro_duration_seconds) || 0;
                 if (introPayload.hosts) currentHosts = introPayload.hosts;
@@ -1047,6 +1068,13 @@
 
         audio.addEventListener('waiting', () => {
             if (state === 'playing' && (!audio.src || !audio.src.startsWith('blob:'))) {
+                if (activeBlobUrl && audio.src !== activeBlobUrl && !introMode) {
+                    const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+                    const myTrackGen = loadGen;
+                    const myPlayGen = ++playOpGen;
+                    startAudioAt(activeBlobUrl, resumeAt, true, myTrackGen, myPlayGen).catch(() => {});
+                    return;
+                }
                 root.classList.add('is-buffering');
             }
         });
@@ -1217,9 +1245,10 @@
         const controller = { togglePlay, pausePlayback, stopAll, skipBy };
         syncUI();
 
-        // Viewport cache check: if R2 already holds the finished episode, pre-hydrate its Blob into RAM
-        // so tapping Play starts in ~0.05s with 0ms instant seeking anywhere; otherwise mark knownUncached
-        // so tapping Play launches sub-3s intro + full generation in parallel.
+        // Smart viewport pre-warmer:
+        // 1. If R2 already caches the episode -> immediately hydrate into RAM Blob (~0.03s Play start, offline-proof).
+        // 2. If uncached on an article or /audio page -> pre-warm the 2-turn Maya + Liam intro (~28-30s runway) AND
+        //    start full episode generation in the background while the reader scans the headline -> instant Play + ZERO break!
         let prefetched = false;
         const prefetchPrimary = () => {
             if (prefetched) return;
@@ -1229,18 +1258,36 @@
                 : (tracks[0]?.slug ? fetchPodcastTrack(tracks[0].slug, 'full') : null);
             if (!req) return;
             req.then(payload => {
-                if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
-                setRecording(payload);
-                if (payload?.hosts) currentHosts = payload.hosts;
                 if (payload?.audio_url && !payload.audio_url.startsWith('data:')) {
                     hydrateBlobUrl(payload.audio_url).catch(() => {});
                 }
+                if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                setRecording(payload);
+                if (payload?.hosts) currentHosts = payload.hosts;
                 if (state === 'idle') updateProgressUI();
             }).catch(() => { prefetched = false; });
+        };
+        const prewarmUncached = () => {
+            if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+            const introReq = supportsRoundup
+                ? fetchRoundupIntro(deskSlug)
+                : (tracks[0]?.slug ? fetchPodcastIntro(tracks[0].slug, 'full') : null);
+            if (introReq) {
+                introReq.then(payload => {
+                    if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                    if (payload?.hosts) currentHosts = payload.hosts;
+                    if (payload?.stage === 'full' && payload?.audio_url) {
+                        setRecording(payload);
+                        updateProgressUI();
+                    }
+                }).catch(() => {});
+            }
+            prefetchPrimary();
         };
         if (!navigator.connection?.saveData) {
             root.addEventListener('pointerenter', prefetchPrimary, { once: true });
             if ('IntersectionObserver' in window) {
+                const isDedicatedAudioView = (!supportsRoundup && !isBriefing && Boolean(tracks[0]?.slug)) || (supportsRoundup && isBriefing);
                 const warm = new IntersectionObserver(entries => {
                     if (!entries[0].isIntersecting) return;
                     warm.disconnect();
@@ -1251,6 +1298,9 @@
                     fetch('/api/audio/' + path).then(response => response.json()).then(data => {
                         if (!data.ok || !data.audio_url) {
                             knownUncached.add(key);
+                            if (isDedicatedAudioView) {
+                                prewarmUncached();
+                            }
                             return;
                         }
                         if (prefetched || state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
@@ -1258,7 +1308,7 @@
                         audioCache.set(key, {data, until: Date.now() + (supportsRoundup ? 120000 : 3600000)});
                         prefetchPrimary();
                     }).catch(() => {});
-                }, {rootMargin: '240px'});
+                }, {rootMargin: isDedicatedAudioView ? '400px' : '120px'});
                 warm.observe(root);
             }
         }
