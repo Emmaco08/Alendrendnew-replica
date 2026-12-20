@@ -1097,3 +1097,35 @@ def test_audio_warmup_never_generates_and_profile_is_measured(client, monkeypatc
     duration, levels = audio_narrator._audio_profile(data.getvalue(), 45)
     assert duration == 1
     assert len(levels) == 96 and levels[0] == 0 and levels[-1] == 100
+
+
+def test_programme_preparation_is_bounded(app, client, monkeypatch):
+    from app.blueprints.api.routes import _prepare_next_programme
+    from app.utils import audio_narrator, r2_helper
+
+    path = '/api/audio/article/psg-global-media-launches-digital-broadcast-desk?cached=1'
+    assert client.get(path).json == {'ok': False, 'cached': False}
+    generated = []
+    monkeypatch.setattr(r2_helper, 'is_r2_configured', lambda: True)
+
+    def show(stories):
+        recorded = 'show' in generated
+        if not recorded:
+            generated.append('show')
+        return {'ok': True, 'cached': recorded}
+
+    def story(article, cache_only=False):
+        recorded = article.id in generated
+        if not cache_only and not recorded:
+            generated.append(article.id)
+        return {'ok': recorded, 'cached': recorded}
+
+    monkeypatch.setattr(audio_narrator, 'get_or_generate_daily_roundup_audio', show)
+    monkeypatch.setattr(audio_narrator, 'get_or_generate_article_audio', story)
+    with app.app_context():
+        _prepare_next_programme()
+        assert generated == ['show']
+        _prepare_next_programme()
+        assert generated == ['show', 1]
+        _prepare_next_programme()
+        assert generated == ['show', 1]

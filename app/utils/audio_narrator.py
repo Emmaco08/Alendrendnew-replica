@@ -734,7 +734,7 @@ def _serve_or_store_podcast(
     }
 
 
-def get_or_generate_article_audio(article, voice_id: str | None = None, mode: str = 'full') -> dict[str, Any]:
+def get_or_generate_article_audio(article, voice_id: str | None = None, mode: str = 'full', cache_only: bool = False) -> dict[str, Any]:
     """Return permanently cached R2 MP3 for an article's 2.5–3.5 minute two-host studio podcast."""
     clean_mode = 'brief' if str(mode or '').strip().lower() == 'brief' else 'full'
     duo = select_podcast_duo(article)
@@ -750,6 +750,7 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
         object_key=object_key,
         duo=duo,
         mode_label=clean_mode,
+        cache_only=cache_only,
         est_seconds=estimate_audio_duration(article, mode=clean_mode),
         turns_builder=lambda: generate_podcast_dialogue(article, duo, mode=clean_mode),
     )

@@ -157,7 +157,7 @@
             measuredDuration = Number(payload.duration_seconds) || 0;
             barElements.forEach((bar, i) => {
                 const level = payload.waveform?.[i] || 0;
-                bar.style.height = Math.max(5, Math.sqrt(level) * 10) + '%';
+                bar.style.height = Math.max(5, level) + '%';
             });
         }
         setRecording();
@@ -808,15 +808,23 @@
         if (!navigator.connection?.saveData) {
             root.addEventListener('pointerenter', prefetchPrimary, { once: true });
             root.addEventListener('pointerdown', prefetchPrimary, { once: true });
-            if (isBriefing) {
-                // Warm only an existing programme. Do not start synthesis on a page view.
-                const key = 'roundup|' + (deskSlug || 'all');
-                fetch('/api/audio/roundup?cached=1&desk=' + encodeURIComponent(deskSlug))
-                    .then(response => response.json()).then(data => {
-                        if (!data.ok || !data.audio_url || prefetched || state !== 'idle' || !playingRoundup) return;
-                        audioCache.set(key, {data, until: Date.now() + 120000});
+            // Only check for a finished recording near the viewport. No synthesis on a page view.
+            if ('IntersectionObserver' in window) {
+                const warm = new IntersectionObserver(entries => {
+                    if (!entries[0].isIntersecting) return;
+                    warm.disconnect();
+                    if (prefetched || state !== 'idle') return;
+                    const key = supportsRoundup ? 'roundup|' + (deskSlug || 'all') : 'story|' + tracks[0].slug + '|full';
+                    const path = supportsRoundup ? 'roundup?cached=1&desk=' + encodeURIComponent(deskSlug) :
+                        'article/' + encodeURIComponent(tracks[0].slug) + '?cached=1';
+                    fetch('/api/audio/' + path).then(response => response.json()).then(data => {
+                        if (!data.ok || !data.audio_url || prefetched || state !== 'idle' ||
+                            playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                        audioCache.set(key, {data, until: Date.now() + (supportsRoundup ? 120000 : 3600000)});
                         prefetchPrimary();
                     }).catch(() => {});
+                }, {rootMargin: '200px'});
+                warm.observe(root);
             }
         }
         if (playBtn) playBtn.addEventListener('focus', prefetchPrimary, { once: true });

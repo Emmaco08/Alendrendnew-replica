@@ -400,6 +400,13 @@ def cron_ai_news():
         evening_tick()
     force = request.args.get('force') == '1' and is_admin
     result = run_scheduler_tick(force_scheduled=force, site_origin=request.url_root.rstrip('/'))
+    if (sig_ok or secret_ok) and result.get('action') == 'waiting' and result.get('seconds_remaining', 0) > 90:
+        from flask import current_app
+        try:
+            _prepare_next_programme()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.warning('Podcast preparation deferred', exc_info=True)
     return jsonify(result), 200 if result.get('ok') else 500
 
 
@@ -552,7 +559,10 @@ def api_audio_article(slug):
         mode = 'full'
 
     try:
-        result = get_or_generate_article_audio(article, voice_id=voice_id, mode=mode)
+        options = {'cache_only': True} if request.args.get('cached') == '1' else {}
+        result = get_or_generate_article_audio(article, voice_id=voice_id, mode=mode, **options)
+        if options and not result.get('ok'):
+            return jsonify(result)
     except Exception as exc:
         return jsonify({'ok': False, 'error': f'Audio synthesis temporarily unavailable: {str(exc)[:140]}'}), 503
 
@@ -568,6 +578,42 @@ def api_audio_article(slug):
     resp = jsonify(result)
     resp.headers['Cache-Control'] = 'public, max-age=3600'
     return resp
+
+
+def _roundup_stories(query):
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import and_, case
+    now = datetime.now(timezone.utc)
+    query = query.filter(Article.published_at <= now)
+    priority = case(
+        (and_(Article.is_breaking, Article.breaking_until > now), 2),
+        (and_(Article.is_featured, Article.published_at >= now - timedelta(hours=8)), 1),
+        else_=0,
+    )
+    return (
+        query.order_by(priority.desc(), Article.published_at.desc(), Article.id.desc())
+        .limit(5)
+        .all()
+    )
+
+
+def _prepare_next_programme():
+    """Prepare at most one recording on a quiet, authenticated newsroom tick."""
+    from app.models.setting import SiteSetting
+    from app.utils.r2_helper import is_r2_configured
+    from app.utils.audio_narrator import get_or_generate_daily_roundup_audio, get_or_generate_article_audio
+
+    if SiteSetting.get_all().get('enable_audio_briefing') != '1' or not is_r2_configured():
+        return
+    stories = _roundup_stories(Article.query.filter_by(status='published'))
+    if not stories:
+        return
+    show = get_or_generate_daily_roundup_audio(stories)
+    if show.get('cached'):
+        for story in stories[:3]:
+            if not get_or_generate_article_audio(story, cache_only=True).get('cached'):
+                get_or_generate_article_audio(story)
+                break
 
 
 @api_bp.route('/audio/roundup', methods=['GET'])
@@ -590,20 +636,7 @@ def api_audio_roundup():
         else:
             desk_slug = ''
 
-    from datetime import datetime, timezone, timedelta
-    from sqlalchemy import and_, case
-    now = datetime.now(timezone.utc)
-    query = query.filter(Article.published_at <= now)
-    priority = case(
-        (and_(Article.is_breaking, Article.breaking_until > now), 2),
-        (and_(Article.is_featured, Article.published_at >= now - timedelta(hours=8)), 1),
-        else_=0,
-    )
-    articles = (
-        query.order_by(priority.desc(), Article.published_at.desc(), Article.id.desc())
-        .limit(5)
-        .all()
-    )
+    articles = _roundup_stories(query)
     if not articles:
         return jsonify({'ok': False, 'error': 'No published stories available yet.'}), 404
 
