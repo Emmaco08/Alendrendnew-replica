@@ -1045,13 +1045,17 @@ def test_page_tour_is_per_page_and_replayable(client, app):
     from app.models.studio import TourVisit
 
     sign_in(client)
+    assert b'data-tour="yes"' in client.get('/admin/dashboard').data
     for page in ('dashboard', 'dashboard', 'new_article'):
         assert client.post('/admin/tours/' + page).json['ok']
     with app.app_context():
         assert TourVisit.query.count() == 2
+    assert b'data-tour="no"' in client.get('/admin/dashboard').data
+    assert b'data-tour="yes"' in client.get('/admin/articles').data
     assert client.post('/admin/tours/reset').json['ok']
     with app.app_context():
         assert TourVisit.query.count() == 0
+    assert b'data-tour="yes"' in client.get('/admin/dashboard').data
 
 
 def test_inspector_maps_supported_fields_without_publishing(client, app, monkeypatch):

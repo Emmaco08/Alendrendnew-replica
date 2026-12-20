@@ -91,6 +91,9 @@ def _require_staff_role():
     return None
 
 
+# The earlier text-only introduction did not demonstrate any controls.
+_TOUR_PREFIX = 'guided:'
+
 @admin_bp.context_processor
 def _inject_admin_nav_metrics():
     """Inject lightweight sidebar badges for Newsroom navigation."""
@@ -106,7 +109,7 @@ def _inject_admin_nav_metrics():
     if current_user.is_authenticated and current_user.is_staff and request.method == 'GET':
         from app.models.studio import TourVisit, ensure_studio
         ensure_studio()
-        show_tour = db.session.get(TourVisit, (current_user.id, request.endpoint.split('.')[-1])) is None
+        show_tour = db.session.get(TourVisit, (current_user.id, _TOUR_PREFIX + request.endpoint.split('.')[-1])) is None
     return {
         'show_page_tour': show_tour,
         'admin_pending_comments': pending_comments_badge,
@@ -2193,9 +2196,9 @@ def tour_progress(page):
         TourVisit.query.filter_by(user_id=current_user.id).delete()
         db.session.commit()
         return jsonify(ok=True)
-    if 'admin.' + page not in current_app.view_functions or len(page) > 64:
+    if 'admin.' + page not in current_app.view_functions or len(_TOUR_PREFIX + page) > 64:
         abort(404)
-    db.session.add(TourVisit(user_id=current_user.id, page=page))
+    db.session.add(TourVisit(user_id=current_user.id, page=_TOUR_PREFIX + page))
     try:
         db.session.commit()
     except IntegrityError:

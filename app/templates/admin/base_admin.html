@@ -12,8 +12,8 @@
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v21') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='2') }}">
-    <script defer src="{{ url_for('static', filename='js/studio.js', v='1') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='3') }}">
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='2') }}"></script>
     <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
 <body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
