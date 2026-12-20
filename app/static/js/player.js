@@ -7,7 +7,42 @@
     const audioCache = new Map();
     const inflight = new Map();
     const knownUncached = new Set();
+    const blobCache = new Map();
+    const blobInflight = new Map();
     let activeController = null;
+
+    function hydrateBlobUrl(url) {
+        if (!url || url.startsWith('data:') || url.startsWith('blob:')) return Promise.resolve(url);
+        if (blobCache.has(url)) return Promise.resolve(blobCache.get(url));
+        if (blobInflight.has(url)) return blobInflight.get(url);
+
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 18000) : null;
+        const p = fetch(url, { mode: 'cors', signal: controller?.signal })
+            .then(res => {
+                if (!res.ok) throw new Error('Audio download failed');
+                return res.blob();
+            })
+            .then(blob => {
+                if (!blob || blob.size < 1000) throw new Error('Empty audio blob');
+                const objUrl = URL.createObjectURL(blob);
+                if (blobCache.size >= 12) {
+                    const oldestKey = blobCache.keys().next().value;
+                    const oldestVal = blobCache.get(oldestKey);
+                    blobCache.delete(oldestKey);
+                    try { URL.revokeObjectURL(oldestVal); } catch {}
+                }
+                blobCache.set(url, objUrl);
+                return objUrl;
+            })
+            .catch(() => url)
+            .finally(() => {
+                if (timer) clearTimeout(timer);
+                blobInflight.delete(url);
+            });
+        blobInflight.set(url, p);
+        return p;
+    }
 
     function fmtTime(seconds) {
         const s = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -62,13 +97,20 @@
         return bar;
     }
 
+    function fetchWithTimeout(url, timeoutMs = 28000) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        return fetch(url, { headers: { Accept: 'application/json' }, signal: controller?.signal })
+            .finally(() => { if (timer) clearTimeout(timer); });
+    }
+
     function fetchJsonAudio(key, url) {
         const saved = audioCache.get(key);
         if (saved && Date.now() < saved.until) return Promise.resolve(saved.data);
         audioCache.delete(key);
         if (inflight.has(key)) return inflight.get(key);
 
-        const p = fetch(url, { headers: { Accept: 'application/json' } })
+        const p = fetchWithTimeout(url, 32000)
             .then(async res => {
                 const data = await res.json();
                 if (!res.ok || !data.ok || !data.audio_url) {
@@ -86,7 +128,7 @@
     }
 
     function fetchStageIntro(url, fullKey) {
-        return fetch(url, { headers: { Accept: 'application/json' } })
+        return fetchWithTimeout(url, 15000)
             .then(async res => {
                 const data = await res.json();
                 if (!res.ok || !data.ok || !data.audio_url) {
@@ -173,12 +215,18 @@
         let introMode = false;
         let introDuration = 0;
         let pendingFull = null;
-        let prewarmAudio = null;
+        let pendingSeekTarget = null;
+        let handoffRunning = false;
+        let activeRemoteUrl = '';
+        let activeBlobUrl = '';
+        let activeSeekTarget = null;
+        let seekWatchdog = null;
         let currentIdx = 0;
         let rateIdx = getSavedRateIndex();
         let state = 'idle'; // idle | loading | playing | paused
         let rafId = null;
-        let loadGen = 0;
+        let loadGen = 0;   // track/session generation (only bumped on track change, stop, or fresh load)
+        let playOpGen = 0; // play/pause/seek operation generation (never drops pendingFull)
         let isSeeking = false;
         let preloadedIdx = -1;
 
@@ -227,6 +275,8 @@
         }
 
         function activeCurrentTime() {
+            if (handoffRunning && pendingSeekTarget !== null) return pendingSeekTarget;
+            if (activeSeekTarget !== null) return activeSeekTarget;
             return Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
         }
 
@@ -404,7 +454,7 @@
                 if (waiting && nextIndex() >= 0) advance();
             }, 30000);
             audio.addEventListener('timeupdate', () => {
-                if (!autoplay.checked || state !== 'playing' || audio.currentTime < audio.duration * .55) return;
+                if (!autoplay.checked || state !== 'playing' || introMode || !Number.isFinite(audio.duration) || audio.currentTime < audio.duration * .55) return;
                 const next = nextIndex();
                 if (next === -1) {
                     if (hasMore) loadEpisodes();
@@ -512,67 +562,140 @@
             activeController = controller;
         }
 
+        function clearSeekWatchdog() {
+            if (seekWatchdog) {
+                clearTimeout(seekWatchdog);
+                seekWatchdog = null;
+            }
+        }
+
         function resetIntroState() {
             introMode = false;
             introDuration = 0;
             pendingFull = null;
-            if (prewarmAudio) {
-                try { prewarmAudio.removeAttribute('src'); prewarmAudio.load(); } catch {}
-                prewarmAudio = null;
-            }
+            pendingSeekTarget = null;
+            activeSeekTarget = null;
+            handoffRunning = false;
+            clearSeekWatchdog();
         }
 
-        function startAudioAt(url, targetTime, shouldPlay, myGen) {
-            const targetSrc = url.startsWith('data:') ? url : new URL(url, window.location.origin).href;
+        function waitForEvent(el, events, timeoutMs) {
+            return new Promise((resolve, reject) => {
+                let done = false;
+                const cleanup = () => {
+                    clearTimeout(timer);
+                    events.forEach(ev => el.removeEventListener(ev, onHit));
+                    el.removeEventListener('error', onErr);
+                };
+                const onHit = () => {
+                    if (done) return;
+                    done = true;
+                    cleanup();
+                    resolve();
+                };
+                const onErr = () => {
+                    if (done) return;
+                    done = true;
+                    cleanup();
+                    reject(new Error('Audio failed to load'));
+                };
+                const timer = setTimeout(() => {
+                    if (done) return;
+                    done = true;
+                    cleanup();
+                    resolve(); // resolve on timeout so caller can verify currentTime/readyState cleanly
+                }, timeoutMs);
+                events.forEach(ev => el.addEventListener(ev, onHit, { once: true }));
+                el.addEventListener('error', onErr, { once: true });
+            });
+        }
+
+        async function startAudioAt(url, targetTime, shouldPlay, myTrackGen, myPlayGen) {
+            clearSeekWatchdog();
+            activeSeekTarget = targetTime > 0.05 ? targetTime : null;
+            const isLocalScheme = url.startsWith('data:') || url.startsWith('blob:');
+            const targetSrc = isLocalScheme ? url : new URL(url, window.location.origin).href;
             const needsLoad = audio.src !== targetSrc;
             if (needsLoad) {
                 audio.src = url;
             }
             audio.playbackRate = RATES[rateIdx];
-            const seekAndPlay = async () => {
-                if (myGen !== loadGen) return;
-                if (targetTime > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
-                    audio.currentTime = Math.min(Math.max(0, targetTime), Math.max(0, audio.duration - 0.25));
-                } else if (targetTime > 0) {
-                    try { audio.currentTime = targetTime; } catch {}
+
+            if (needsLoad || audio.readyState < 1) {
+                audio.load();
+                await waitForEvent(audio, ['loadedmetadata', 'canplay'], 14000);
+                if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                if (audio.readyState < 1 && audio.error) {
+                    activeSeekTarget = null;
+                    throw new Error('Audio stream could not be loaded');
                 }
-                if (shouldPlay) {
-                    await audio.play();
-                    if (myGen !== loadGen) return;
-                    state = 'playing';
-                    statusEl.textContent = '';
-                    syncUI();
-                    startRaf();
-                } else {
-                    updateProgressUI();
-                }
-            };
-            if (!needsLoad && audio.readyState >= 1) {
-                return seekAndPlay();
             }
-            return new Promise((resolve, reject) => {
-                const onReady = () => {
-                    cleanup();
-                    seekAndPlay().then(resolve, reject);
-                };
-                const onErr = () => {
-                    cleanup();
-                    reject(new Error('Audio failed to load'));
-                };
-                const cleanup = () => {
-                    audio.removeEventListener('loadedmetadata', onReady);
-                    audio.removeEventListener('canplay', onReady);
-                    audio.removeEventListener('error', onErr);
-                };
-                audio.addEventListener('loadedmetadata', onReady, { once: true });
-                audio.addEventListener('canplay', onReady, { once: true });
-                audio.addEventListener('error', onErr, { once: true });
-                if (needsLoad) audio.load();
-            });
+
+            let clampedTarget = 0;
+            if (targetTime > 0.05) {
+                const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : measuredDuration;
+                clampedTarget = dur > 0 ? Math.min(Math.max(0, targetTime), Math.max(0, dur - 0.2)) : Math.max(0, targetTime);
+                activeSeekTarget = clampedTarget;
+                if (clampedTarget > 0.05) {
+                    const seekPromise = waitForEvent(audio, ['seeked'], 1600);
+                    try { audio.currentTime = clampedTarget; } catch {}
+                    await seekPromise;
+                    if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                }
+            }
+
+            if (shouldPlay) {
+                await audio.play();
+                if (myTrackGen !== loadGen || myPlayGen !== playOpGen) {
+                    audio.pause();
+                    return;
+                }
+                // Mobile Chrome anti-reset guard: if play() snapped currentTime back to 0 on a non-zero target, re-apply once
+                if (clampedTarget > 1.0 && audio.currentTime < clampedTarget - 1.5) {
+                    try { audio.currentTime = clampedTarget; } catch {}
+                }
+                activeSeekTarget = null;
+                root.classList.remove('is-buffering');
+                state = 'playing';
+                statusEl.textContent = '';
+                syncUI();
+                startRaf();
+            } else {
+                activeSeekTarget = null;
+                root.classList.remove('is-buffering');
+                updateProgressUI();
+            }
         }
 
-        async function swapToFull(fullPayload, targetSec, shouldPlay, myGen) {
-            if (myGen !== loadGen || !fullPayload?.audio_url) return;
+        function buildFullFetcher(isRoundupMode, desk, slug) {
+            return () => (isRoundupMode ? fetchRoundupShow(desk) : fetchPodcastTrack(slug, 'full'));
+        }
+
+        async function swapToFull(fullPayload, targetSec, shouldPlay, myTrackGen, myPlayGen) {
+            if (myTrackGen !== loadGen || !fullPayload?.audio_url) return;
+            const remoteUrl = fullPayload.audio_url;
+            activeRemoteUrl = remoteUrl;
+            activeBlobUrl = blobCache.get(remoteUrl) || '';
+
+            // For non-zero handoffs or forward seeks, prefer in-memory Blob URL for 0ms frame-exact seeking
+            let playUrl = activeBlobUrl || remoteUrl;
+            if (!activeBlobUrl && targetSec > 0.5 && !remoteUrl.startsWith('data:')) {
+                const hydrated = await hydrateBlobUrl(remoteUrl);
+                if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                if (hydrated && hydrated.startsWith('blob:')) {
+                    activeBlobUrl = hydrated;
+                    playUrl = hydrated;
+                }
+            } else if (!activeBlobUrl && !remoteUrl.startsWith('data:')) {
+                // Playing cached episode from 0:00: start streaming immediately AND hydrate Blob in background for 0ms seeking!
+                hydrateBlobUrl(remoteUrl).then(hydrated => {
+                    if (myTrackGen !== loadGen || activeRemoteUrl !== remoteUrl) return;
+                    if (hydrated && hydrated.startsWith('blob:')) {
+                        activeBlobUrl = hydrated;
+                    }
+                }).catch(() => {});
+            }
+
             resetIntroState();
             setRecording(fullPayload);
             if (fullPayload.hosts) currentHosts = fullPayload.hosts;
@@ -582,83 +705,146 @@
                 const tr = currentTrack();
                 if (tr) seen.add(tr.slug);
             }
-            await startAudioAt(fullPayload.audio_url, targetSec, shouldPlay, myGen);
+            await startAudioAt(playUrl, targetSec, shouldPlay, myTrackGen, myPlayGen);
+        }
+
+        async function transitionIntroToFull(explicitTargetSec, shouldPlay) {
+            const holder = pendingFull;
+            if (!introMode || !holder) return;
+            const myTrackGen = holder.gen;
+            if (explicitTargetSec !== null && explicitTargetSec !== undefined) {
+                pendingSeekTarget = explicitTargetSec;
+            }
+            if (handoffRunning) {
+                // Already waiting for full episode; updated pendingSeekTarget will be honored the moment it arrives!
+                if (pendingSeekTarget !== null) {
+                    statusEl.textContent = `Jumping to ${fmtTime(pendingSeekTarget)}…`;
+                }
+                return;
+            }
+            handoffRunning = true;
+            const myPlayGen = ++playOpGen;
+            const fallbackOffset = introDuration || (Number.isFinite(audio.duration) ? audio.duration : 0);
+
+            try {
+                let fullPayload = holder.payload;
+                if (!fullPayload) {
+                    stopRaf();
+                    audio.pause();
+                    state = 'loading';
+                    statusEl.textContent = pendingSeekTarget !== null
+                        ? `Jumping to ${fmtTime(pendingSeekTarget)}…`
+                        : 'Continuing discussion…';
+                    syncUI();
+                    try {
+                        fullPayload = await holder.promise;
+                    } catch {
+                        if (myTrackGen !== loadGen) return;
+                        // Single clean automatic retry if background generation hit a transient blip
+                        fullPayload = await holder.retry();
+                    }
+                }
+                if (myTrackGen !== loadGen || myPlayGen !== playOpGen) {
+                    handoffRunning = false;
+                    return;
+                }
+                const targetAt = pendingSeekTarget !== null
+                    ? pendingSeekTarget
+                    : Math.max(0, Number(fullPayload.intro_duration_seconds) || fallbackOffset);
+                await swapToFull(fullPayload, targetAt, shouldPlay, myTrackGen, myPlayGen);
+            } catch {
+                handoffRunning = false;
+                if (myTrackGen !== loadGen) return;
+                resetIntroState();
+                state = 'idle';
+                statusEl.textContent = 'Tap play to continue the full episode.';
+                syncUI();
+            }
         }
 
         async function playCurrent(resumeTime = 0) {
             waiting = false;
             if (queueState) queueState.textContent = '';
             claimExclusive();
-            const myGen = ++loadGen;
+            const myTrackGen = ++loadGen;
+            const myPlayGen = ++playOpGen;
             resetIntroState();
+            activeRemoteUrl = '';
+            activeBlobUrl = '';
+
             const tr = currentTrack();
-            const cacheKey = playingRoundup
-                ? `roundup|${deskSlug || 'all'}`
-                : `story|${tr?.slug || ''}|full`;
+            const isRoundupNow = playingRoundup;
+            const deskNow = deskSlug;
+            const slugNow = tr?.slug || '';
+            const cacheKey = isRoundupNow
+                ? `roundup|${deskNow || 'all'}`
+                : `story|${slugNow}|full`;
             const cachedEntry = audioCache.get(cacheKey);
             const hasFullCached = Boolean(cachedEntry && Date.now() < cachedEntry.until);
 
             state = 'loading';
-            statusEl.textContent = hasFullCached ? '' : (playingRoundup ? 'Tuning into studio show…' : 'Starting podcast…');
+            statusEl.textContent = hasFullCached ? '' : (isRoundupNow ? 'Tuning into studio show…' : 'Starting podcast…');
             syncUI();
 
             try {
                 // Fast path 1: Full episode is already cached in memory / R2 -> plays in ~0.1s
                 if (hasFullCached || resumeTime > 0) {
-                    const payload = playingRoundup
-                        ? await fetchRoundupShow(deskSlug)
-                        : await fetchPodcastTrack(tr.slug, 'full');
-                    if (myGen !== loadGen) return;
-                    await swapToFull(payload, resumeTime, true, myGen);
+                    const payload = isRoundupNow
+                        ? await fetchRoundupShow(deskNow)
+                        : await fetchPodcastTrack(slugNow, 'full');
+                    if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                    await swapToFull(payload, resumeTime, true, myTrackGen, myPlayGen);
                     return;
                 }
 
-                // Fast path 2: Launch sub-3s fast-start intro (and parallel full generation if known uncached)
-                const launchFull = () => (
-                    playingRoundup
-                        ? fetchRoundupShow(deskSlug)
-                        : fetchPodcastTrack(tr.slug, 'full')
-                );
+                // Fast path 2: Launch sub-3s fast-start intro + parallel full generation
+                const launchFull = buildFullFetcher(isRoundupNow, deskNow, slugNow);
                 const fullPromiseEarly = knownUncached.has(cacheKey) ? launchFull() : null;
-                const introPayload = playingRoundup
-                    ? await fetchRoundupIntro(deskSlug)
-                    : await fetchPodcastIntro(tr.slug, 'full');
-                if (myGen !== loadGen) return;
+                const introPayload = isRoundupNow
+                    ? await fetchRoundupIntro(deskNow)
+                    : await fetchPodcastIntro(slugNow, 'full');
+                if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
 
                 // If Cloudflare R2 already had the finished full MP3, play it directly right away!
                 if (introPayload.stage === 'full' || introPayload.cached) {
-                    await swapToFull(introPayload, 0, true, myGen);
+                    await swapToFull(introPayload, 0, true, myTrackGen, myPlayGen);
                     return;
                 }
 
-                // Stage 1 (sub-3s startup): Play inline Turn 1 intro immediately while full episode completes
+                // Stage 1 (sub-3s startup): Play inline Turn 1 intro immediately while full episode completes & hydrates to RAM
                 introMode = true;
                 introDuration = Number(introPayload.intro_duration_seconds) || 0;
                 if (introPayload.hosts) currentHosts = introPayload.hosts;
                 setRecording(introPayload);
 
                 const fullPromise = fullPromiseEarly || launchFull();
-                const holder = { promise: fullPromise, payload: null, gen: myGen };
+                const holder = {
+                    promise: fullPromise,
+                    retry: () => {
+                        audioCache.delete(cacheKey);
+                        return launchFull();
+                    },
+                    payload: null,
+                    gen: myTrackGen,
+                };
                 pendingFull = holder;
 
                 fullPromise.then(fullPayload => {
-                    if (myGen !== loadGen || pendingFull !== holder) return;
+                    if (myTrackGen !== loadGen || pendingFull !== holder) return;
                     holder.payload = fullPayload;
-                    // Upgrade waveform & exact duration live while intro continues playing
+                    // Upgrade waveform & exact duration live while Turn 1 continues playing
                     setRecording(fullPayload);
                     if (fullPayload.hosts) currentHosts = fullPayload.hosts;
-                    // Pre-warm the full R2 MP3 in browser cache so Turn 1 -> Turn 2 handoff is instantaneous
+                    // Pre-download full R2 MP3 into RAM (Blob URL) BEFORE Turn 1 ends -> 0ms handoff & 0ms seeking!
                     if (fullPayload.audio_url && !fullPayload.audio_url.startsWith('data:')) {
-                        prewarmAudio = new Audio();
-                        prewarmAudio.preload = 'auto';
-                        prewarmAudio.src = fullPayload.audio_url;
+                        hydrateBlobUrl(fullPayload.audio_url).catch(() => {});
                     }
                     updateProgressUI();
                 }).catch(() => {});
 
-                await startAudioAt(introPayload.audio_url, 0, true, myGen);
-            } catch (err) {
-                if (myGen !== loadGen) return;
+                await startAudioAt(introPayload.audio_url, 0, true, myTrackGen, myPlayGen);
+            } catch {
+                if (myTrackGen !== loadGen) return;
                 resetIntroState();
                 state = 'idle';
                 statusEl.textContent = 'Podcast audio could not load right now. Tap play to try again.';
@@ -667,7 +853,9 @@
         }
 
         function pausePlayback() {
-            loadGen++;
+            // Bump playOpGen ONLY (never loadGen) so background full-episode generation & Blob hydration stay alive!
+            playOpGen++;
+            clearSeekWatchdog();
             stopRaf();
             audio.pause();
             if (state === 'playing' || state === 'loading') {
@@ -679,13 +867,26 @@
 
         function resumePlayback() {
             claimExclusive();
+            const myPlayGen = ++playOpGen;
+            if (introMode && pendingFull && (pendingSeekTarget !== null || audio.ended || (introDuration > 0 && audio.currentTime >= introDuration - 0.35))) {
+                transitionIntroToFull(pendingSeekTarget, true);
+                return;
+            }
             if (audio.src && audio.readyState >= 1) {
                 audio.playbackRate = RATES[rateIdx];
                 audio.play().then(() => {
+                    if (myPlayGen !== playOpGen) return;
+                    activeSeekTarget = null;
+                    root.classList.remove('is-buffering');
                     state = 'playing';
+                    statusEl.textContent = '';
                     syncUI();
                     startRaf();
                 }).catch(() => playCurrent(audio.currentTime || 0));
+                return;
+            }
+            if (introMode && pendingFull) {
+                transitionIntroToFull(pendingSeekTarget, true);
                 return;
             }
             playCurrent(0);
@@ -695,7 +896,10 @@
             waiting = false;
             setSleep(0);
             loadGen++;
+            playOpGen++;
             resetIntroState();
+            activeRemoteUrl = '';
+            activeBlobUrl = '';
             stopRaf();
             audio.pause();
             try { audio.currentTime = 0; } catch {}
@@ -723,8 +927,12 @@
                 return;
             }
             if (!playingRoundup) {
+                loadGen++;
+                playOpGen++;
                 currentHosts = '';
                 resetIntroState();
+                activeRemoteUrl = '';
+                activeBlobUrl = '';
                 setRecording();
                 playingRoundup = true;
                 audio.pause();
@@ -736,16 +944,63 @@
             root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
 
-        function skipBy(deltaSeconds) {
-            if (!audio.src || !Number.isFinite(audio.duration)) return;
-            const target = Math.max(0, audio.currentTime + deltaSeconds);
-            if (introMode && pendingFull?.payload && target >= (audio.duration - 0.25)) {
-                const myGen = ++loadGen;
-                swapToFull(pendingFull.payload, target, state === 'playing', myGen).catch(() => {});
+        function seekToSeconds(rawTarget) {
+            const totalDur = activeDuration();
+            const maxAllowed = totalDur > 0 ? Math.max(0, totalDur - 0.15) : Math.max(0, rawTarget);
+            const target = Math.max(0, Math.min(maxAllowed, rawTarget));
+            const wasPlaying = state === 'playing' || state === 'loading';
+
+            // Case 1: Still playing Turn 1 intro
+            if (introMode) {
+                const introLen = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : introDuration;
+                if (introLen > 0 && target < introLen - 0.35 && !handoffRunning) {
+                    try { audio.currentTime = target; } catch {}
+                    updateProgressUI();
+                    return;
+                }
+                transitionIntroToFull(target, wasPlaying);
                 return;
             }
-            audio.currentTime = Math.max(0, Math.min(audio.duration - 0.1, target));
+
+            if (!audio.src) return;
+            const myTrackGen = loadGen;
+            const myPlayGen = ++playOpGen;
+
+            // Case 2: Full episode already hydrated to RAM Blob URL -> instant 0ms seek with zero network stall!
+            if (activeBlobUrl && audio.src !== activeBlobUrl) {
+                startAudioAt(activeBlobUrl, target, wasPlaying, myTrackGen, myPlayGen).catch(() => {});
+                return;
+            }
+
+            clearSeekWatchdog();
+            activeSeekTarget = target;
+            try { audio.currentTime = target; } catch {}
             updateProgressUI();
+
+            // Watchdog: if streaming over network stalls on seek (>1.2s), seamlessly upgrade to RAM Blob URL at exact target!
+            if (activeRemoteUrl && (!audio.src || !audio.src.startsWith('blob:'))) {
+                seekWatchdog = setTimeout(async () => {
+                    if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                    if (!audio.seeking && audio.readyState >= 3 && !root.classList.contains('is-buffering')) {
+                        activeSeekTarget = null;
+                        return;
+                    }
+                    const hydrated = await hydrateBlobUrl(activeRemoteUrl);
+                    if (myTrackGen !== loadGen || myPlayGen !== playOpGen) return;
+                    if (hydrated && hydrated.startsWith('blob:')) {
+                        activeBlobUrl = hydrated;
+                        startAudioAt(hydrated, target, state === 'playing' || wasPlaying, myTrackGen, myPlayGen).catch(() => {});
+                    }
+                }, 1200);
+            }
+        }
+
+        function skipBy(deltaSeconds) {
+            if (!audio.src && !introMode) return;
+            const baseTime = (handoffRunning && pendingSeekTarget !== null)
+                ? pendingSeekTarget
+                : activeCurrentTime();
+            seekToSeconds(baseTime + deltaSeconds);
         }
 
         function selectTrack(index, autoplay) {
@@ -757,8 +1012,11 @@
                 return;
             }
             loadGen++;
+            playOpGen++;
             currentHosts = '';
             resetIntroState();
+            activeRemoteUrl = '';
+            activeBlobUrl = '';
             setRecording();
             playingRoundup = false;
             currentIdx = next;
@@ -788,39 +1046,28 @@
         });
 
         audio.addEventListener('waiting', () => {
-            if (state === 'playing') root.classList.add('is-buffering');
+            if (state === 'playing' && (!audio.src || !audio.src.startsWith('blob:'))) {
+                root.classList.add('is-buffering');
+            }
         });
 
         audio.addEventListener('playing', () => {
+            clearSeekWatchdog();
+            activeSeekTarget = null;
             root.classList.remove('is-buffering');
+        });
+
+        audio.addEventListener('seeked', () => {
+            clearSeekWatchdog();
+            activeSeekTarget = null;
+            root.classList.remove('is-buffering');
+            updateProgressUI();
         });
 
         audio.addEventListener('ended', async () => {
             if (introMode && pendingFull) {
-                const holder = pendingFull;
-                const myGen = loadGen;
-                const fallbackOffset = introDuration || (Number.isFinite(audio.duration) ? audio.duration : 0);
-                stopRaf();
-                try {
-                    let fullPayload = holder.payload;
-                    if (!fullPayload) {
-                        state = 'loading';
-                        statusEl.textContent = 'Continuing discussion…';
-                        syncUI();
-                        fullPayload = await holder.promise;
-                    }
-                    if (myGen !== loadGen) return;
-                    const handoffAt = Math.max(0, (Number(fullPayload.intro_duration_seconds) || fallbackOffset) - 0.08);
-                    await swapToFull(fullPayload, handoffAt, true, myGen);
-                    return;
-                } catch {
-                    if (myGen !== loadGen) return;
-                    resetIntroState();
-                    state = 'idle';
-                    statusEl.textContent = 'Tap play to continue the full episode.';
-                    syncUI();
-                    return;
-                }
+                transitionIntroToFull(null, true);
+                return;
             }
             stopRaf();
             if (autoplay?.checked) {
@@ -833,6 +1080,7 @@
         });
 
         audio.addEventListener('error', () => {
+            if (!audio.getAttribute('src')) return;
             if (state === 'playing' || state === 'loading') {
                 resetIntroState();
                 stopRaf();
@@ -860,8 +1108,7 @@
             const generation = loadGen;
             const play = state === 'playing' || state === 'loading';
             if (direction < 0 && (playingRoundup || currentIdx === 0)) {
-                if (audio.src) audio.currentTime = 0;
-                updateProgressUI();
+                if (audio.src) seekToSeconds(0);
                 return;
             }
             const index = playingRoundup ? 0 : currentIdx + direction;
@@ -891,16 +1138,7 @@
             isSeeking = false;
             if (scrubTip) scrubTip.hidden = true;
             const pct = Number(seekInput.value) / 1000;
-            const target = pct * activeDuration();
-            if (introMode && pendingFull?.payload) {
-                const myGen = ++loadGen;
-                swapToFull(pendingFull.payload, target, state === 'playing', myGen).catch(() => {});
-                return;
-            }
-            if (audio.src && Number.isFinite(audio.duration) && audio.duration > 0) {
-                audio.currentTime = Math.min(audio.duration - 0.1, target);
-                updateProgressUI();
-            }
+            seekToSeconds(pct * activeDuration());
         };
         seekInput.addEventListener('change', finishSeek);
         seekInput.addEventListener('pointerup', finishSeek);
@@ -979,8 +1217,9 @@
         const controller = { togglePlay, pausePlayback, stopAll, skipBy };
         syncUI();
 
-        // Viewport cache check: if R2 already holds the finished episode, pre-buffer audio immediately
-        // for ~0.1s playback; if uncached, mark knownUncached so clicking Play launches sub-3s intro + full in parallel.
+        // Viewport cache check: if R2 already holds the finished episode, pre-hydrate its Blob into RAM
+        // so tapping Play starts in ~0.05s with 0ms instant seeking anywhere; otherwise mark knownUncached
+        // so tapping Play launches sub-3s intro + full generation in parallel.
         let prefetched = false;
         const prefetchPrimary = () => {
             if (prefetched) return;
@@ -993,9 +1232,8 @@
                 if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
                 setRecording(payload);
                 if (payload?.hosts) currentHosts = payload.hosts;
-                if (payload?.audio_url && !audio.src) {
-                    audio.src = payload.audio_url;
-                    audio.preload = 'auto';
+                if (payload?.audio_url && !payload.audio_url.startsWith('data:')) {
+                    hydrateBlobUrl(payload.audio_url).catch(() => {});
                 }
                 if (state === 'idle') updateProgressUI();
             }).catch(() => { prefetched = false; });

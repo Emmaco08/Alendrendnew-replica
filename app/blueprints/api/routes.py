@@ -670,24 +670,6 @@ def api_audio_roundup():
     return resp
 
 
-@api_bp.route('/audio/audition/<voice_slug>', methods=['GET'])
-def api_audio_audition(voice_slug):
-    """Serve (or synthesize & permanently cache in R2) a short studio audition clip for Maya or a male candidate."""
-    from app.utils.audio_narrator import get_or_generate_voice_audition
-
-    try:
-        result = get_or_generate_voice_audition(voice_slug)
-    except Exception as exc:
-        return jsonify({'ok': False, 'error': f'Audition sample unavailable: {str(exc)[:140]}'}), 503
-
-    if not result.get('ok'):
-        return jsonify(result), 404
-
-    resp = jsonify(result)
-    resp.headers['Cache-Control'] = 'public, max-age=86400'
-    return resp
-
-
 @api_bp.route('/audio/briefing', methods=['GET'])
 def api_audio_briefing():
     """Return latest published audio briefing tracks with durations & cover art."""

@@ -124,19 +124,6 @@ def audio():
     )
 
 
-@main_bp.route('/audio/voices')
-def audio_voices():
-    from app.utils.audio_narrator import get_voice_audition_catalog
-
-    catalog = get_voice_audition_catalog()
-    return render_template(
-        'audio_voices.html',
-        catalog=catalog,
-        private_page=True,
-        no_ads=True,
-    )
-
-
 @main_bp.route('/')
 def index():
     """BBC broadcast front page with 1:2:1 hero, truly latest rail + distinct Most Read, Only from PSG features, dark Spotlight, and zero-repetition desks."""

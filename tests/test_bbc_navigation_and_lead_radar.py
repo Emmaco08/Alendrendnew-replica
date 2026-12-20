@@ -961,20 +961,24 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert "WARM, POLISHED STUDIO OPENING" in captured_prompts[1]
     assert "No studio banter" not in captured_prompts[0]
 
-    # Fallback must still sound like two realistic professional hosts introducing themselves by name!
+    # Fallback must still sound like two realistic professional hosts introducing/addressing each other naturally!
     assert len(single_turns) >= 5
-    assert duo["A"]["name"] in single_turns[0]["text"]
-    assert duo["B"]["name"] in single_turns[0]["text"]
-    assert "PSG Global Media" in single_turns[0]["text"]
-    assert duo["A"]["name"] in single_turns[1]["text"]
-    assert len(roundup_turns) >= 5
-    assert duo["A"]["name"] in roundup_turns[0]["text"]
-    assert duo["B"]["name"] in roundup_turns[0]["text"]
+    first_two_single = f"{single_turns[0]['text']} {single_turns[1]['text']}"
+    assert duo["A"]["name"] in first_two_single
+    assert duo["B"]["name"] in first_two_single
+    assert "PSG Global Media" in " ".join(t["text"] for t in single_turns)
+    assert single_turns[0]["speaker"] != single_turns[1]["speaker"]
 
-    # Cache keys bumped to podcast-v10 / roundup-v10 (2-voice Maya HD + configurable male voice)
+    assert len(roundup_turns) >= 5
+    first_two_roundup = f"{roundup_turns[0]['text']} {roundup_turns[1]['text']}"
+    assert duo["A"]["name"] in first_two_roundup
+    assert duo["B"]["name"] in first_two_roundup
+    assert roundup_turns[0]["speaker"] != roundup_turns[1]["speaker"]
+
+    # Cache keys bumped to podcast-v11 / roundup-v11 (locked Maya HD + Andrew HD, varied intros & CBR frame stitching)
     narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
-    assert "podcast-v10|" in narrator_src
-    assert "roundup-v10|" in narrator_src
+    assert "podcast-v11|" in narrator_src
+    assert "roundup-v11|" in narrator_src
 
 
 def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_app, monkeypatch):
@@ -1106,8 +1110,9 @@ def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_a
     assert logo_only_details["hero_credit_map"][chosen_src] == "Wikimedia Commons"
 
 
-def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_two_voice_audition(bbc_app, monkeypatch):
+def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_studio_podcast_v11(bbc_app):
     from pathlib import Path
+    from types import SimpleNamespace
     from app.models.user import User
     from app.utils import audio_narrator
 
@@ -1139,32 +1144,67 @@ def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_two_voice_audit
     studio_js = (repo / "app/static/js/studio.js").read_text(encoding="utf-8")
     assert "studio-filter" not in studio_js
 
-    # 3. Expressive Maya HD prosody adapts subtly to laughter vs reflective sighs/pauses
+    # 3. Expressive Maya HD & Liam (Andrew HD) micro-prosody + clause splitting + CBR breath-gap frames
     laugh_rate, laugh_pitch = audio_narrator._expressive_prosody("Haha, honestly, you can't make this up!", is_maya=True)
     sigh_rate, sigh_pitch = audio_narrator._expressive_prosody("Whew... that's heavy to hear.", is_maya=True)
     assert laugh_rate == "+2%" and laugh_pitch == "+2Hz"
     assert sigh_rate == "-3%" and sigh_pitch == "-2Hz"
+    liam_laugh_r, liam_laugh_p = audio_narrator._expressive_prosody("Haha, fair point!", is_maya=False)
+    assert liam_laugh_r == "+0%" and liam_laugh_p == "+1Hz"
 
-    # 4. Strictly 2-voice lock (Maya HD + 1 configurable male co-host) + live audition page & one-tap switcher
-    monkeypatch.setattr(audio_narrator, "synthesize_podcast_mp3", lambda turns, duo: (b"ID3" + b"\x00" * 4000, 10.5))
+    clauses = audio_narrator._split_expressive_clauses(
+        "Haha, honestly, you can't script this! The central bank published its quarterly breakdown on Monday morning.",
+        "+0%", "+0Hz", is_maya=True,
+    )
+    assert len(clauses) == 2
+    assert clauses[0][1] == "+2%" and clauses[1][1] == "+0%"
 
-    voices_html = client.get("/audio/voices").get_data(as_text=True)
-    assert "Maya HD (Lead Female Presenter)" in voices_html
-    assert "Andrew HD (Upgraded Liam)" in voices_html
-    assert "Ryan (Original British Studio)" in voices_html
-    assert "Select as Male Co-Host" in voices_html
+    assert len(audio_narrator._SILENT_MPEG2_FRAME) == 144
+    assert len(audio_narrator._breath_gap_frames("Whew... tragic.", "Right.")) == 144 * 11
+    assert len(audio_narrator._breath_gap_frames("Here is the report.", "Wait, seriously?")) == 144 * 3
+    assert len(audio_narrator._breath_gap_frames("Here is the report.", "The ministry confirmed full nationwide figures will arrive next week after the cabinet session.")) == 144 * 6
 
-    aud_maya = client.get("/api/audio/audition/maya")
-    assert aud_maya.status_code == 200 and aud_maya.get_json()["ok"] is True
-    aud_ryan = client.get("/api/audio/audition/ryan-uk")
-    assert aud_ryan.status_code == 200 and aud_ryan.get_json()["ok"] is True
+    # 4. Temporary /audio/voices audition page & endpoints completely removed (404)
+    assert client.get("/audio/voices").status_code == 404
+    assert client.get("/api/audio/audition/maya").status_code == 404
+    assert client.post("/admin/podcast-voice", json={"voice_id": "en-GB-RyanNeural"}).status_code == 404
+    assert not (repo / "app/templates/audio_voices.html").exists()
 
-    sw = client.post("/admin/podcast-voice", json={"voice_id": "en-GB-RyanNeural"})
-    assert sw.status_code == 200
-    assert sw.get_json()["ok"] is True
+    settings_html = client.get("/admin/settings").get_data(as_text=True)
+    assert "/audio/voices" not in settings_html
+    assert "podcast_male_voice" not in settings_html
+
+    # 5. Permanently locked to Maya HD + Andrew HD (Liam)
     with bbc_app.app_context():
         duo = audio_narrator.select_podcast_duo()
         assert duo["A"]["voice"] == "en-US-AvaMultilingualNeural"
-        assert duo["B"]["voice"] == "en-GB-RyanNeural"
-        assert duo["hosts_label"] == "Maya & Ryan"
+        assert duo["B"]["voice"] == "en-US-AndrewMultilingualNeural"
+        assert duo["hosts_label"] == "Maya & Liam"
+        assert duo["id"] == "maya-liam-hd"
+
+    # 6. Varied non-repetitive cold-open intros across stories & desks (alternating Maya & Liam)
+    samples = [
+        SimpleNamespace(id=101, title="Factory fire kills nine workers in Gujarat", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="World")),
+        SimpleNamespace(id=102, title="Central bank lifts naira liquidity window", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Business")),
+        SimpleNamespace(id=103, title="Super Eagles clinch dramatic late winner", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Sport")),
+        SimpleNamespace(id=104, title="New quantum chip cuts energy usage in half", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Technology")),
+        SimpleNamespace(id=105, title="Cabinet approves emergency rail corridor", subtitle="", ai_summary="", is_breaking=True, category=SimpleNamespace(name="Politics")),
+        SimpleNamespace(id=106, title="Afrobeats festival draws record Lagos crowd", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Culture")),
+        SimpleNamespace(id=107, title="West African ministers review trade tariffs", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Africa")),
+        SimpleNamespace(id=108, title="Senate debates national grid overhaul bill", subtitle="", ai_summary="", is_breaking=False, category=SimpleNamespace(name="Politics")),
+    ]
+    openings = [audio_narrator.build_article_opening_turn(s, duo) for s in samples]
+    open_prefixes = {o["text"].split(".")[0] for o in openings}
+    open_speakers = {o["speaker"] for o in openings}
+    assert len(open_prefixes) >= 6
+    assert open_speakers == {"A", "B"}
+
+    # 7. Player.js implements instant RAM Blob seeking, separated playOpGen, and seamless Turn 1 -> Turn 2 handoff
+    player_js = (repo / "app/static/js/player.js").read_text(encoding="utf-8")
+    assert "hydrateBlobUrl" in player_js
+    assert "transitionIntroToFull" in player_js
+    assert "seekToSeconds" in player_js
+    assert "playOpGen" in player_js
+    assert "if (!audio.getAttribute('src')) return;" in player_js
+
 
