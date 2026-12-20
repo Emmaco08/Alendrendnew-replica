@@ -6,6 +6,7 @@ from app.models.category import Category
 from app.models.like import ArticleLike
 from app.models.bookmark import Bookmark
 from app.models.comment import Comment
+from app.utils.moderation import screen_comment
 from app.utils.search import search_articles
 
 api_bp = Blueprint('api', __name__)
@@ -135,6 +136,14 @@ def edit_comment(comment_id):
     if not body or len(body) < 3:
         return jsonify({'error': 'Comment must be at least 3 characters'}), 400
     
+    if len(body) > 1000:
+        return jsonify(error='Comment must be under 1000 characters'), 400
+    verdict = screen_comment(body)
+    if verdict == 'discard':
+        db.session.delete(comment)
+        db.session.commit()
+        return jsonify(success=True)
+    comment.is_approved = verdict == 'approve'
     comment.body = body
     db.session.commit()
     
@@ -237,7 +246,11 @@ def add_comment(article_id):
     if len(body) > 1000:
         return jsonify({'error': 'Comment must be under 1000 characters'}), 400
     
+    verdict = screen_comment(body)
+    if verdict == 'discard':
+        return jsonify(success=True)
     comment = Comment(
+        is_approved=verdict == 'approve',
         article_id=article_id,
         user_id=current_user.id,
         body=body
@@ -382,6 +395,9 @@ def cron_ai_news():
     if not (sig_ok or is_admin or secret_ok):
         return jsonify({'ok': False, 'error': 'Unauthorized cron trigger'}), 401
 
+    if sig_ok or secret_ok:
+        from app.utils.briefings import evening_tick
+        evening_tick()
     force = request.args.get('force') == '1' and is_admin
     result = run_scheduler_tick(force_scheduled=force, site_origin=request.url_root.rstrip('/'))
     return jsonify(result), 200 if result.get('ok') else 500
@@ -574,9 +590,17 @@ def api_audio_roundup():
         else:
             desk_slug = ''
 
-    # Pull top 5 freshest & highest-priority stories (breaking/featured first, then newest)
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import and_, case
+    now = datetime.now(timezone.utc)
+    query = query.filter(Article.published_at <= now)
+    priority = case(
+        (and_(Article.is_breaking, Article.breaking_until > now), 2),
+        (and_(Article.is_featured, Article.published_at >= now - timedelta(hours=8)), 1),
+        else_=0,
+    )
     articles = (
-        query.order_by(Article.is_breaking.desc(), Article.published_at.desc(), Article.id.desc())
+        query.order_by(priority.desc(), Article.published_at.desc(), Article.id.desc())
         .limit(5)
         .all()
     )
@@ -584,7 +608,10 @@ def api_audio_roundup():
         return jsonify({'ok': False, 'error': 'No published stories available yet.'}), 404
 
     try:
-        result = get_or_generate_daily_roundup_audio(articles, desk_slug=desk_slug, desk_name=desk_name)
+        options = {'cache_only': True} if request.args.get('cached') == '1' else {}
+        result = get_or_generate_daily_roundup_audio(articles, desk_slug=desk_slug, desk_name=desk_name, **options)
+        if options and not result.get('ok'):
+            return jsonify(result)
     except Exception as exc:
         return jsonify({'ok': False, 'error': f'Daily podcast temporarily unavailable: {str(exc)[:140]}'}), 503
 
@@ -592,7 +619,7 @@ def api_audio_roundup():
         return jsonify(result), 400
 
     resp = jsonify(result)
-    resp.headers['Cache-Control'] = 'public, max-age=1800'
+    resp.headers['Cache-Control'] = 'public, max-age=120'
     return resp
 
 
@@ -602,7 +629,7 @@ def api_audio_briefing():
     from app.utils.audio_narrator import DEFAULT_VOICE_ID, VOICE_CATALOG, estimate_audio_duration, format_duration
     from app.utils.helpers import time_ago
 
-    limit = min(max(int(request.args.get('limit', 12) or 12), 1), 24)
+    limit = min(max(request.args.get('limit', 12, type=int), 1), 24)
     category_slug = (request.args.get('category') or '').strip().lower()
     query = Article.query.filter_by(status='published')
     if category_slug:
@@ -610,7 +637,20 @@ def api_audio_briefing():
         if cat:
             query = query.filter_by(category_id=cat.id)
 
-    articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(limit).all()
+    from datetime import datetime, timezone
+    from sqlalchemy import and_, or_
+    query = query.filter(Article.published_at <= datetime.now(timezone.utc))
+    before = request.args.get('before', type=int)
+    if before:
+        cursor = db.session.get(Article, before)
+        if cursor and cursor.published_at:
+            query = query.filter(or_(
+                Article.published_at < cursor.published_at,
+                and_(Article.published_at == cursor.published_at, Article.id < cursor.id),
+            ))
+    articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(limit + 1).all()
+    more = len(articles) > limit
+    articles = articles[:limit]
     tracks = []
     total_brief_sec = 0
     for art in articles:
@@ -635,9 +675,49 @@ def api_audio_briefing():
     return jsonify({
         'ok': True,
         'count': len(tracks),
+        'has_more': more,
         'total_brief_seconds': total_brief_sec,
         'total_brief_label': format_duration(total_brief_sec),
         'default_voice': DEFAULT_VOICE_ID,
         'voices': VOICE_CATALOG,
         'tracks': tracks,
     })
+
+@api_bp.post('/audience/<section>')
+def device_visit(section):
+    from datetime import datetime, timezone
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    from app.models.studio import Audience, ensure_studio
+    from app.utils.briefings import device_family
+    from app.utils.tracking import _is_bot_request
+
+    if (section not in ('article', 'index', 'category', 'audio', 'other')
+            or request.headers.get('Sec-Fetch-Site') == 'cross-site' or _is_bot_request()
+            or request.headers.get('DNT') == '1' or (current_user.is_authenticated and current_user.is_staff)):
+        return '', 204
+    ensure_studio()
+    insert = pg_insert if db.engine.dialect.name == 'postgresql' else sqlite_insert
+    stmt = insert(Audience).values(day=datetime.now(timezone.utc).date(),
+                                   device=device_family(request.user_agent.string), section=section, visits=1)
+    db.session.execute(stmt.on_conflict_do_update(
+        index_elements=['day', 'device', 'section'], set_={'visits': Audience.visits + 1}))
+    db.session.commit()
+    return '', 204
+
+
+@api_bp.get('/mail/open/<token>.gif')
+def mail_open(token):
+    from datetime import datetime, timezone
+    from flask import Response
+    from app.models.studio import Delivery, ensure_studio
+    from app.utils.briefings import device_family
+    import base64
+
+    if len(token) == 32 and request.method == 'GET':
+        ensure_studio()
+        (Delivery.query.filter_by(token=token, opened=None)
+         .update({'opened': datetime.now(timezone.utc), 'device': device_family(request.user_agent.string)}))
+        db.session.commit()
+    gif = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    return Response(gif, mimetype='image/gif', headers={'Cache-Control': 'private, no-store'})

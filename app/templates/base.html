@@ -126,8 +126,10 @@
 
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v10') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='1') }}">
+    <script defer src="{{ url_for('static', filename='js/reader.js', v='1') }}"></script>
 </head>
-<body id="top" class="antialiased min-h-screen flex flex-col">
+<body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
 
     <a class="skip-link" href="#content">Skip to content</a>
     {% set auth_screen = request.endpoint in ('auth.login','auth.register','auth.redeem_invite') %}
@@ -180,7 +182,9 @@
         {% block content %}{% endblock %}
     </main>
 
-    <!-- Exact BBC Light Monochrome Footer -->
+    {% if not no_ads and request.endpoint in ('main.article','main.index','main.category') %}
+    {{ bbc_ad_slot('footer', 'ad-footer') }}
+    {% endif %}
     {% if not auth_screen %}{% include 'partials/footer.html' %}{% endif %}
 
     <!-- Instant BBC Command Search Overlay (Press / or Ctrl+K) -->
@@ -209,11 +213,6 @@
         </div>
     </div>
 
-    <!-- Sleek Monochrome Floating Back-to-Top Button -->
-    <button type="button" class="bbc-scroll-top" id="psg-scroll-top" aria-label="Back to top" title="Back to top">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
-    </button>
-
     {% if not request.path.startswith('/auth') and request.endpoint not in ('main.subscribe', 'main.unsubscribe') %}
     {% include 'partials/subscribe_popup.html' %}
     {% if not no_ads and request.endpoint in ('main.index','main.category','main.article') %}
@@ -228,10 +227,10 @@
     {% endif %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js', v='bbc-v10') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='reader-1') }}"></script>
     <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v10') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='podcast-v5') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-7') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

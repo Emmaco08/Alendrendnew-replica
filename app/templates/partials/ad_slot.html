@@ -21,7 +21,7 @@
                     {% else %}
                     <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
                        target="_blank" rel="nofollow sponsored"
-                       class="ad-slide-link bbc-ad-slide {% if loop.first %}active{% endif %}"
+                       class="ad-slide-link bbc-ad-slide {% if ad.ad_type == 'motion' %}creative-motion{% endif %} {% if loop.first %}active{% endif %}"
                        data-index="{{ loop.index0 }}"
                        data-ad-id="{{ ad.id }}">
                         {% if ad.mobile_image_url %}

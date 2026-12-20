@@ -1,6 +1,6 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
 {%- set _pop_headline = site_settings.get('subscribe_popup_headline') or 'Get the day’s biggest stories first' -%}
-{%- set _pop_subtext = site_settings.get('subscribe_popup_subtext') or 'Sign up for free breaking news alerts and curated morning briefings from our newsroom. Unsubscribe anytime.' -%}
+{%- set _pop_subtext = site_settings.get('subscribe_popup_subtext') or 'Choose the topics you follow and get free updates from our newsroom.' -%}
 {%- set _pop_delay = (site_settings.get('subscribe_popup_delay_sec') or '18') | int -%}
 
 <!-- BBC-Style Smart Randomized Reader Subscribe Popup -->
@@ -10,7 +10,7 @@
         <div class="bbc-sub-topbar">
             <span class="bbc-sub-brand-mini">
                 <span class="bbc-sub-tile">P</span><span class="bbc-sub-tile">S</span><span class="bbc-sub-tile">G</span>
-                <span class="bbc-sub-kicker">NEWS BRIEFING</span>
+                <span class="bbc-sub-kicker">Newsletters</span>
             </span>
             <button type="button" class="bbc-sub-close" data-sub-close aria-label="Close subscribe popup">&times;</button>
         </div>
@@ -27,7 +27,7 @@
                     <input type="email" id="psg-pop-email" name="email" required autocomplete="email" placeholder="Enter your email address" aria-label="Email address">
                 </div>
 
-                <details><summary>Choose topics</summary>
+                <details><summary>Choose your topics</summary>
                 <div class="bbc-sub-topics" aria-label="Select topics">
                     <label class="bbc-topic-pill bbc-topic-pill--sm">
                         <input type="checkbox" name="topics" value="breaking" checked><span>Breaking</span>
@@ -57,7 +57,7 @@
             </form>
 
             <div class="bbc-sub-foot">
-                <span class="bbc-sub-legal">Free forever &middot; 1-click unsubscribe &middot; <a href="{{ url_for('main.privacy_policy') }}">Privacy</a></span>
+                <span class="bbc-sub-legal">Unsubscribe anytime &middot; <a href="{{ url_for('main.privacy_policy') }}">Privacy</a></span>
                 <button type="button" class="bbc-sub-dismiss-link" data-sub-close>No thanks</button>
             </div>
         </div>

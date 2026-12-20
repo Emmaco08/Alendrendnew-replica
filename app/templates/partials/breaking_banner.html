@@ -1,122 +1,20 @@
-<!-- BREAKING NEWS TICKER — Vertical Rotation With Story Thumbnail -->
 {% if breaking %}
-<div class="breaking-ticker" id="breaking-ticker">
-    <div class="breaking-ticker-inner">
-        <a href="{{ url_for('main.article', slug=breaking[0].slug) }}" class="breaking-ticker-link" id="breaking-link">
-            <span class="breaking-ticker-badge">
-                Breaking
-            </span>
-            <span class="breaking-ticker-thumb" id="breaking-thumb">
-                {% if breaking[0].featured_image %}
-                <img src="{{ breaking[0].featured_image }}" alt="" id="breaking-thumb-img">
-                {% else %}
-                <span class="ed-media-placeholder ed-media-placeholder--mini"></span>
-                {% endif %}
-            </span>
-            <div class="breaking-ticker-text-container">
-                {% for article in breaking %}
-                <span class="breaking-ticker-text {% if loop.first %}active{% endif %}"
-                      data-url="{{ url_for('main.article', slug=article.slug) }}"
-                      data-img="{{ article.featured_image or '' }}"
-                      data-index="{{ loop.index0 }}">
-                    {{ article.title }}
-                </span>
-                {% endfor %}
-            </div>
-            {% if breaking|length > 1 %}
-            <span class="breaking-ticker-count">{{ breaking|length }} stories</span>
-            {% endif %}
-        </a>
+<section class="newsflash" aria-label="Breaking news">
+    <div class="psg-container flash-inner">
+        <span class="flash-label">Breaking</span>
+        <div class="flash-window">
+            {% for item in breaking %}
+            <a href="{{ url_for('main.article',slug=item.slug) }}" {% if not loop.first %}hidden{% endif %}><span>{{ item.title }}</span></a>
+            {% endfor %}
+        </div>
+        <button type="button" class="flash-motion" aria-label="Pause headlines" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2h3v12H3zm7 0h3v12h-3z"/></svg>
+        </button>
+        {% if breaking|length > 1 %}
+        <button type="button" class="flash-next" aria-label="Next headline" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 2 6 6-6 6"/></svg>
+        </button>
+        {% endif %}
     </div>
-</div>
+</section>
 {% endif %}
-
-{% block extra_scripts %}
-<script>
-(function() {
-    const container = document.querySelector('.breaking-ticker-text-container');
-    if (!container) return;
-    
-    const items = container.querySelectorAll('.breaking-ticker-text');
-    const link = document.getElementById('breaking-link');
-    const totalItems = items.length;
-    
-    // No rotation needed for single story
-    if (totalItems <= 1) return;
-    
-    let currentIndex = 0;
-    let rotationTimer = null;
-    let isPaused = false;
-    
-    function updateLink(index) {
-        const url = items[index].getAttribute('data-url');
-        const img = items[index].getAttribute('data-img');
-        if (link && url) {
-            link.href = url;
-        }
-        const thumbWrap = document.getElementById('breaking-thumb');
-        if (thumbWrap) {
-            if (img) {
-                thumbWrap.innerHTML = '<img src="' + img.replace(/"/g, '&quot;') + '" alt="" id="breaking-thumb-img">';
-            } else {
-                thumbWrap.innerHTML = '<span class="ed-media-placeholder ed-media-placeholder--mini"></span>';
-            }
-        }
-    }
-    
-    function rotateBreaking() {
-        if (isPaused) return;
-        
-        // Exit current upward
-        items[currentIndex].classList.remove('active');
-        items[currentIndex].classList.add('exit-up');
-        
-        // Move to next
-        currentIndex = (currentIndex + 1) % totalItems;
-        
-        // Enter next from below
-        items[currentIndex].classList.remove('exit-up');
-        items[currentIndex].classList.add('active');
-        
-        // Update link
-        updateLink(currentIndex);
-        
-        // Clean up classes after animation
-        setTimeout(() => {
-            items.forEach(item => {
-                if (!item.classList.contains('active')) {
-                    item.classList.remove('exit-up');
-                }
-            });
-        }, 500);
-    }
-    
-    function startRotation() {
-        stopRotation();
-        rotationTimer = setInterval(rotateBreaking, 5000);
-    }
-    
-    function stopRotation() {
-        if (rotationTimer) {
-            clearInterval(rotationTimer);
-            rotationTimer = null;
-        }
-    }
-    
-    // Pause on hover
-    const ticker = document.getElementById('breaking-ticker');
-    if (ticker) {
-        ticker.addEventListener('mouseenter', () => {
-            isPaused = true;
-        });
-        
-        ticker.addEventListener('mouseleave', () => {
-            isPaused = false;
-        });
-    }
-    
-    // Start rotation
-    startRotation();
-})();
-</script>
-{% endblock %}

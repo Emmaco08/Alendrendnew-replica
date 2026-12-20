@@ -303,33 +303,11 @@ document.addEventListener('DOMContentLoaded', function () {
     window.psgToast = function (message) {
         const toast = document.createElement('div');
         toast.textContent = message;
-        toast.style.cssText = [
-            'position:fixed',
-            'bottom:1.5rem',
-            'left:50%',
-            'transform:translateX(-50%) translateY(8px)',
-            'background:#000000',
-            'color:#FFFFFF',
-            'padding:0.7rem 1.25rem',
-            'border-radius:0',
-            'font-size:0.875rem',
-            'font-weight:700',
-            'box-shadow:0 12px 28px rgba(0,0,0,0.28)',
-            'border:1px solid #3A3C3E',
-            'z-index:160',
-            'opacity:0',
-            'transition:transform 200ms cubic-bezier(0.23,1,0.32,1), opacity 200ms ease'
-        ].join(';');
+        document.querySelector('.reader-notice')?.remove();
+        toast.className = 'reader-notice';
+        toast.setAttribute('role', 'status');
         document.body.appendChild(toast);
-        requestAnimationFrame(() => {
-            toast.style.opacity = '1';
-            toast.style.transform = 'translateX(-50%) translateY(0)';
-        });
-        setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(-50%) translateY(6px)';
-            setTimeout(() => toast.remove(), 220);
-        }, 2200);
+        setTimeout(() => toast.remove(), 4200);
     };
 
     const shareButton = document.querySelector('[data-share]');

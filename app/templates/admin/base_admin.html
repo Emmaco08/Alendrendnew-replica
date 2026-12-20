@@ -12,8 +12,11 @@
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v21') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='1') }}">
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='1') }}"></script>
+    <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
-<body>
+<body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
 
 <div class="nr-shell">
     <!-- Mobile Sidebar Backdrop -->
@@ -43,7 +46,8 @@
             </a>
         </div>
 
-        <nav class="nr-nav">
+        <nav class="nr-nav" aria-label="Studio pages">
+            <input id="studio-filter" type="search" aria-label="Find a tool" placeholder="Find a tool">
             <div class="nr-nav-group">Editorial</div>
 
             <a href="{{ url_for('admin.dashboard') }}" class="nr-nav-link {% if request.endpoint == 'admin.dashboard' %}is-active{% endif %}">
@@ -162,7 +166,7 @@
         <header class="nr-topbar">
             <div class="nr-topbar-left">
                 <button type="button" class="nr-menu-toggle" id="nr-menu-toggle" aria-label="Open newsroom menu" aria-controls="nr-sidebar" aria-expanded="false">
-                    <svg width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h13"/></svg>
+                    <svg width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM9 4v16M12 9l3 3-3 3"/></svg>
                 </button>
                 <h1 class="nr-page-title">{% block page_title %}Editorial Studio{% endblock %}</h1>
             </div>

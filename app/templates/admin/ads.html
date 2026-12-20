@@ -57,6 +57,8 @@
             ('between_sections', 'Homepage Mid-Page'),
             ('article_inline', 'Article Inline'),
             ('popup', 'Pop-up'),
+            ('audio', 'Podcast page'),
+            ('footer', 'Above footer'),
             ('article_bottom', 'Article Bottom'),
             ('sidebar', 'Sidebar Slot')
         ] %}
@@ -95,6 +97,10 @@
                             <span>Image Banner</span>
                         </label>
                         <label class="ed-type-opt">
+                            <input type="radio" name="ad_type" value="motion" onchange="toggleAdFormat('motion')">
+                            <span>Animated image</span>
+                        </label>
+                        <label class="ed-type-opt">
                             <input type="radio" name="ad_type" value="html" onchange="toggleAdFormat('html')">
                             <span>HTML / AdSense</span>
                         </label>
@@ -112,6 +118,7 @@
                             <span id="ad-upload-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);"></span>
                         </div>
                         <input type="text" inputmode="url" name="image_url" id="ad-image-url" class="nr-input" style="width:100%;" placeholder="https://... (recommended 970x250 or 728x90)" oninput="previewAdImg(this.value)">
+                        <button type="button" class="nr-btn" id="recommend-slot" hidden></button>
                         <div id="ad-live-preview" style="display:none;margin-top:0.5rem;border:1px solid var(--nr-border);border-radius:6px;background:var(--nr-surface-alt);padding:0.4rem;">
                             <img id="ad-live-preview-img" src="" alt="" style="width:100%;max-height:110px;object-fit:contain;display:block;border-radius:4px;">
                         </div>
@@ -147,6 +154,8 @@
                         <select name="position" aria-label="Slot position" class="nr-select" style="width:100%;">
                             <option value="header">Top Leaderboard (Header)</option>
                             <option value="between_sections">Homepage Mid-Page</option>
+                            <option value="audio">Podcast page</option>
+                            <option value="footer">Above footer</option>
                             <option value="popup">Pop-up · once per session</option>
                             <option value="article_inline">Article Inline</option>
                             <option value="article_bottom">Article Bottom</option>
@@ -282,7 +291,7 @@
                         <label class="nr-label">Type</label>
                         <select name="ad_type" id="edit-ad-type" class="nr-select" style="width:100%;">
                             <option value="image">Image Banner</option>
-                            <option value="html">HTML / AdSense</option>
+                            <option value="motion">Animated image</option><option value="html">HTML / AdSense</option>
                         </select>
                     </div>
                     <div>
@@ -290,6 +299,8 @@
                         <select name="position" id="edit-ad-position" class="nr-select" style="width:100%;">
                             <option value="header">Top Leaderboard</option>
                             <option value="between_sections">Homepage Mid-Page</option>
+                            <option value="audio">Podcast page</option>
+                            <option value="footer">Above footer</option>
                             <option value="popup">Pop-up · once per session</option>
                             <option value="article_inline">Article Inline</option>
                             <option value="article_bottom">Article Bottom</option>
@@ -339,7 +350,7 @@
 {% block extra_scripts %}
 <script>
 function toggleAdFormat(fmt) {
-    document.getElementById('ad-image-fields').style.display = fmt === 'image' ? 'flex' : 'none';
+    document.getElementById('ad-image-fields').style.display = fmt !== 'html' ? 'flex' : 'none';
     document.getElementById('ad-html-fields').style.display = fmt === 'html' ? 'block' : 'none';
 }
 

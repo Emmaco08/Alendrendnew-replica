@@ -22,13 +22,9 @@
                         aria-label="Open menu and search"
                         aria-expanded="false"
                         aria-controls="psg-mobile-drawer">
-                    <!-- Closed State: Iconic BBC Combined Hamburger + Magnifying Glass -->
-                    <svg class="bbc-icon-menu-search" width="46" height="26" viewBox="0 0 80 48" fill="none" aria-hidden="true">
-                        <rect x="6" y="10" width="26" height="3.5" fill="currentColor"/>
-                        <rect x="6" y="22" width="26" height="3.5" fill="currentColor"/>
-                        <rect x="6" y="34" width="26" height="3.5" fill="currentColor"/>
-                        <circle cx="56" cy="21" r="9.5" stroke="currentColor" stroke-width="3.5"/>
-                        <line x1="63" y1="28.5" x2="72" y2="37.5" stroke="currentColor" stroke-width="3.5" stroke-linecap="square"/>
+                    <svg class="bbc-icon-menu-search" width="42" height="26" viewBox="0 0 42 26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M2 5h15M2 13h11M2 21h15"/>
+                        <circle cx="27" cy="11" r="7.5"/><path d="m32.5 16.5 6.5 6.5"/>
                     </svg>
                     <!-- Open State: Crisp BBC Close X -->
                     <svg class="bbc-icon-menu-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
@@ -48,8 +44,8 @@
             <div class="bbc-header-right">
                 {% if enable_dark_mode %}
                 <button type="button" class="bbc-theme-toggle" id="psg-theme-toggle" aria-label="Toggle dark mode" title="Switch Light / Dark Monochrome Mode">
-                    <svg class="bbc-icon-moon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.8 14A9.2 9.2 0 0 1 10 3.2 9.3 9.3 0 1 0 20.8 14Z"/><path d="m17 2 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg>
-                    <svg class="bbc-icon-sun" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+                    <svg class="bbc-icon-moon" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14.4A9 9 0 0 1 9.6 3.2a9 9 0 1 0 11.2 11.2Z"/><path fill="currentColor" stroke="none" d="m17 1 1.3 3.7L22 6l-3.7 1.3L17 11l-1.3-3.7L12 6l3.7-1.3Z"/></svg>
+                    <svg class="bbc-icon-sun" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.6 1.6m12.4 12.4 1.6 1.6M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></svg>
                 </button>
                 {% endif %}
 

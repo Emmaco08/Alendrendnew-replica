@@ -352,7 +352,7 @@
             <h3 class="story-comments-title">Comments <span id="comment-count">(0)</span></h3>
             <div class="story-comment-form">
                 {% if current_user.is_authenticated %}
-                <textarea id="comment-input" placeholder="Share your thoughts..." rows="3"></textarea>
+                <textarea aria-label="Your comment" id="comment-input" placeholder="Share your thoughts..." rows="3"></textarea>
                 <button type="button" onclick="postComment()" class="story-comment-submit">Post Comment</button>
                 {% else %}
                 <div class="story-comment-login-prompt">
@@ -522,7 +522,7 @@ async function toggleLike() {
             button.setAttribute('aria-pressed', String(data.liked));
             button.querySelector('svg').setAttribute('fill', data.liked ? 'currentColor' : 'none');
         });
-        window.psgToast?.(data.liked ? 'Added to your liked stories' : 'Removed from liked stories');
+
     } catch {
         window.psgToast?.('Unable to update like. Reload the page and try again.');
     } finally {
@@ -639,7 +639,7 @@ function shareStory(platform) {
     else if (platform === 'facebook') window.open('https://www.facebook.com/sharer/sharer.php?u=' + url, '_blank', 'width=600,height=400');
     else if (platform === 'linkedin') window.open('https://www.linkedin.com/sharing/share-offsite/?url=' + url, '_blank', 'width=600,height=500');
     else if (platform === 'copy' && navigator.clipboard) {
-        navigator.clipboard.writeText(window.location.href).then(() => { if (window.psgToast) window.psgToast('Link copied to clipboard'); }).catch(() => {});
+        navigator.clipboard.writeText(window.location.href).catch(() => window.psgToast?.('Could not copy the link.'));
     }
 }
 function escapeHtml(t) { const d = document.createElement('div'); d.textContent = String(t); return d.innerHTML; }

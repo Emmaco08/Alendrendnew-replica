@@ -1,7 +1,7 @@
 {% extends 'admin/base_admin.html' %}
 
-{% block title %}Comments Moderation{% endblock %}
-{% block page_title %}Comments Moderation{% endblock %}
+{% block title %}Comments{% endblock %}
+{% block page_title %}Comments{% endblock %}
 
 {% block content %}
 
@@ -17,45 +17,18 @@
     </a>
 </div>
 
-<div class="nr-card">
-    <div class="nr-table-wrap">
-        <table class="nr-table nr-table--responsive">
-            <thead>
-                <tr>
-                    <th>Reader</th>
-                    <th>Comment</th>
-                    <th>Story</th>
-                    <th>Status</th>
-                    <th>Posted</th>
-                    <th style="text-align:right;">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for c in comments.items %}
-                <tr>
-                    <td data-label="Story" style="white-space:nowrap;">
-                        <div style="font-weight:600;color:var(--nr-ink);">{{ c.user.name if c.user else 'Reader' }}</div>
-                        <div style="font-size:0.74rem;color:var(--nr-ink-muted);">{{ c.user.email if c.user else '' }}</div>
-                    </td>
-                    <td data-label="Comment" style="max-width:400px;line-height:1.5;">{{ c.body }}</td>
-                    <td data-label="Article" style="max-width:240px;">
-                        {% if c.article %}
-                        <a href="{{ url_for('main.article', slug=c.article.slug) }}" target="_blank" rel="noopener" style="color:var(--nr-ink);font-weight:600;text-decoration:none;">
-                            {{ c.article.title }}
-                        </a>
-                        {% else %}
-                        <span style="color:var(--nr-ink-muted);">&mdash;</span>
-                        {% endif %}
-                    </td>
-                    <td data-label="Status">
-                        {% if c.is_approved %}
-                        <span class="nr-badge nr-badge--published">Approved</span>
-                        {% else %}
-                        <span class="nr-badge nr-badge--review">Pending</span>
-                        {% endif %}
-                    </td>
-                    <td data-label="Posted" style="white-space:nowrap;color:var(--nr-ink-muted);font-size:0.78rem;">{{ c.created_at|timeago }}</td>
-                    <td data-label="Actions" style="text-align:right;white-space:nowrap;">
+<section class="nr-card comment-desk">
+    <div class="nr-card-head">
+        <h2>Reader discussion</h2>
+        <input type="search" class="nr-input" id="filter-comments" placeholder="Filter this page" aria-label="Filter comments on this page">
+    </div>
+    <p class="nr-card-body">Clear comments appear immediately. The queue holds links, contact details and possible abuse for review. Obvious scam promotions and link floods are discarded.</p>
+    {% for c in comments.items %}
+    <article class="moderation-item">
+        <header><strong>{{ c.user.name if c.user else 'Reader' }}</strong> · {{ c.created_at|timeago }} <span class="nr-badge">{{ 'Approved' if c.is_approved else 'Needs review' }}</span></header>
+        <p>{{ c.body }}</p>
+        {% if c.article %}<a href="{{ url_for('main.article',slug=c.article.slug) }}#comments-section">{{ c.article.title }}</a>{% endif %}
+        <div class="moderation-actions">
                         {% if not c.is_approved %}
                         <form method="POST" action="{{ url_for('admin.approve_comment', comment_id=c.id) }}" style="display:inline;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -66,17 +39,9 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
                         </form>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="6" style="text-align:center;padding:2.5rem;color:var(--nr-ink-muted);">No comments in this queue.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
+        </div>
+    </article>
+    {% else %}<p class="nr-card-body">No comments in this queue.</p>{% endfor %}
     {% if comments.pages > 1 %}
     <div class="nr-pagination">
         <span>Page {{ comments.page }} of {{ comments.pages }}</span>
@@ -90,6 +55,6 @@
         </div>
     </div>
     {% endif %}
-</div>
+</section>
 
 {% endblock %}

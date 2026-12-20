@@ -70,6 +70,7 @@ def create_app(config_name=None):
     )
     csrf.exempt('app.blueprints.admin.routes.upload_media')
     csrf.exempt('app.blueprints.api.routes.ad_impression')
+    csrf.exempt('app.blueprints.api.routes.device_visit')
     csrf.exempt('app.blueprints.api.routes.track_article_view_beacon')
     csrf.exempt('app.blueprints.api.routes.cron_ai_news')
     csrf.exempt('app.blueprints.api.routes.cron_ai_worker')
@@ -84,7 +85,7 @@ def create_app(config_name=None):
     # Skip expensive DDL / pg_catalog schema inspection on Vercel serverless cold starts
     # (production Neon schema is already initialized; still runs in local dev and tests).
     with app.app_context():
-        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news, auth_otp
+        from app.models import user, article, category, media, revision, ad, comment, like, bookmark, view, activity, setting, ai_news, auth_otp, studio
         if not os.getenv('VERCEL'):
             try:
                 db.create_all()

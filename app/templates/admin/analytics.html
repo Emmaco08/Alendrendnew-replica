@@ -31,7 +31,18 @@
     </div>
 </div>
 
-<!-- Velocity Chart + Desk Output -->
+<section class="nr-card audience-panel">
+    <div class="nr-card-head"><h2>Page views by device</h2><span>Last 30 days</span></div>
+    <div class="nr-card-body">
+        {% set total = devices | sum(attribute='visits') %}
+        {% for device, views in devices %}
+        <div class="device-row">
+            <span>{{ device }}</span><meter min="0" max="{{ total }}" value="{{ views }}" aria-label="{{ device }} page views"></meter>
+            <strong>{{ views }} · {{ (views * 100 / total)|round(1) }}%</strong>
+        </div>
+        {% else %}Waiting for the first page views.{% endfor %}
+    </div>
+</section>
 <div class="nr-dash-grid">
     <section class="nr-card">
         <div class="nr-card-head">

@@ -110,6 +110,11 @@ class Article(db.Model):
         return slug
     
     @property
+    def editor_blocks(self):
+        from app.utils.story_quality import clean_editor_block
+        return [clean_editor_block(block) for block in self.content_blocks or [] if isinstance(block, dict)]
+
+    @property
     def public_content_blocks(self):
         from app.utils.story_quality import public_story_blocks
 

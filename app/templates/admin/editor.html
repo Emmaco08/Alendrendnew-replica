@@ -101,7 +101,7 @@
                     <span class="ed-add-label">+ Add Block</span>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('paragraph')">Paragraph</button>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('heading')">Subheading</button>
-                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('image')">Image (R2)</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('image')">Image</button>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('video')">YouTube Video</button>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('quote')">Quote</button>
                     <button type="button" class="nr-btn nr-btn--sm" onclick="addBlock('pullquote')">Pullquote</button>
@@ -116,6 +116,11 @@
             <div class="ed-insp-mobile-bar">
                 <span>Story Inspector</span>
                 <button type="button" class="ed-insp-mobile-close" onclick="toggleMobileInspector(false)">Done &times;</button>
+            </div>
+            <div class="assistant-box">
+                <button type="button" class="nr-btn nr-btn--primary" id="suggest-fields">AI assistant · Fill empty fields</button>
+                <p id="assistant-response" role="status">Suggest a headline, subtitle, desk, summary, highlights and topics from the draft.</p>
+                <button type="button" class="nr-btn nr-btn--sm" id="undo-fields" hidden>Undo suggestions</button>
             </div>
             <div class="ed-insp-tabs" role="group" aria-label="Story settings">
                 <button type="button" class="ed-insp-tab is-active" aria-pressed="true" data-insp="insp-publish">Publish</button>
@@ -264,7 +269,7 @@
                     <label class="nr-label" for="ai_bullets">Story Highlights / Key Takeaways (1 per line)</label>
                     <textarea name="ai_bullets" id="ai_bullets" class="nr-textarea" rows="4" style="width:100%;"
                               placeholder="Key takeaway 1&#10;Key takeaway 2&#10;Key takeaway 3">{% if article and article.ai_bullets and article.ai_bullets is iterable and article.ai_bullets is not string %}{{ article.ai_bullets | join('\n') }}{% endif %}</textarea>
-                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Renders as the monochrome BBC "At a glance" summary box at the top of the article.</span>
+                    <span style="font-size:0.72rem;color:var(--nr-ink-muted);">Appears in the At a glance section.</span>
                 </div>
 
                 <div class="ed-insp-box">
@@ -390,9 +395,20 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<dialog id="link-editor" aria-labelledby="link-caption">
+    <form method="dialog">
+        <h2 id="link-caption">Insert link</h2>
+        <label>Link text<input class="nr-input" name="label" required></label>
+        <label>Web address<input class="nr-input" name="address" placeholder="https://…" required></label>
+        <div><button type="button" class="nr-btn" id="cancel-link">Cancel</button>
+        <button type="button" class="nr-btn" id="remove-link">Remove link</button>
+        <button class="nr-btn nr-btn--primary">Apply</button></div>
+    </form>
+</dialog>
+<script defer src="{{ url_for('static',filename='js/inspector.js',v='1') }}"></script>
 <script>
 // Initial blocks from server (or one empty paragraph)
-let blocks = {{ (article.content_blocks if article and article.content_blocks else [{'type': 'paragraph', 'content': ''}]) | tojson }};
+let blocks = {{ (article.editor_blocks if article and article.content_blocks else [{'type': 'paragraph', 'content': ''}]) | tojson }};
 if (!Array.isArray(blocks) || blocks.length === 0) {
     blocks = [{ type: 'paragraph', content: '' }];
 }
@@ -424,7 +440,7 @@ function renderBlocks() {
                 <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('bold')" title="Bold"><strong>B</strong></button>
                 <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('italic')" title="Italic"><em>I</em></button>
                 <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtText('underline')" title="Underline"><u>U</u></button>
-                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault(); fmtLink()" title="Insert Link">Link</button>
+                <button type="button" class="ed-tool-btn" onmousedown="event.preventDefault()" onclick="openLinkEditor(this)" title="Insert Link">Link</button>
             `;
         }
 
@@ -515,11 +531,6 @@ function toYoutubeEmbed(url) {
 }
 
 function fmtText(cmd) { document.execCommand(cmd, false, null); }
-function fmtLink() {
-    const u = prompt('Enter link URL (https://...):');
-    if (u && /^https?:\/\//i.test(u.trim())) document.execCommand('createLink', false, u.trim());
-}
-
 function updateParagraph(idx, el) {
     blocks[idx].content = el.innerHTML;
     updateMetrics();
@@ -874,7 +885,7 @@ function restoreRevision(btn) {
 // ============ MOBILE INSPECTOR DRAWER ============
 function toggleMobileInspector(open) {
     const insp = document.getElementById('ed-inspector');
-    if (!insp) return;
+    if (!insp || (open && !document.querySelector('.ed-mobile-insp-btn')?.offsetWidth)) return;
     insp.classList.toggle('is-mobile-open', !!open);
     document.querySelector(open ? '.ed-insp-mobile-close' : '.ed-mobile-insp-btn')?.focus();
     document.body.style.overflow = open ? 'hidden' : '';
@@ -919,7 +930,7 @@ function autoExtractSummaryAndBullets() {
 }
 
 // ============ LOCALSTORAGE AUTO-SAVE & RECOVERY ============
-const AUTOSAVE_KEY = 'psg_optimo_draft_{{ article.id if article else "new" }}';
+const AUTOSAVE_KEY = 'psg_draft_{{ current_user.id }}_{{ article.id if article else "new" }}';
 let pendingAutosave = null;
 
 function checkLocalAutosave() {
@@ -975,6 +986,11 @@ setInterval(() => {
 }, 6000);
 
 // ============ SUBMIT & KEYBOARD SHORTCUT ============
+document.getElementById('story-editor-form').addEventListener('submit', event => {
+    event.preventDefault();
+    submitEditor('save');
+});
+
 function submitEditor(action) {
     const title = (document.getElementById('story-title').value || '').trim();
     if (!title) {

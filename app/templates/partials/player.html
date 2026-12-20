@@ -3,8 +3,8 @@
 {% set roundup_mode = (is_roundup is defined and is_roundup) or is_hub %}
 {% set desk_slug = active_desk if (active_desk is defined and active_desk) else '' %}
 {% set show_label = ('PSG ' ~ (desk_slug|title) ~ ' Podcast Round-Up') if (roundup_mode and desk_slug) else 'PSG Daily Newsroom Podcast' %}
-{% set init_dur_sec = (article|audio_seconds) if single else 215 %}
-{% set init_dur_lbl = (article|audio_duration) if single else '3:35' %}
+
+
 <div class="voice{% if is_hub %} voice--hub{% endif %}{% if roundup_mode %} voice--roundup{% endif %}"
      id="{{ 'psg-article-audio' if single else 'psg-audio-briefing' }}"
      role="region"
@@ -15,17 +15,16 @@
      data-title="{{ article.title }}"
      data-category="{{ article.category.name if article.category else 'News' }}"
      data-image="{{ article.featured_image or '' }}"
-     data-duration="{{ init_dur_sec }}"
      {% else %}
      data-roundup="1"
      data-desk="{{ desk_slug }}"
      data-show-title="{{ show_label }}"
-     data-duration="{{ init_dur_sec }}"
      {% if is_hub and audio_briefing %}
      data-briefing='{{ audio_briefing|tojson }}'
      {% endif %}
      {% endif %}>
 
+    <div class="studio-eyebrow"><span>PSG Audio</span><span>AI presenters</span></div>
     <div class="voice-top">
         <button class="voice-play"
                 id="{{ 'article-audio-play' if single else 'briefing-play-btn' }}"
@@ -43,11 +42,11 @@
         <div class="voice-info">
             <div class="voice-line">
                 <span class="voice-kicker">
-                    <span class="voice-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <strong>{{ 'Listen to Podcast' if single else show_label }}</strong>
+
+                    <strong>{{ 'Listen to this story' if single else show_label }}</strong>
                 </span>
                 <span class="voice-time" aria-live="off">
-                    <span class="voice-elapsed" hidden>0:00</span><span class="voice-sep" hidden> / </span><span class="voice-total">{{ init_dur_lbl }}</span>
+                    <span class="voice-elapsed" hidden>0:00</span><span class="voice-sep" hidden> / </span><span class="voice-total">–:––</span>
                 </span>
             </div>
 
@@ -59,7 +58,7 @@
                 <div class="voice-bars" aria-hidden="true"></div>
                 <span class="voice-playhead" aria-hidden="true"></span>
                 <span class="voice-scrub-tip" aria-hidden="true" hidden>0:00</span>
-                <input type="range" min="0" max="1000" value="0" step="1" aria-label="Podcast progress" aria-valuetext="0:00 of {{ init_dur_lbl }}">
+                <input type="range" min="0" max="1000" value="0" step="1" aria-label="Podcast progress" aria-valuetext="0:00 of –:––">
             </div>
         </div>
     </div>
@@ -92,9 +91,14 @@
 
         <div class="voice-controls-right">
             <span class="voice-hosts" aria-live="polite">{{ 'Two-host discussion' if single else 'Today’s top stories · Two-host discussion' }}</span>
+            <button type="button" class="voice-timer" aria-label="Set sleep timer" title="Sleep timer">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 3V2m0 6v5l3 2"/></svg>
+                <span></span>
+            </button>
             <button type="button" class="voice-speed" title="Playback speed" aria-label="Playback speed 1×">1×</button>
         </div>
     </div>
 
+    <div class="listen-hint" hidden>Links open in a new tab while you listen.</div>
     <div class="voice-status" role="status" aria-live="polite"></div>
 </div>

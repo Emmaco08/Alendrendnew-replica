@@ -1,7 +1,7 @@
 {% extends 'admin/base_admin.html' %}
 
 {% block title %}Site Settings &amp; Channels{% endblock %}
-{% block page_title %}Site Settings &amp; Domain Control{% endblock %}
+{% block page_title %}Settings{% endblock %}
 
 {% block topbar_actions %}
 <a href="{{ url_for('main.index') }}" target="_blank" rel="noopener" class="nr-btn nr-btn--sm">Preview Live ↗</a>
@@ -9,25 +9,19 @@
 {% endblock %}
 
 {% block content %}
-<div class="nr-settings-banner">
-    <div>
-        <h2 class="nr-settings-banner-title">Domain, Social Channels &amp; Broadcast Controls</h2>
-        <p class="nr-settings-banner-sub">Every field below updates the live public website immediately — header, footer, contact desk, OpenGraph tags, <code>robots.txt</code>, <code>sitemap.xml</code>, and <code>ads.txt</code>.</p>
-    </div>
-    <div class="nr-settings-domain-pill">
-        <span>Active Domain</span>
-        <strong><span class="nr-live-dot" aria-hidden="true"></span> {{ settings.custom_domain or 'psgglobalmedia.com.ng' }}</strong>
-    </div>
+<div class="settings-head">
+    <div><h2>Publication settings</h2><p>{{ settings.custom_domain or site_domain }}</p></div>
+    <button type="button" class="nr-btn" data-tours-reset>Replay page tours</button>
 </div>
-
+<nav id="settings-jump" aria-label="Settings sections"></nav>
 <form method="POST" action="{{ url_for('admin.site_settings') }}" id="site-settings-form" class="nr-settings-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
     <!-- Brand & Domain -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>Brand Identity &amp; Custom Domain</h2>
-            <span class="nr-badge nr-badge--published">psgglobalmedia.com.ng Live</span>
+            <h2>Brand and domain</h2>
+            <span class="nr-badge nr-badge--published">Publication</span>
         </div>
         <div class="nr-card-body nr-form-grid">
             <div class="nr-field">
@@ -66,7 +60,7 @@
     <!-- Newsroom & Commercial Contacts -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>Newsroom &amp; Commercial Contact Desk</h2>
+            <h2>Contact details</h2>
             <span class="nr-muted-note">Updates Footer, Drawer, Contact &amp; Advertise Pages</span>
         </div>
         <div class="nr-card-body nr-form-grid">
@@ -93,10 +87,10 @@
         </div>
     </section>
 
-    <!-- Social Media Channels -->
+    <!-- Social accounts -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>Social Media Channels</h2>
+            <h2>Social accounts</h2>
             <span class="nr-muted-note">Leave any channel blank to hide its icon automatically</span>
         </div>
         <div class="nr-card-body nr-form-grid">
@@ -138,7 +132,7 @@
     <!-- Broadcast Alert & Reader Feature Switches -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>Broadcast Alert &amp; Reader Feature Switches</h2>
+            <h2>Reader features</h2>
         </div>
         <div class="nr-card-body">
             <div class="nr-form-grid" style="margin-bottom: 1.25rem;">
@@ -191,7 +185,7 @@
     <!-- Brevo Transactional Email (OTP Sign-In & News Briefings) -->
     <section class="nr-card nr-settings-section" id="brevo-email-settings">
         <div class="nr-card-head">
-            <h2>Brevo Transactional Email (OTP &amp; Newsletters)</h2>
+            <h2>Email delivery</h2>
             {% if brevo_db_set or brevo_env_set %}
             <span class="nr-badge nr-badge--published">Brevo Connected{% if brevo_env_set and not brevo_db_set %} (Vercel Env){% endif %}</span>
             {% else %}
@@ -231,10 +225,10 @@
         </div>
     </section>
 
-    <!-- Google Sign-In (OAuth 2.0) -->
+    <!-- Google sign-in -->
     <section class="nr-card nr-settings-section" id="google-oauth-settings">
         <div class="nr-card-head">
-            <h2>Google Sign-In (OAuth 2.0)</h2>
+            <h2>Google sign-in</h2>
             {% if google_id_effective and (google_secret_db_set or google_secret_env_set) %}
             <span class="nr-badge nr-badge--published">Google Sign-In Active</span>
             {% else %}
@@ -270,7 +264,7 @@
     <!-- BBC Smart Randomized Subscribe Popup -->
     <section class="nr-card nr-settings-section" id="subscribe-popup-settings">
         <div class="nr-card-head">
-            <h2>BBC Smart Subscribe Popup</h2>
+            <h2>Newsletter popup</h2>
             <a href="{{ url_for('admin.subscribers') }}" class="nr-btn nr-btn--sm">Manage Subscribers &rarr;</a>
         </div>
         <div class="nr-card-body">
@@ -304,7 +298,7 @@
     <!-- Monetization & Analytics -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
-            <h2>Monetization (<code>/ads.txt</code>) &amp; Analytics</h2>
+            <h2>Ads and analytics</h2>
         </div>
         <div class="nr-card-body nr-form-grid">
             <div class="nr-field">

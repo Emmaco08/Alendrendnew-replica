@@ -1,22 +1,26 @@
 {% extends 'base.html' %}
-{% block title %}About Us{% endblock %}
+{% block title %}About us{% endblock %}
 {% block content %}
-<div class="page-prose" data-reveal>
-    <h1>About {{ site_name }}</h1>
-    <p>{{ site_name }} is an independent digital news and broadcast media platform dedicated to <strong>{{ site_tagline }}</strong> Guided by our motto &mdash; <em>{{ site_motto }}</em> &mdash; we deliver timely breaking news, political and economic reporting, sports, entertainment, features, and video journalism.</p>
-
-    <h2>Our Mission</h2>
-    <p>We believe trustworthy journalism informs decisions, inspires communities, and connects people across borders. Every story published on {{ site_name }} is held to clear standards of accuracy, fairness, and accountability.</p>
-
-    <h2>What We Cover</h2>
-    <ul>
-        <li><strong>News &amp; Politics:</strong> National and international developments, governance, and public policy.</li>
-        <li><strong>Business &amp; Economy:</strong> Markets, enterprise, entrepreneurship, and financial insights.</li>
-        <li><strong>Entertainment &amp; Sports:</strong> Culture, arts, football, athletics, and global tournaments.</li>
-        <li><strong>Blog &amp; Videos:</strong> Opinion pieces, interviews, explainers, and visual storytelling.</li>
-    </ul>
-
-    <h2>Get in Touch</h2>
-    <p>News tips, press releases, corrections, and enquiries: call <a href="tel:+2348148261585">{{ site_phone_primary }}</a> or <a href="tel:+2347067141526">{{ site_phone_secondary }}</a>, email <a href="mailto:{{ site_email }}">{{ site_email }}</a>, or visit our <a href="{{ url_for('main.contact') }}">Contact page</a>. For brand partnerships, see <a href="{{ url_for('main.advertise') }}">Advertise With Us</a>.</p>
-</div>
+<article class="company-page psg-container">
+    <header>
+        <span>Our newsroom</span>
+        <h1>About {{ site_name }}</h1>
+        <p>We’re an independent digital news and broadcast platform covering Nigeria, Africa and the world.</p>
+    </header>
+    <section class="company-section">
+        <h2>Our reporting</h2>
+        <div><p>Our reporters follow the decisions that affect daily life, from changes in government policy to shifts in the economy. We also cover sport, entertainment, technology and culture.</p>
+            <p>Read the <a href="{{ url_for('main.category', slug='news') }}">latest news</a> or hear stories in conversation on <a href="{{ url_for('main.audio') }}">PSG Audio</a>.</p></div>
+    </section>
+    <section class="company-section">
+        <h2>How we work</h2>
+        <div><p>Accuracy, fairness and accountability guide our coverage. Our <a href="{{ url_for('main.editorial_policy') }}">editorial standards</a> explain how we approach reporting.</p>
+        <p>If you find an error, <a href="{{ url_for('main.corrections') }}">request a correction</a> and include the story link and the detail we should check.</p></div>
+    </section>
+    <section class="company-section">
+        <h2>Contact the desk</h2>
+        <div><p>Send news tips and press enquiries to <a href="mailto:{{ site_email }}">{{ site_email }}</a> or call <a href="tel:{{ site_phone_secondary|replace(' ','') }}">{{ site_phone_secondary }}</a>.</p>
+        <a class="company-action" href="{{ url_for('main.contact') }}">Contact us →</a></div>
+    </section>
+</article>
 {% endblock %}

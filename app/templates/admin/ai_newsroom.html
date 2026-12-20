@@ -173,7 +173,7 @@
 </div>
 
 <!-- 3. CLEAN TABBED WORKSPACE NAVIGATION -->
-<div class="nr-subtabs" role="tablist" aria-label="Desk AI tools">
+<div class="nr-subtabs" role="group" aria-label="Desk AI tools">
     <button type="button" class="nr-subtab is-active" data-tab="scout" onclick="switchAiTab('scout', this)">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35"/></svg>
         <span>Wire Scout &amp; Direct URL</span>
@@ -201,7 +201,7 @@
             <div class="nr-card-head">
                 <h2>Live Breaking Wire Scout</h2>
                 <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
-                    <select id="scout-region" class="nr-select" style="height:30px;font-size:0.76rem;padding:0 0.55rem;">
+                    <select id="scout-region" aria-label="Source region" class="nr-select" style="height:30px;font-size:0.76rem;padding:0 0.55rem;">
                         <option value="balanced">Nigeria + Global</option>
                         <option value="nigeria">Nigeria Only</option>
                         <option value="international">International Only</option>
@@ -524,14 +524,14 @@
         <div class="nr-card-body" style="padding:0.75rem 1.15rem;">
             <div style="display:flex;flex-direction:column;gap:0.6rem;">
                 {% for art, log in review_queue %}
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.65rem 0.75rem;border:1px solid var(--nr-border);border-radius:4px;background:var(--nr-surface-2);">
+                <div class="draft-check">
                     <div style="min-width:0;">
                         <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" style="font-weight:700;color:var(--nr-ink);text-decoration:none;display:block;font-size:0.88rem;line-height:1.35;">{{ art.title }}</a>
                         <div style="font-size:0.74rem;color:var(--nr-ink-muted);margin-top:0.2rem;">
                             {{ log.source_name }} · {{ art.created_at|timeago }}{% if log.message %} · {{ log.message }}{% endif %}
                         </div>
                     </div>
-                    <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn-primary nr-btn-sm" style="flex-shrink:0;">Review draft</a>
+                    <a href="{{ url_for('admin.edit_article', article_id=art.id) }}" class="nr-btn nr-btn--primary nr-btn--sm">Review draft</a>
                 </div>
                 {% endfor %}
             </div>
@@ -595,7 +595,7 @@
 </div>
 
 <!-- ANIMATED BATCH LAUNCH POPUP CARD (Asks Auto-Publish vs Manual Review before every batch!) -->
-<div class="nr-launch-backdrop" id="batch-launch-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="launch-modal-title">
+<div class="nr-launch-backdrop" id="batch-launch-modal" inert aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="launch-modal-title">
     <div class="nr-launch-card">
         <div class="nr-launch-accent-bar" aria-hidden="true"></div>
         <div class="nr-launch-head">
@@ -749,6 +749,7 @@ function openBatchLaunchModal(kind) {
 
     selectPublishMode('auto');
     const modal = document.getElementById('batch-launch-modal');
+    modal.inert = false;
     modal.setAttribute('aria-hidden', 'false');
     modal.classList.add('is-open');
 }
@@ -765,6 +766,7 @@ function openSingleSourceModal(srcId, srcName) {
     document.getElementById('pill-region').textContent = srcName;
     selectPublishMode('auto');
     const modal = document.getElementById('batch-launch-modal');
+    modal.inert = false;
     modal.setAttribute('aria-hidden', 'false');
     modal.classList.add('is-open');
 }
@@ -772,6 +774,7 @@ function openSingleSourceModal(srcId, srcName) {
 function closeBatchLaunchModal() {
     const modal = document.getElementById('batch-launch-modal');
     modal.classList.remove('is-open');
+    modal.inert = true;
     modal.setAttribute('aria-hidden', 'true');
 }
 

@@ -102,7 +102,13 @@ def _inject_admin_nav_metrics():
             review_queue_badge = Article.query.filter_by(status='review').count()
     except Exception:
         pass
+    show_tour = False
+    if current_user.is_authenticated and current_user.is_staff and request.method == 'GET':
+        from app.models.studio import TourVisit, ensure_studio
+        ensure_studio()
+        show_tour = db.session.get(TourVisit, (current_user.id, request.endpoint.split('.')[-1])) is None
     return {
+        'show_page_tour': show_tour,
         'admin_pending_comments': pending_comments_badge,
         'admin_review_queue': review_queue_badge,
     }
@@ -1106,11 +1112,11 @@ def _campaign_fields(ad):
     ad.html_code = form.get('html_code', '').strip() or None
     if not ad.title or len(ad.title) > 255:
         raise ValueError('Enter a title up to 255 characters.')
-    if ad.position not in ('header', 'between_sections', 'sidebar', 'article_inline', 'article_bottom', 'popup'):
+    if ad.position not in ('header', 'between_sections', 'sidebar', 'article_inline', 'article_bottom', 'popup', 'audio', 'footer'):
         raise ValueError('Select an available placement.')
-    if ad.ad_type not in ('image', 'html') or (ad.ad_type == 'html' and not ad.html_code):
+    if ad.ad_type not in ('image', 'motion', 'html') or (ad.ad_type == 'html' and not ad.html_code):
         raise ValueError('Enter the ad code or choose an image.')
-    if ad.ad_type == 'image':
+    if ad.ad_type in ('image', 'motion'):
         if not _web_url(ad.link_url) or not ad.image_url:
             raise ValueError('Add a banner and a valid sponsor link.')
         for image in (ad.image_url, ad.mobile_image_url):
@@ -1460,8 +1466,13 @@ def analytics():
         .all()
     )
 
+    from app.models.studio import Audience, ensure_studio
+    ensure_studio()
+    device_counts = (db.session.query(Audience.device, func.sum(Audience.visits).label('visits'))
+                     .filter(Audience.day >= now.date() - timedelta(days=29))
+                     .group_by(Audience.device).order_by(func.sum(Audience.visits).desc()).all())
     return render_template(
-        'admin/analytics.html',
+        'admin/analytics.html', devices=device_counts,
         views_7d=views_7d,
         views_30d=views_30d,
         total_likes=total_likes,
@@ -1940,8 +1951,15 @@ def subscribers():
     settings = SiteSetting.get_all()
     brevo_cfg = resolve_brevo_config(settings)
 
+    from app.models.studio import Delivery, ensure_studio
+    ensure_studio()
+    history = Delivery.query.filter(Delivery.created >= now - timedelta(days=30))
+    deliveries = history.order_by(Delivery.created.desc()).paginate(
+        page=max(1, request.args.get('mail_page', 1, type=int)), per_page=12, error_out=False)
     return render_template(
-        'admin/subscribers.html',
+        'admin/subscribers.html', evening=settings, deliveries=deliveries,
+        sent_count=history.filter_by(status='sent').count(),
+        opened_count=history.filter(Delivery.opened.isnot(None)).count(),
         pagination=pagination,
         subscribers=pagination.items,
         status_filter=status_filter,
@@ -2086,6 +2104,9 @@ def delete_subscriber(sub_id):
     from app.models.auth_otp import NewsletterSubscriber
     sub = NewsletterSubscriber.query.get_or_404(sub_id)
     email = sub.email
+    from app.models.studio import Delivery, ensure_studio
+    ensure_studio()
+    Delivery.query.filter_by(recipient=sub.email.lower()).delete()
     db.session.delete(sub)
     db.session.commit()
     flash(f'Deleted subscriber {email}.', 'info')
@@ -2120,3 +2141,62 @@ def export_subscribers_csv():
     resp.headers['Content-Disposition'] = 'attachment; filename="psg-subscribers.csv"'
     return resp
 
+
+
+@admin_bp.post('/subscribers/evening')
+@login_required
+@admin_required
+def schedule_evening():
+    from app.models.setting import SiteSetting
+    hour = request.form.get('hour', type=int)
+    if hour not in range(17, 22):
+        abort(400)
+    SiteSetting.set_many({'evening_enabled': '1' if request.form.get('enabled') == 'on' else '0',
+                          'evening_hour': str(hour)})
+    flash('Evening schedule saved.', 'success')
+    return redirect(url_for('admin.subscribers'))
+
+
+@admin_bp.post('/articles/assist')
+@login_required
+def assist_article():
+    from app.models.setting import SiteSetting
+    from app.utils.inspector import draft_suggestions
+    from app.utils.ai_newsroom import get_nvidia_api_key
+    import requests
+
+    data = request.get_json(silent=True) or {}
+    text = data.get('text') if isinstance(data, dict) else None
+    if not isinstance(text, str) or len(text.split()) < 25:
+        return jsonify(error='Write at least 25 words before requesting suggestions.'), 400
+    settings = SiteSetting.get_all()
+    if not get_nvidia_api_key(settings):
+        return jsonify(error='Connect the AI Desk provider in settings to get suggestions.'), 503
+    categories = {c.slug: c.id for c in Category.query.filter_by(is_active=True)}
+    try:
+        fields = draft_suggestions(text, categories, settings)
+        if not any(fields.values()):
+            raise ValueError('Empty response')
+    except (requests.RequestException, ValueError, IndexError, KeyError, TypeError, AttributeError):
+        return jsonify(error='Suggestions are unavailable. Try again or extract highlights locally.'), 503
+    return jsonify(fields=fields)
+
+
+@admin_bp.post('/tours/<page>')
+@login_required
+def tour_progress(page):
+    from app.models.studio import TourVisit, ensure_studio
+    from sqlalchemy.exc import IntegrityError
+    ensure_studio()
+    if page == 'reset':
+        TourVisit.query.filter_by(user_id=current_user.id).delete()
+        db.session.commit()
+        return jsonify(ok=True)
+    if 'admin.' + page not in current_app.view_functions or len(page) > 64:
+        abort(404)
+    db.session.add(TourVisit(user_id=current_user.id, page=page))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+    return jsonify(ok=True)

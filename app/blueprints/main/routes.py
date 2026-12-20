@@ -101,7 +101,8 @@ def audio():
         else:
             active_desk = ''
 
-    articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(18).all()
+    articles = (query.filter(Article.published_at <= datetime.now(timezone.utc))
+                .order_by(Article.published_at.desc(), Article.id.desc()).limit(18).all())
     briefing_items = _briefing(articles)
     total_full_sec = sum(it['duration_seconds'] for it in briefing_items)
     total_brief_sec = sum(it['brief_seconds'] for it in briefing_items)
@@ -1048,17 +1049,18 @@ def subscribe():
 
     subscribed_success = False
     submitted_email = ''
+    first_name = ''
     selected_topics = ['breaking', 'nigeria', 'business']
 
     if request.method == 'POST':
         submitted_email = (request.form.get('email') or '').strip().lower()
-        first_name = (request.form.get('first_name') or '').strip()
-        picked = request.form.getlist('topics')
-        if picked:
-            selected_topics = [t for t in picked if t in TOPIC_LABELS] or selected_topics
+        first_name = (request.form.get('first_name') or '').strip()[:80]
+        selected_topics = list(dict.fromkeys(t for t in request.form.getlist('topics') if t in TOPIC_LABELS))
 
-        if not submitted_email or not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', submitted_email):
+        if len(submitted_email) > 254 or not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', submitted_email):
             flash('Please enter a valid email address to subscribe.', 'error')
+        elif not selected_topics:
+            flash('Choose at least one topic to subscribe.', 'error')
         else:
             sub, is_new = NewsletterSubscriber.upsert_subscriber(
                 submitted_email,
@@ -1122,6 +1124,7 @@ def subscribe():
         selected_topics=selected_topics,
         subscribed_success=subscribed_success,
         submitted_email=submitted_email,
+        submitted_name=first_name,
         top_preview=top_preview,
         no_ads=True,
     )

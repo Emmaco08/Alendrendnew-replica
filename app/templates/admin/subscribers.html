@@ -10,7 +10,35 @@
 {% endblock %}
 
 {% block content %}
-<!-- KPI Strip -->
+<section class="nr-card evening-panel">
+    <div class="nr-card-head"><h2>Evening edition</h2><strong>{{ 'Scheduled' if evening.evening_enabled == '1' else 'Off' }}</strong></div>
+    <form method="post" action="{{ url_for('admin.schedule_evening') }}" class="nr-card-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>Send up to five top stories from the last 24 hours to active subscribers. Delivery starts on the first newsroom check after the selected time.</p>
+        <label><input type="checkbox" name="enabled" {% if evening.evening_enabled == '1' %}checked{% endif %}> Send every evening</label>
+        <label>Lagos time
+            <select name="hour" class="nr-select">
+            {% for hour in range(17,22) %}<option value="{{ hour }}" {% if evening.evening_hour|int == hour %}selected{% endif %}>{{ hour }}:00 WAT</option>{% endfor %}
+            </select>
+        </label>
+        <button class="nr-btn nr-btn--primary">Save schedule</button>
+    </form>
+</section>
+<details class="nr-card delivery-log" id="delivery-history" {% if request.args.get('mail_page') %}open{% endif %}>
+    <summary>Newsletter activity · {{ sent_count }} sent · {{ opened_count }} opens in 30 days</summary>
+    <div class="nr-card-body">
+        <p>Sent means accepted by the provider. Opens count the first image request. Privacy proxies and blocked images can affect the figures.</p>
+        {% for item in deliveries.items %}
+        <div class="delivery-row">
+            <div><strong>{{ item.recipient }}</strong><br>{{ item.edition }}</div>
+            <span>{{ item.status|title }} · {{ item.created|timeago }}</span>
+            <span>{{ item.device or 'No open recorded' }}{% if item.opened %} · {{ item.opened|timeago }}{% endif %}</span>
+        </div>
+        {% else %}No newsletter sends recorded yet.{% endfor %}
+        {% if deliveries.has_prev %}<a href="?mail_page={{ deliveries.prev_num }}#delivery-history">Newer</a>{% endif %}
+        {% if deliveries.has_next %}<a href="?mail_page={{ deliveries.next_num }}#delivery-history">Older</a>{% endif %}
+    </div>
+</details>
 <div class="nr-kpi-grid">
     <div class="nr-kpi-card">
         <div class="nr-kpi-label">Active Subscribers</div>
@@ -45,7 +73,7 @@
     <!-- Left: BBC Daily Briefing Blast Composer -->
     <section class="nr-card">
         <div class="nr-card-head">
-            <h2>Send BBC News Briefing via Brevo</h2>
+            <h2>Send news briefing via Brevo</h2>
             <span class="nr-badge {% if brevo_ready %}nr-badge--published{% else %}nr-badge--draft{% endif %}">
                 {% if brevo_ready %}Live Ready{% else %}Configure Key First{% endif %}
             </span>
@@ -55,7 +83,7 @@
 
             <div class="nr-field">
                 <label class="nr-label" for="blast-subject">Briefing Subject Line</label>
-                <input type="text" id="blast-subject" name="subject" class="nr-input" value="{{ site_name }} Morning Briefing: Top Stories Today" required>
+                <input type="text" id="blast-subject" name="subject" class="nr-input" value="{{ site_name }} Daily briefing" required>
             </div>
 
             <div class="nr-field">
@@ -80,7 +108,7 @@
 
             <div style="display:flex;flex-wrap:wrap;gap:0.6rem;padding-top:0.35rem;">
                 <button type="submit" name="mode" value="test" class="nr-btn" {% if not brevo_ready %}disabled{% endif %}>Send Preview to Test Email</button>
-                <button type="submit" name="mode" value="blast" class="nr-btn nr-btn--primary" {% if not brevo_ready or active_count == 0 %}disabled{% endif %} onclick="return confirm('Send this BBC News Briefing to all {{ active_count }} active subscriber(s) now?');">
+                <button type="submit" name="mode" value="blast" class="nr-btn nr-btn--primary" {% if not brevo_ready or active_count == 0 %}disabled{% endif %} onclick="return confirm('Send this news briefing to all {{ active_count }} active subscriber(s) now?');">
                     Send to {{ active_count }} Active Subscriber(s)
                 </button>
             </div>

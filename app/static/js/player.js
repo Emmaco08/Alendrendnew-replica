@@ -1,17 +1,8 @@
-/**
- * PSG Global Media — Human Two-Host BBC AI Podcast Player v4.0
- *
- * - Homepage & /audio flagship hero: Multi-story Daily Newsroom Podcast Show (/api/audio/roundup)
- *   discussing today's top breaking & latest stories (never displaying a single news title).
- * - Article pages & /audio episode cards: Deep-dive 2.5–3.5 minute two-host studio podcast.
- * - Silent idle background prefetching -> warm Cloudflare R2 MP3 plays immediately on click.
- * - Continuous 60fps monochrome waveform animation, crimson playhead, -15s/+15s, 1×–2× speed, sticky mini-bar.
- */
 (function () {
     'use strict';
 
     const RATES = [1, 1.25, 1.5, 1.75, 2, 0.85];
-    const BAR_COUNT = 64;
+    const BAR_COUNT = 96;
     const RATE_STORAGE_KEY = 'psg_audio_rate';
     const audioCache = new Map();
     const inflight = new Map();
@@ -71,7 +62,9 @@
     }
 
     function fetchJsonAudio(key, url) {
-        if (audioCache.has(key)) return Promise.resolve(audioCache.get(key));
+        const saved = audioCache.get(key);
+        if (saved && Date.now() < saved.until) return Promise.resolve(saved.data);
+        audioCache.delete(key);
         if (inflight.has(key)) return inflight.get(key);
 
         const p = fetch(url, { headers: { Accept: 'application/json' } })
@@ -80,7 +73,8 @@
                 if (!res.ok || !data.ok || !data.audio_url) {
                     throw new Error(data.error || 'Podcast unavailable');
                 }
-                audioCache.set(key, data);
+                if (audioCache.size >= 32) audioCache.delete(audioCache.keys().next().value);
+                audioCache.set(key, {data, until: Date.now() + (key.startsWith('roundup') ? 120000 : 3600000)});
                 return data;
             })
             .finally(() => inflight.delete(key));
@@ -116,7 +110,7 @@
                 title: root.dataset.title || document.querySelector('.bbc-article-headline')?.textContent?.trim() || 'PSG Podcast',
                 category: root.dataset.category || 'News',
                 image: root.dataset.image || '',
-                duration_seconds: Number(root.dataset.duration) || 175,
+
             }];
         }
 
@@ -145,7 +139,7 @@
         audio.preload = 'auto';
 
         let playingRoundup = supportsRoundup;
-        let roundupDuration = Number(root.dataset.duration) || 215;
+        let measuredDuration = 0;
         let currentIdx = 0;
         let rateIdx = getSavedRateIndex();
         let state = 'idle'; // idle | loading | playing | paused
@@ -154,17 +148,19 @@
         let isSeeking = false;
         let preloadedIdx = -1;
 
-        // Deterministic monochrome broadcast waveform bars
-        const barElements = [];
-        for (let i = 0; i < BAR_COUNT; i++) {
+        const barElements = Array.from({length: BAR_COUNT}, () => {
             const bar = document.createElement('i');
-            const wave = Math.abs(Math.sin(i * 0.44 + 0.5) * 0.56 + Math.cos(i * 0.21) * 0.44);
-            const h = Math.round(18 + wave * 78);
-            bar.style.height = h + '%';
-            bar.style.animationDelay = -((i * 7) % 17) * 0.085 + 's';
             barsWrap.appendChild(bar);
-            barElements.push(bar);
+            return bar;
+        });
+        function setRecording(payload = {}) {
+            measuredDuration = Number(payload.duration_seconds) || 0;
+            barElements.forEach((bar, i) => {
+                const level = payload.waveform?.[i] || 0;
+                bar.style.height = Math.max(5, Math.sqrt(level) * 10) + '%';
+            });
         }
+        setRecording();
 
         const stickyBar = createStickyBar();
         let playerVisible = true;
@@ -186,14 +182,8 @@
             return tr ? tr.title : showTitle;
         }
 
-        function estimatedDuration() {
-            if (playingRoundup) return roundupDuration;
-            const tr = currentTrack();
-            return (tr && Number(tr.duration_seconds)) || 175;
-        }
-
         function activeDuration() {
-            return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : estimatedDuration();
+            return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : measuredDuration;
         }
 
         function activeCurrentTime() {
@@ -220,7 +210,8 @@
             elapsedEl.hidden = !showElapsed;
             sepEl.hidden = !showElapsed;
             elapsedEl.textContent = fmtTime(cur);
-            totalEl.textContent = fmtTime(dur);
+            totalEl.textContent = dur ? fmtTime(dur) : '–:––';
+            seekInput.disabled = !audio.readyState;
 
             if (!isSeeking) {
                 seekInput.value = String(Math.round(pct * 1000));
@@ -231,24 +222,16 @@
             for (let i = 0; i < BAR_COUNT; i++) {
                 const el = barElements[i];
                 el.classList.toggle('played', i < activeIndex);
-                el.classList.toggle('near-head', state === 'playing' && Math.abs(i - activeIndex) <= 2);
+
             }
             if (playhead) {
                 playhead.style.left = (pct * 100).toFixed(2) + '%';
                 playhead.style.opacity = showElapsed ? '1' : '0';
             }
 
-            if (isBriefing) {
-                document.querySelectorAll('.audio-ep-card').forEach(card => {
-                    const idx = Number(card.dataset.epIndex);
-                    const fill = card.querySelector('.audio-ep-progress-fill');
-                    const isCardActive = !playingRoundup && idx === currentIdx;
-                    card.classList.toggle('is-active', isCardActive);
-                    card.classList.toggle('is-playing', isCardActive && state === 'playing');
-                    if (fill) {
-                        fill.style.width = (isCardActive && state !== 'idle') ? (pct * 100).toFixed(1) + '%' : '0%';
-                    }
-                });
+            if (isBriefing && !playingRoundup) {
+                const fill = trackButtons[currentIdx]?.closest('li').querySelector('.audio-ep-progress-fill');
+                if (fill) fill.style.width = (pct * 100).toFixed(1) + '%';
             }
 
             if (activeController === controller && !stickyBar.hidden) {
@@ -258,17 +241,148 @@
                 if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
             }
 
-            // Gapless prefetch of next story deep-dive when listening to /audio episode queue
-            if (isBriefing && !playingRoundup && state === 'playing' && pct >= 0.55 && currentIdx + 1 < tracks.length && preloadedIdx !== currentIdx + 1) {
-                preloadedIdx = currentIdx + 1;
-                fetchPodcastTrack(tracks[currentIdx + 1].slug, 'full').catch(() => {});
+        }
+
+        const autoplay = document.getElementById('auto-next');
+        const more = document.getElementById('more-episodes');
+        const queueState = document.getElementById('queue-state');
+        const seen = new Set();
+        const known = new Set(tracks.map(item => item.slug));
+        const fresh = [];
+        let pageRetryAfter = 0;
+        let cursor = tracks.at(-1)?.id;
+        let hasMore = tracks.length >= 18;
+        let loadingPage = null;
+        let refreshAt = Date.now() + 90000;
+        let waiting = false;
+
+        function appendEpisode(item) {
+            const index = tracks.length;
+            tracks.push(item);
+            known.add(item.slug);
+            const card = trackButtons[0].closest('li').cloneNode(true);
+            card.classList.remove('is-playing', 'is-active');
+            card.dataset.epIndex = index;
+            const button = card.querySelector('[data-track]');
+            button.dataset.track = index;
+            button.setAttribute('aria-pressed', 'false');
+            button.setAttribute('aria-describedby', 'headline-' + (index + 1));
+            card.querySelector('h3').id = 'headline-' + (index + 1);
+            const link = card.querySelector('h3 a');
+            link.href = '/article/' + encodeURIComponent(item.slug);
+            link.textContent = item.title;
+            card.querySelector('p').textContent = item.summary;
+            card.querySelector('.audio-ep-cat').textContent = item.category;
+            card.querySelector('.audio-ep-time').textContent = item.published_ago;
+            card.querySelector('.audio-ep-dur-pill').hidden = true;
+            card.querySelector('.audio-ep-progress-fill').style.width = '0%';
+            card.querySelector('.ep-btn-label').textContent = 'Listen';
+            const cover = card.querySelector('.audio-ep-thumb');
+            cover.querySelector('img, .audio-ep-thumb-fallback')?.remove();
+            if (item.image) {
+                const image = new Image();
+                image.loading = 'lazy';
+                image.alt = '';
+                image.src = item.image;
+                cover.prepend(image);
+            } else {
+                const fallback = document.createElement('div');
+                fallback.className = 'audio-ep-thumb-fallback';
+                fallback.textContent = 'PSG';
+                cover.prepend(fallback);
             }
+            trackButtons.push(button);
+            document.querySelector('.audio-ep-list').append(card);
+            return index;
+        }
+
+        async function loadEpisodes(latest = false) {
+            if (loadingPage) return loadingPage;
+            if ((!hasMore && !latest) || Date.now() < pageRetryAfter) return;
+            const params = new URLSearchParams({category: deskSlug, limit: 12});
+            if (!latest && cursor) params.set('before', cursor);
+            more.disabled = true;
+            loadingPage = fetch('/api/audio/briefing?' + params).then(async response => {
+                if (!response.ok) throw new Error();
+                const page = await response.json();
+                queueState.textContent = '';
+                if (!latest) {
+                    cursor = page.tracks.at(-1)?.id;
+                    hasMore = page.has_more;
+                    more.hidden = !hasMore;
+                }
+                for (const item of page.tracks) {
+                    if (known.has(item.slug)) continue;
+                    const idx = appendEpisode(item);
+                    if (latest) fresh.push(idx);
+                }
+            }).catch(() => {
+                pageRetryAfter = Date.now() + 10000;
+                queueState.textContent = 'Could not update the queue. Try again.';
+            }).finally(() => {
+                loadingPage = null;
+                more.disabled = false;
+            });
+            return loadingPage;
+        }
+
+        function nextIndex() {
+            const priority = fresh.find(i => !seen.has(tracks[i].slug));
+            if (priority !== undefined) return priority;
+            const upcoming = tracks.findIndex((item, i) => (playingRoundup || i > currentIdx) && !seen.has(item.slug));
+            return upcoming >= 0 ? upcoming : tracks.findIndex(item => !seen.has(item.slug));
+        }
+
+        async function advance() {
+            const generation = loadGen;
+            if (nextIndex() < 0 && hasMore) await loadEpisodes();
+            if (generation !== loadGen || !autoplay.checked) return;
+            const next = nextIndex();
+            if (next >= 0) return selectTrack(next, true);
+            waiting = true;
+            state = 'idle';
+            syncUI();
+            queueState.textContent = 'You’re caught up. Listening for new stories…';
+        }
+
+        if (isBriefing && more) {
+            more.hidden = !hasMore;
+            more.onclick = () => loadEpisodes();
+            if ('IntersectionObserver' in window) {
+                new IntersectionObserver(entries => {
+                    if (entries[0].isIntersecting) loadEpisodes();
+                }, {rootMargin: '350px'}).observe(more);
+            }
+            autoplay.onchange = () => {
+                waiting = false;
+                queueState.textContent = '';
+            };
+            setInterval(async () => {
+                if (!autoplay.checked || (!waiting && state !== 'playing') || Date.now() < refreshAt) return;
+                refreshAt = Date.now() + 90000;
+                await loadEpisodes(true);
+                if (waiting && nextIndex() >= 0) advance();
+            }, 30000);
+            audio.addEventListener('timeupdate', () => {
+                if (!autoplay.checked || state !== 'playing' || audio.currentTime < audio.duration * .55) return;
+                const next = nextIndex();
+                if (next === -1) {
+                    if (hasMore) loadEpisodes();
+                } else if (preloadedIdx !== next) {
+                    preloadedIdx = next;
+                    fetchPodcastTrack(tracks[next].slug, 'full').catch(() => {});
+                }
+            });
         }
 
         function startRaf() {
             stopRaf();
-            const tick = () => {
-                updateProgressUI();
+            let lastFrame = 0;
+            const tick = now => {
+                if (!isSeeking && now - lastFrame > 48) {
+                    updateProgressUI();
+                    lastFrame = now;
+                }
                 if (state === 'playing') rafId = requestAnimationFrame(tick);
             };
             rafId = requestAnimationFrame(tick);
@@ -292,13 +406,13 @@
                     artwork: (!playingRoundup && tr?.image) ? [{ src: tr.image, sizes: '512x512', type: 'image/webp' }] : [],
                 });
                 navigator.mediaSession.playbackState = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : 'none';
-                navigator.mediaSession.setActionHandler('play', () => togglePlay());
+                navigator.mediaSession.setActionHandler('play', () => { if (state !== 'playing' && state !== 'loading') togglePlay(); });
                 navigator.mediaSession.setActionHandler('pause', () => pausePlayback());
                 navigator.mediaSession.setActionHandler('seekbackward', () => skipBy(-15));
                 navigator.mediaSession.setActionHandler('seekforward', () => skipBy(15));
                 if (isBriefing && tracks.length > 1) {
-                    navigator.mediaSession.setActionHandler('previoustrack', () => selectTrack(currentIdx - 1, true));
-                    navigator.mediaSession.setActionHandler('nexttrack', () => selectTrack(currentIdx + 1, true));
+                    navigator.mediaSession.setActionHandler('previoustrack', () => stepEpisode(-1));
+                    navigator.mediaSession.setActionHandler('nexttrack', () => stepEpisode(1));
                 }
             } catch {}
         }
@@ -329,11 +443,18 @@
                 }
             }
 
+            q('.listen-hint').hidden = state !== 'playing';
+            const daily = document.querySelector('#audio-play-all-btn span');
+            if (daily) daily.textContent = playingRoundup && state === 'playing' ? 'Pause Daily Show' : 'Play Daily Show';
             trackButtons.forEach(btn => {
                 const idx = Number(btn.dataset.track);
                 const isThisPlaying = !playingRoundup && idx === currentIdx && state === 'playing';
                 const isThisLoading = !playingRoundup && idx === currentIdx && state === 'loading';
                 btn.setAttribute('aria-pressed', String(isThisPlaying));
+                const card = btn.closest('li');
+                card.classList.toggle('is-active', !playingRoundup && idx === currentIdx);
+                card.classList.toggle('is-playing', isThisPlaying);
+                if (idx !== currentIdx || playingRoundup) card.querySelector('.audio-ep-progress-fill').style.width = '0%';
                 const lbl = btn.querySelector('.ep-btn-label');
                 if (lbl) lbl.textContent = isThisLoading ? 'Loading…' : isThisPlaying ? 'Pause' : 'Listen';
             });
@@ -351,6 +472,8 @@
         }
 
         async function playCurrent(resumeTime = 0) {
+            waiting = false;
+            if (queueState) queueState.textContent = '';
             claimExclusive();
             const myGen = ++loadGen;
             const tr = currentTrack();
@@ -369,9 +492,11 @@
                     : await fetchPodcastTrack(tr.slug, 'full');
                 if (myGen !== loadGen) return;
 
-                if (payload.duration_seconds) {
-                    if (playingRoundup) roundupDuration = payload.duration_seconds;
-                    else if (tr) tr.duration_seconds = payload.duration_seconds;
+                setRecording(payload);
+                if (playingRoundup) {
+                    for (const slug of payload.covered_slugs || []) seen.add(slug);
+                } else if (tr) {
+                    seen.add(tr.slug);
                 }
                 if (hostsEl && payload.hosts) {
                     hostsEl.textContent = playingRoundup
@@ -428,6 +553,7 @@
         }
 
         function stopAll() {
+            waiting = false;
             loadGen++;
             stopRaf();
             audio.pause();
@@ -451,11 +577,12 @@
         }
 
         function playDailyShow() {
-            if (playingRoundup && state === 'playing') {
-                pausePlayback();
+            if (playingRoundup && state !== 'idle') {
+                togglePlay();
                 return;
             }
             if (!playingRoundup) {
+                setRecording();
                 playingRoundup = true;
                 audio.pause();
                 audio.removeAttribute('src');
@@ -473,12 +600,15 @@
         }
 
         function selectTrack(index, autoplay) {
+            waiting = false;
             if (!tracks.length) return;
             const next = Math.max(0, Math.min(tracks.length - 1, index));
             if (!playingRoundup && next === currentIdx && state === 'playing' && autoplay) {
                 pausePlayback();
                 return;
             }
+            loadGen++;
+            setRecording();
             playingRoundup = false;
             currentIdx = next;
             preloadedIdx = -1;
@@ -492,8 +622,12 @@
 
         audio.addEventListener('loadedmetadata', () => {
             if (Number.isFinite(audio.duration) && audio.duration > 0) {
-                if (playingRoundup) roundupDuration = audio.duration;
-                else if (currentTrack()) currentTrack().duration_seconds = audio.duration;
+                measuredDuration = audio.duration;
+                if (!playingRoundup && trackButtons[currentIdx]) {
+                    const pill = trackButtons[currentIdx].closest('li').querySelector('.audio-ep-dur-pill');
+                    pill.textContent = fmtTime(audio.duration);
+                    pill.hidden = false;
+                }
                 updateProgressUI();
             }
         });
@@ -508,8 +642,8 @@
 
         audio.addEventListener('ended', () => {
             stopRaf();
-            if (isBriefing && !playingRoundup && currentIdx + 1 < tracks.length) {
-                selectTrack(currentIdx + 1, true);
+            if (autoplay?.checked) {
+                advance();
             } else {
                 state = 'idle';
                 try { audio.currentTime = 0; } catch {}
@@ -539,18 +673,29 @@
             btn.addEventListener('click', () => skipBy(Number(btn.dataset.seek) || 0));
         });
 
+        async function stepEpisode(direction) {
+            if (!tracks.length) return;
+            const generation = loadGen;
+            const play = state === 'playing' || state === 'loading';
+            if (direction < 0 && (playingRoundup || currentIdx === 0)) {
+                if (audio.src) audio.currentTime = 0;
+                updateProgressUI();
+                return;
+            }
+            const index = playingRoundup ? 0 : currentIdx + direction;
+            if (index >= tracks.length && hasMore) await loadEpisodes();
+            if (generation !== loadGen) return;
+            if (index < tracks.length) selectTrack(index, play);
+            else if (queueState) queueState.textContent = 'You’re at the end of the queue.';
+        }
+
         root.querySelectorAll('[data-step]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                if (playingRoundup && tracks.length) {
-                    selectTrack(0, state === 'playing');
-                } else {
-                    selectTrack(currentIdx + (Number(btn.dataset.step) || 0), state === 'playing');
-                }
-            });
+            btn.addEventListener('click', () => stepEpisode(Number(btn.dataset.step)));
         });
 
         seekInput.addEventListener('pointerdown', () => { isSeeking = true; });
         seekInput.addEventListener('input', () => {
+            isSeeking = true;
             const pct = Number(seekInput.value) / 1000;
             updateProgressUI(pct);
             if (scrubTip) {
@@ -574,13 +719,12 @@
         seekInput.addEventListener('pointercancel', finishSeek);
 
         if (isBriefing) {
-            trackButtons.forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const idx = Number(btn.dataset.track);
-                    if (!Number.isFinite(idx)) return;
-                    selectTrack(idx, true);
-                    root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                });
+            document.querySelector('.audio-ep-list').addEventListener('click', event => {
+                const button = event.target.closest('[data-track]');
+                if (!button) return;
+                const index = Number(button.dataset.track);
+                if (!playingRoundup && index === currentIdx) togglePlay();
+                else selectTrack(index, true);
             });
             const playAllBtn = document.getElementById('audio-play-all-btn');
             if (playAllBtn) {
@@ -607,6 +751,36 @@
             });
         }
 
+        const timer = q('.voice-timer');
+        const intervals = [0, 15, 30, 60];
+        let timerIndex = 0;
+        let timeout;
+        timer.onclick = () => {
+            clearTimeout(timeout);
+            timerIndex = (timerIndex + 1) % intervals.length;
+            const minutes = intervals[timerIndex];
+            timer.querySelector('span').textContent = minutes ? minutes + 'm' : '';
+            timer.setAttribute('aria-label', minutes ? 'Sleep timer set for ' + minutes + ' minutes' : 'Set sleep timer');
+            if (minutes) timeout = setTimeout(() => {
+                waiting = false;
+                pausePlayback();
+                timerIndex = intervals.length - 1;
+                timer.click();
+            }, minutes * 60000);
+        };
+
+        // A normal document navigation destroys its media. Keep the listening tab alive.
+        document.addEventListener('click', event => {
+            const link = event.target.closest('a[href]');
+            if (event.defaultPrevented || !link || link.target || link.hasAttribute('download') ||
+                !['playing', 'loading'].includes(state) || event.button || event.metaKey || event.ctrlKey ||
+                event.shiftKey || event.altKey || !/^https?:$/.test(link.protocol) ||
+                (link.pathname === location.pathname && link.search === location.search && link.hash)) return;
+            link.target = '_blank';
+            link.relList.add('noopener');
+            setTimeout(() => link.removeAttribute('target'), 0);
+        });
+
         const controller = { togglePlay, pausePlayback, stopAll, skipBy };
         syncUI();
 
@@ -621,10 +795,8 @@
                 : (tracks[0]?.slug ? fetchPodcastTrack(tracks[0].slug, 'full') : null);
             if (!req) return;
             req.then(payload => {
-                if (payload?.duration_seconds) {
-                    if (supportsRoundup) roundupDuration = payload.duration_seconds;
-                    else if (tracks[0]) tracks[0].duration_seconds = payload.duration_seconds;
-                }
+                if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
+                setRecording(payload);
                 if (hostsEl && payload?.hosts) {
                     hostsEl.textContent = supportsRoundup
                         ? `${payload.hosts} · Top Stories Round-Up`
@@ -633,7 +805,20 @@
                 if (state === 'idle') updateProgressUI();
             }).catch(() => { prefetched = false; });
         };
-        root.addEventListener('pointerenter', prefetchPrimary, { once: true });
+        if (!navigator.connection?.saveData) {
+            root.addEventListener('pointerenter', prefetchPrimary, { once: true });
+            root.addEventListener('pointerdown', prefetchPrimary, { once: true });
+            if (isBriefing) {
+                // Warm only an existing programme. Do not start synthesis on a page view.
+                const key = 'roundup|' + (deskSlug || 'all');
+                fetch('/api/audio/roundup?cached=1&desk=' + encodeURIComponent(deskSlug))
+                    .then(response => response.json()).then(data => {
+                        if (!data.ok || !data.audio_url || prefetched || state !== 'idle' || !playingRoundup) return;
+                        audioCache.set(key, {data, until: Date.now() + 120000});
+                        prefetchPrimary();
+                    }).catch(() => {});
+            }
+        }
         if (playBtn) playBtn.addEventListener('focus', prefetchPrimary, { once: true });
     }
 

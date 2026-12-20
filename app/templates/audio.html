@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'partials/ad_slot.html' import bbc_ad_slot with context %}
 {% block title %}Audio | PSG Global Media Podcasts{% endblock %}
 {% block content %}
 <div class="bbc-audio-page">
@@ -11,8 +12,8 @@
                         <span class="bbc-audio-brand-tiles" aria-hidden="true"><span>P</span><span>S</span><span>G</span></span>
                         <span class="bbc-audio-brand-tag">AUDIO</span>
                     </div>
-                    <h1>News Podcasts</h1>
-                    <p>Press play for our daily studio round-up of today’s top stories, or pick any headline below for a deeper two-host discussion.</p>
+                    <h1>The listening room</h1>
+                    <p>Start with the latest headlines, then listen to individual stories. Two AI presenters discuss reporting from the PSG newsroom.</p>
                 </div>
                 {% if audio_briefing %}
                 <button type="button" class="bbc-audio-playall" id="audio-play-all-btn">
@@ -42,15 +43,16 @@
         </div>
     </nav>
 
-    <!-- Clean BBC Sounds Episode List -->
+    {{ bbc_ad_slot('audio', 'ad-audio') }}
     <section class="psg-container bbc-audio-queue" aria-label="Story deep-dive podcasts">
         <div class="bbc-audio-queue-head">
-            <h2>{% if active_desk %}{{ active_desk|title }} Episodes{% else %}Story Deep-Dives{% endif %}</h2>
+            <label class="queue-option"><input type="checkbox" id="auto-next" checked> Continuous play</label>
+            <h2>{% if active_desk %}{{ active_desk|title }} Episodes{% else %}Latest episodes{% endif %}</h2>
         </div>
 
         <ol class="audio-ep-list">
             {% for item in audio_briefing %}
-            <li class="audio-ep-card{% if loop.first %} is-active{% endif %}" data-ep-index="{{ loop.index0 }}">
+            <li class="audio-ep-card" data-ep-index="{{ loop.index0 }}">
                 <div class="audio-ep-thumb">
                     {% if item.image %}
                     <img src="{{ item.image }}" alt="{{ item.title }}" loading="lazy">
@@ -60,7 +62,7 @@
                     <span class="audio-ep-eq-overlay" aria-hidden="true">
                         <span class="voice-eq"><i></i><i></i><i></i></span>
                     </span>
-                    <span class="audio-ep-dur-pill">{{ item.duration_label }}</span>
+                    <span class="audio-ep-dur-pill" hidden></span>
                 </div>
 
                 <div class="audio-ep-body">
@@ -98,6 +100,10 @@
             </li>
             {% endfor %}
         </ol>
+        {% if audio_briefing %}
+        <button type="button" id="more-episodes" class="queue-more">More episodes</button>
+        <p id="queue-state" role="status"></p>
+        {% endif %}
     </section>
 </div>
 {% endblock %}

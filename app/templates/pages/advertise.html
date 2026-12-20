@@ -1,18 +1,26 @@
 {% extends 'base.html' %}
-{% block title %}Advertise With Us{% endblock %}
+{% block title %}Advertise with us{% endblock %}
 {% block content %}
-<div class="page-prose">
-    <h1>Advertise With {{ site_name }}</h1>
-    <p>Reach an engaged, mobile-first audience across Nigeria, Africa, and the global diaspora with high-visibility placements on {{ site_name }}.</p>
-
-    <h2>Available Formats</h2>
-    <ul>
-        <li><strong>Header &amp; Section Sponsorships:</strong> Prime banner placements across desktop and mobile.</li>
-        <li><strong>In-Article Native Placements:</strong> High-attention visibility inside breaking news and feature reports.</li>
-        <li><strong>Sponsored Features &amp; Media Coverage:</strong> Branded editorial storytelling clearly labelled as sponsored content.</li>
-    </ul>
-
-    <h2>Start a Campaign</h2>
-    <p>Reach our commercial team by email at <a href="mailto:{{ site_email }}">{{ site_email }}</a> or call <a href="tel:+2348148261585">{{ site_phone_primary }}</a> / <a href="tel:+2347067141526">{{ site_phone_secondary }}</a> with your campaign goals, timeline, and budget.</p>
-</div>
+<article class="company-page psg-container">
+    <header>
+        <span>Commercial partnerships</span>
+        <h1>Advertise with {{ site_name }}</h1>
+        <p>Reach readers in Nigeria, across Africa and in the diaspora through our news, features and podcasts.</p>
+        <a class="company-action" href="mailto:{{ site_email }}?subject=Campaign%20enquiry">Discuss a campaign →</a>
+    </header>
+    <section class="company-section">
+        <h2>Display advertising</h2>
+        <div><p>Place a banner above the headlines, beside a story or between sections. Reach podcast listeners on the audio page or sponsor a full-screen placement on mobile.</p>
+        <p>Supply a landscape or portrait image, an animated GIF, or separate artwork for mobile and desktop.</p></div>
+    </section>
+    <section class="company-section">
+        <h2>Sponsored features</h2>
+        <div><p>Work with our commercial team on a feature about your business, product or event. We clearly label sponsored content so readers know who paid for it.</p></div>
+    </section>
+    <section class="company-section">
+        <h2>Request a proposal</h2>
+        <div><p>Tell us who you want to reach, your campaign dates and your budget. We’ll recommend placements and artwork sizes.</p>
+        <a href="mailto:{{ site_email }}">{{ site_email }}</a> · <a href="tel:{{ site_phone_primary|replace(' ','') }}">{{ site_phone_primary }}</a></div>
+    </section>
+</article>
 {% endblock %}

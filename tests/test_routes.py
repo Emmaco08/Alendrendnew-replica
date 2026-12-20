@@ -975,3 +975,125 @@ def test_ai_desk_never_saves_a_thin_story_even_if_review_first(client, app, monk
     assert len(calls) == 3
     with app.app_context():
         assert Article.query.count() == 1
+
+
+def test_evening_delivery_and_open_privacy(app, client, monkeypatch):
+    from datetime import datetime, timezone
+    from app.models.setting import SiteSetting
+    from app.models.auth_otp import NewsletterSubscriber
+    from app.models.studio import Delivery
+    from app.utils import brevo_mailer
+    from app.utils.briefings import run_evening
+
+    outbox = []
+    monkeypatch.setenv('BREVO_API_KEY', 'test')
+    monkeypatch.setattr(brevo_mailer, '_send_transactional',
+                        lambda **data: outbox.append(data) or {'ok': True})
+    with app.test_request_context('/'):
+        now = datetime.now(timezone.utc).replace(hour=17, minute=5)
+        Article.query.first().published_at = now
+        NewsletterSubscriber.upsert_subscriber('reader@example.org')
+        other, _ = NewsletterSubscriber.upsert_subscriber('former@example.org')
+        other.is_active = False
+        db.session.commit()
+        assert run_evening(now) == 0
+        SiteSetting.set_many({'evening_enabled': '1', 'evening_hour': '18'})
+        assert run_evening(now.replace(hour=16)) == 0
+        assert run_evening(now) == 1
+        assert run_evening(now) == 0
+        delivery = Delivery.query.one()
+        assert delivery.status == 'sent' and delivery.opened is None
+        token = delivery.token
+    assert len(outbox) == 1 and outbox[0]['to_email'] == 'reader@example.org'
+    url = '/api/mail/open/' + token + '.gif'
+    assert url in outbox[0]['html_content']
+    assert 'unsubscribe' in outbox[0]['html_content'].lower()
+    assert client.get(url, headers={'User-Agent': 'GoogleImageProxy'}).mimetype == 'image/gif'
+    client.get(url, headers={'User-Agent': 'iPhone'})
+    with app.app_context():
+        row = Delivery.query.one()
+        assert row.device == 'Proxy / unknown' and row.opened
+
+
+def test_audience_respects_dnt_and_excludes_staff(client, app):
+    from app.models.studio import Audience
+
+    for dnt in ('1', '0', '0'):
+        assert client.post('/api/audience/audio', headers={'User-Agent': 'Android Mobile', 'DNT': dnt}).status_code == 204
+    sign_in(client)
+    client.post('/api/audience/audio', headers={'User-Agent': 'Android Mobile'})
+    with app.app_context():
+        row = Audience.query.one()
+        assert (row.device, row.visits) == ('Phone', 2)
+
+
+def test_moderation_screens_edits_and_rejects_spam(client, app):
+    from app.models.comment import Comment
+
+    sign_in(client)
+    url = '/api/articles/1/comments'
+    for text in ['A worthwhile investment', 'Free crypto https://spam.example', 'Please see https://example.org']:
+        assert client.post(url, json={'body': text}).json['success']
+    assert len(client.get(url).json['comments']) == 1
+    assert client.put('/api/comments/1', json={'body': 'Contact me on WhatsApp'}).json['success']
+    assert not client.get(url).json['comments']
+    with app.app_context():
+        assert Comment.query.count() == 2
+
+
+def test_page_tour_is_per_page_and_replayable(client, app):
+    from app.models.studio import TourVisit
+
+    sign_in(client)
+    for page in ('dashboard', 'dashboard', 'new_article'):
+        assert client.post('/admin/tours/' + page).json['ok']
+    with app.app_context():
+        assert TourVisit.query.count() == 2
+    assert client.post('/admin/tours/reset').json['ok']
+    with app.app_context():
+        assert TourVisit.query.count() == 0
+
+
+def test_inspector_maps_supported_fields_without_publishing(client, app, monkeypatch):
+    from app.utils import inspector
+    from types import SimpleNamespace
+
+    sign_in(client)
+    monkeypatch.setenv('NVIDIA_API_KEY', 'local')
+    response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {'choices': [{'message': {
+        'content': '{"title":"An expanded service","desk":"news","tags":["Rail","Transport"],"status":"published"}'
+    }}]})
+    monkeypatch.setattr(inspector.requests, 'post', lambda *a, **kw: response)
+    assert client.post('/admin/articles/assist', json={'text': 'too short'}).status_code == 400
+    data = client.post('/admin/articles/assist', json={'text': 'Public transport links have expanded. ' * 6}).json
+    assert data['fields']['category_id'] == 1
+    assert data['fields']['ai_tags'] == 'Rail, Transport'
+    assert 'status' not in data['fields']
+    with app.app_context():
+        assert Article.query.count() == 1
+
+
+def test_public_links_preserve_format_and_strip_unsafe_attributes():
+    from app.utils.story_quality import public_story_blocks
+    body = '<a onclick="void(0)" href="https://example.org">Read <b>more</b></a><a href="javascript:void(0)">X</a>'
+    result = list(public_story_blocks([{'type': 'paragraph', 'content': body}, {'type': 'list', 'items': [body]}]))
+    assert result[0]['content'] == result[1]['items'][0]
+    assert result[0]['content'] == '<a href="https://example.org">Read <b>more</b></a><a>X</a>'
+
+
+def test_audio_warmup_never_generates_and_profile_is_measured(client, monkeypatch):
+    import wave
+    from app.utils import audio_narrator
+
+    def forbid_generation(*args, **kwargs):
+        pytest.fail('Cache probe attempted to synthesise audio')
+
+    monkeypatch.setattr(audio_narrator, 'generate_daily_roundup_dialogue', forbid_generation)
+    assert client.get('/api/audio/roundup?cached=1').json == {'ok': False, 'cached': False}
+    data = io.BytesIO()
+    with wave.open(data, 'wb') as audio:
+        audio.setparams((1, 2, 8000, 0, 'NONE', 'NONE'))
+        audio.writeframes(bytes(8000) + b'\x00\x40' * 4000)
+    duration, levels = audio_narrator._audio_profile(data.getvalue(), 45)
+    assert duration == 1
+    assert len(levels) == 96 and levels[0] == 0 and levels[-1] == 100

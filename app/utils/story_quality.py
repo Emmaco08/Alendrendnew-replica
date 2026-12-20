@@ -109,6 +109,23 @@ def scrub_editorial_paragraph(text: str) -> str:
     return cleaned
 
 
+def clean_editor_block(block):
+    """Keep inline editorial formatting and safe links in both preview and publication."""
+    from bleach import clean
+
+    def inline(value):
+        if not isinstance(value, str) or '<' not in value:
+            return value
+        return clean(value, tags=['a', 'b', 'strong', 'i', 'em', 'u', 's', 'br', 'sub', 'sup'],
+                     attributes={'a': ['href', 'title']}, protocols=['http', 'https', 'mailto'], strip=True)
+
+    if block.get('type') in ('paragraph', 'text'):
+        return dict(block, content=inline(block.get('content', '')))
+    if block.get('type') == 'list' and isinstance(block.get('items'), list):
+        return dict(block, items=[inline(item) for item in block['items']])
+    return block
+
+
 def public_story_blocks(blocks):
     for block in blocks or ():
         if not isinstance(block, dict):
@@ -125,7 +142,7 @@ def public_story_blocks(blocks):
                 continue
             if kind == 'quote' and is_quote_placeholder(block.get('attribution')):
                 block = {k: v for k, v in block.items() if k != 'attribution'}
-        yield block
+        yield clean_editor_block(block)
 
 
 _SKIP_TAGS = frozenset({'aside', 'footer', 'header', 'nav', 'script', 'style', 'template',
