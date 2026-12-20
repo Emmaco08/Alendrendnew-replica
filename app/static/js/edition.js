@@ -19,6 +19,7 @@ function extendFeed(nav) {
             const rows = page.querySelectorAll('main .bbc-feed-list > .bbc-feed-row');
             if (!rows.length) throw Error();
             feed.append(...rows);
+            window.psgScanPortraitFrames?.(feed);
             status.textContent = rows.length + ' more stories loaded';
             const newNav = page.querySelector('.bbc-pagination');
             if (newNav) {
@@ -82,3 +83,75 @@ if (story) {
     };
     document.querySelector('.bbc-article-meta-actions')?.append(focus);
 }
+
+// Broadcast Ambient-Blur Portrait Framing for 9:16, 3:4, 4:5, and 1:1 editorial photos inside 16:9 frames.
+(function initPortraitFrames() {
+    const FRAME_SELECTOR = [
+        '.bbc-article-media-frame',
+        '.ed-lead-media',
+        '.ed-bbc-side-media',
+        '.ed-card-media',
+        '.ed-only-media',
+        '.ed-spot-lead-media',
+        '.ed-spot-row-media',
+        '.ed-split-lead-media',
+        '.ed-compact-media',
+        '.ed-wire-thumb',
+        '.ed-ranked-thumb',
+        '.ed-mini-thumb',
+        '.ed-matrix-mini-thumb',
+        '.bbc-cat-hero-img-wrap',
+        '.bbc-cat-side-thumb',
+        '.bbc-cat-card-thumb',
+        '.bbc-feed-thumb',
+        '.bbc-related-card-media',
+        '.bbc-inline-rel-media',
+        '.bbc-inline-related-thumb',
+        '.bbc-auth-dispatch-media',
+        '.bbc-liverpool-thumb',
+    ].join(',');
+
+    function evaluateImg(img) {
+        if (!img || img.tagName !== 'IMG') return;
+        const frame = img.parentElement && img.parentElement.matches(FRAME_SELECTOR)
+            ? img.parentElement
+            : img.closest(FRAME_SELECTOR);
+        if (!frame) return;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (!w || !h) return;
+        const ratio = w / h;
+        if (ratio < 1.15) {
+            const src = img.currentSrc || img.src || '';
+            if (src) {
+                frame.style.setProperty('--psg-blur-bg', `url(${JSON.stringify(src)})`);
+                frame.classList.add('is-portrait-frame');
+            }
+        } else {
+            frame.classList.remove('is-portrait-frame');
+            frame.style.removeProperty('--psg-blur-bg');
+        }
+    }
+
+    function scanRoot(root) {
+        (root || document).querySelectorAll(FRAME_SELECTOR).forEach(frame => {
+            const img = frame.querySelector('img');
+            if (img && img.complete && img.naturalWidth > 0) evaluateImg(img);
+        });
+    }
+
+    // Catch every lazy-loaded or dynamically injected image as soon as it finishes decoding.
+    document.addEventListener('load', event => {
+        if (event.target && event.target.tagName === 'IMG') evaluateImg(event.target);
+    }, true);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => scanRoot(document));
+    } else {
+        scanRoot(document);
+    }
+    window.addEventListener('load', () => scanRoot(document), { once: true });
+
+    window.psgScanPortraitFrames = scanRoot;
+})();
+

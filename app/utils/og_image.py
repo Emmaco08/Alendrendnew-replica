@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import os
 import urllib.request
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 OG_W = 1200
 OG_H = 630
@@ -219,6 +219,46 @@ def _headline(draw, title, kind, x, width, ink):
         y += step
 
 
+def _fit_photo_editorial(photo: Image.Image, target_size: tuple[int, int]) -> Image.Image:
+    """
+    Fit an editorial photo into `target_size` for 1200x630 OpenGraph cards:
+    - If a vertical/portrait photo (ratio < 1.15) is placed in a notably wider frame
+      (e.g., 9:16 inside 16:9 or 1200x630), render a broadcast-grade blurred, darkened
+      ambient backdrop and center the full uncropped portrait with a crisp hairline frame.
+    - Otherwise use face-safe upper-third crop (`centering=(0.5, 0.25)`).
+    """
+    tw, th = target_size
+    rgb = photo.convert('RGB')
+    pw, ph = rgb.size
+    if pw <= 0 or ph <= 0:
+        return Image.new('RGB', (tw, th), '#101114')
+
+    photo_ratio = pw / float(ph)
+    target_ratio = tw / float(max(1, th))
+    if photo_ratio < 1.15 and (target_ratio / max(0.01, photo_ratio)) >= 1.32:
+        bg = ImageOps.fit(rgb, (tw, th), method=Image.Resampling.LANCZOS)
+        bg = bg.filter(ImageFilter.GaussianBlur(radius=max(14, min(32, tw // 36))))
+        bg = Image.blend(bg, Image.new('RGB', (tw, th), (10, 11, 14)), 0.56)
+
+        fg = ImageOps.contain(rgb, (tw, th), method=Image.Resampling.LANCZOS)
+        fx = (tw - fg.width) // 2
+        fy = (th - fg.height) // 2
+
+        # Soft studio shadow behind centered vertical photo
+        shadow = Image.new('RGBA', (tw, th), (0, 0, 0, 0))
+        sdraw = ImageDraw.Draw(shadow)
+        pad = max(4, min(14, tw // 90))
+        sdraw.rectangle((max(0, fx - pad), max(0, fy - pad), min(tw, fx + fg.width + pad), min(th, fy + fg.height + pad)), fill=(0, 0, 0, 160))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(8, pad)))
+        composed = Image.alpha_composite(bg.convert('RGBA'), shadow).convert('RGB')
+        composed.paste(fg, (fx, fy))
+        cdraw = ImageDraw.Draw(composed)
+        cdraw.rectangle((fx, fy, fx + fg.width - 1, fy + fg.height - 1), outline=(230, 232, 236), width=1)
+        return composed
+
+    return ImageOps.fit(rgb, (tw, th), method=Image.Resampling.LANCZOS, centering=(0.5, 0.25))
+
+
 def render_article_og_card(
     *,
     title: str,
@@ -267,7 +307,7 @@ def render_article_og_card(
         draw.rectangle((0, 0, 22, OG_H), fill=accent)
         draw.rectangle((1178, 0, 1199, OG_H), fill=accent)
         if photo:
-            img.paste(ImageOps.fit(photo, (428, 506)), (710, 62))
+            img.paste(_fit_photo_editorial(photo, (428, 506)), (710, 62))
             width = 610
         else:
             draw.rectangle((773, 0, 1200, 630), fill=accent)
@@ -277,19 +317,19 @@ def render_article_og_card(
     elif chosen == 'signal':
         width = 606
         if photo:
-            img.paste(ImageOps.fit(photo, (502, 630)), (698, 0))
+            img.paste(_fit_photo_editorial(photo, (502, 630)), (698, 0))
         else:
             draw = ImageDraw.Draw(img)
             draw.rectangle((698, 0, 1200, 630), fill=ink)
             _draw_psg_tiles(draw, 769, 235, 110, 15, paper, ink, suffix=None)
             draw.text((949, 393), 'GLOBAL MEDIA', font=_load_font('sans_extrabold',44), fill=paper, anchor='mm')
     elif photo and chosen == 'bbc-broadcast':
-        img = ImageOps.fit(photo, img.size)
-        img = Image.blend(img, Image.new('RGB', img.size, 'black'), 0.68)
+        img = _fit_photo_editorial(photo, img.size)
+        img = Image.blend(img, Image.new('RGB', img.size, 'black'), 0.62)
     elif photo:
         left = chosen in ('editorial-split', 'glass-spotlight')
         inset = 36 if chosen in ('tilted-light', 'glass-spotlight') else 0
-        img.paste(ImageOps.fit(photo, (500 - inset, OG_H - 2 * inset)),
+        img.paste(_fit_photo_editorial(photo, (500 - inset, OG_H - 2 * inset)),
                   (inset if left else 700, inset))
         x, width = (552 if left else 54), 594
     draw = ImageDraw.Draw(img)

@@ -376,3 +376,119 @@ def test_desk_ai_strict_freshness_canonical_url_and_cross_outlet_dedupe():
     assert len(picked) == 1
     assert picked[0]["url"] == "https://channels.tv/cbn-clearing"
 
+
+def test_desk_ai_blocks_publisher_logos_and_transparent_wordmarks_while_keeping_9x16_photos():
+    import io
+    from PIL import Image
+    from app.utils.ai_newsroom import (
+        _extract_jsonld_hero_images,
+        _is_publisher_logo_or_bad_hero_bytes,
+        _is_valid_hero_image_url,
+    )
+
+    logo_urls = [
+        "https://cdn.vanguardngr.com/wp-content/uploads/2025/12/Vanguarg-xmas-logo.png",
+        "https://global.ariseplay.com/amg/www.thisdaylive.com/uploads/2022/02/f15e7f8e-this-day-live-logo.png",
+        "https://cdn.punchng.com/wp-content/uploads/2024/01/punch-logo.png",
+        "https://cdn.example.com/assets/site-logo.webp",
+        "https://cdn.example.com/images/default-og.jpg",
+        "https://cdn.example.com/images/logo-white.png",
+    ]
+    for u in logo_urls:
+        assert not _is_valid_hero_image_url(u), f"Publisher logo URL must be rejected: {u}"
+
+    real_urls = [
+        "https://cdn.vanguardngr.com/wp-content/uploads/2026/12/Seyi-Makinde.png",
+        "https://punchng.com/wp-content/uploads/2026/12/minister-apology-statement.jpg",
+        "https://cdn.punchng.com/wp-content/uploads/2026/12/SERAP-press-briefing.webp",
+    ]
+    for u in real_urls:
+        assert _is_valid_hero_image_url(u), f"Real photo URL falsely blocked: {u}"
+
+    # JSON-LD with Yoast @graph containing Organization #logo MUST skip the logo and pick the NewsArticle photo
+    yoast_html = '''
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Organization","@id":"https://example.ng/#organization","logo":{"@type":"ImageObject","@id":"https://example.ng/#logo","url":"https://cdn.example.ng/wp-content/uploads/brand-wordmark.png"},"image":{"@id":"https://example.ng/#logo"}},
+      {"@type":"ImageObject","@id":"https://example.ng/#logo","url":"https://cdn.example.ng/wp-content/uploads/brand-wordmark.png"},
+      {"@type":"ImageObject","@id":"https://example.ng/#primaryimage","url":"https://cdn.example.ng/wp-content/uploads/2026/12/Seyi-Makinde.png"},
+      {"@type":"NewsArticle","image":{"@id":"https://example.ng/#primaryimage"}}
+    ]}
+    </script>
+    '''
+    cands = _extract_jsonld_hero_images(yoast_html, "https://example.ng/story")
+    assert cands == ["https://cdn.example.ng/wp-content/uploads/2026/12/Seyi-Makinde.png"]
+
+    def _to_bytes(im, fmt="PNG"):
+        buf = io.BytesIO()
+        im.save(buf, format=fmt)
+        return buf.getvalue()
+
+    # 1) Transparent 1125x633 publisher wordmark (like Vanguard logo) -> REJECT
+    vanguard_logo = Image.new("RGBA", (1125, 633), (0, 0, 0, 0))
+    for x in range(250, 850):
+        for y in range(250, 380):
+            vanguard_logo.putpixel((x, y), (200, 15, 25, 255))
+    assert _is_publisher_logo_or_bad_hero_bytes(_to_bytes(vanguard_logo, "PNG")) is True
+
+    # 2) Wide masthead banner 470x114 (like ThisDay logo) -> REJECT
+    thisday_bar = Image.new("RGB", (470, 114), (15, 15, 15))
+    assert _is_publisher_logo_or_bad_hero_bytes(_to_bytes(thisday_bar, "PNG")) is True
+
+    # 3) Tiny 64x64 favicon/crest -> REJECT
+    tiny_icon = Image.new("RGBA", (64, 64), (20, 140, 40, 255))
+    assert _is_publisher_logo_or_bad_hero_bytes(_to_bytes(tiny_icon, "PNG")) is True
+
+    # 4) Real 16:9 landscape photo -> ACCEPT
+    landscape = Image.new("RGB", (960, 540), (65, 95, 130))
+    for x in range(0, 960, 3):
+        for y in range(0, 540, 3):
+            landscape.putpixel((x, y), ((x * 7) % 255, (y * 11) % 255, ((x + y) * 5) % 255))
+    assert _is_publisher_logo_or_bad_hero_bytes(_to_bytes(landscape, "JPEG")) is False
+
+    # 5) Real 9:16 vertical smartphone/portrait photo -> MUST BE ACCEPTED!
+    portrait_9x16 = Image.new("RGB", (720, 1280), (80, 70, 60))
+    for x in range(0, 720, 3):
+        for y in range(0, 1280, 3):
+            portrait_9x16.putpixel((x, y), ((x * 5) % 255, (y * 3) % 255, ((x * 2 + y) * 7) % 255))
+    assert _is_publisher_logo_or_bad_hero_bytes(_to_bytes(portrait_9x16, "JPEG")) is False
+
+
+def test_portrait_9x16_broadcast_ambient_blur_in_og_card_and_frontend_assets():
+    from pathlib import Path
+    from PIL import Image, ImageDraw
+    from app.utils.og_image import _fit_photo_editorial
+
+    # Build a synthetic 9:16 vertical portrait with distinct bright cyan top band (head)
+    # and bright gold bottom band (feet) so we can verify ZERO top/bottom cropping inside 1200x630!
+    portrait = Image.new("RGB", (540, 960), (45, 70, 120))
+    draw = ImageDraw.Draw(portrait)
+    draw.rectangle((0, 0, 540, 90), fill=(0, 220, 255))     # Head / top edge
+    draw.rectangle((0, 870, 540, 960), fill=(255, 200, 0))  # Feet / bottom edge
+
+    framed = _fit_photo_editorial(portrait, (1200, 630))
+    assert framed.size == (1200, 630)
+
+    # Top-center pixel inside the centered portrait must preserve the cyan top band (NOT cropped!)
+    top_center = framed.getpixel((600, 20))
+    assert top_center[2] > 180 and top_center[1] > 160, f"Top of 9:16 photo was cropped: {top_center}"
+
+    # Bottom-center pixel inside the centered portrait must preserve the gold bottom band (NOT cropped!)
+    bottom_center = framed.getpixel((600, 610))
+    assert bottom_center[0] > 180 and bottom_center[1] > 140, f"Bottom of 9:16 photo was cropped: {bottom_center}"
+
+    # Left ambient-blur pillarbox side must be dimmed & blurred (darker than pure bright cyan/gold)
+    left_pillar = framed.getpixel((80, 315))
+    assert max(left_pillar) < 120, f"Left pillarbox should be cinema-dimmed ambient blur: {left_pillar}"
+
+    # Verify frontend CSS and JS ship the broadcast ambient-blur portrait framing hooks
+    repo = Path(__file__).resolve().parents[1]
+    css = (repo / "app/static/css/edition.css").read_text(encoding="utf-8")
+    js = (repo / "app/static/js/edition.js").read_text(encoding="utf-8")
+    assert ".is-portrait-frame::before" in css
+    assert "object-fit: contain !important" in css
+    assert "blur(" in css
+    assert "initPortraitFrames" in js
+    assert "--psg-blur-bg" in js
+
+

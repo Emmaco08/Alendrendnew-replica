@@ -714,8 +714,23 @@ _VIMEO_RE = re.compile(r'https?://(?:player\.)?vimeo\.com/(?:video/)?(\d{6,12})'
 _DM_RE = re.compile(r'https?://(?:www\.|geo\.)?dailymotion\.com/(?:embed/)?video/([A-Za-z0-9]+)', re.I)
 _MP4_RE = re.compile(r'https?://[^\s"\'<>\\]+\.(?:mp4|webm)(?:\?[^\s"\'<>\\]*)?', re.I)
 
-# Strictly unambiguous ad-network / pixel / placeholder patterns safe to run on hero `og:image` URLs.
-# NOTE: Uses path/word boundaries so `/wp-content/uploads/` NEVER matches `ads/`!
+# Strictly unambiguous ad-network / pixel / placeholder / publisher-logo patterns safe to run on hero `og:image` URLs.
+# NOTE: Uses path/word boundaries so `/wp-content/uploads/` NEVER matches `ads/` and words like `apology` NEVER match `logo`!
+_PUBLISHER_LOGO_FILENAME_RE = re.compile(
+    r'(?:^|[/._-])(?:site-?logo|header-?logo|footer-?logo|nav-?logo|main-?logo|new-?logo|dark-?logo|'
+    r'white-?logo|red-?logo|xmas-?logo|christmas-?logo|masthead|wordmark|site-?icon|default-?og|'
+    r'og-?default|fallback-?image|default-?image|default-?thumb|brand-?mark|brand-?logo|newspaper-?logo|'
+    r'channel-?logo|tv-?logo|favicon|apple-touch(?:-icon)?)(?:$|[/._-])|'
+    r'/(?:[^/]*(?:vanguard|vanguarg|punch|this-?day|guardian|premium-?times|daily-?post|channels|arise|tribune|'
+    r'leadership|the-?nation|daily-?trust|complete-?sports|business-?day|nairametrics|sahara-?reporters|bbc|cnn|'
+    r'reuters|al-?jazeera|sky-?news|france-?24|dw|cnbc|techcrunch)[^/]*logo[^/]*|'
+    r'[^/]*logo[^/]*(?:vanguard|vanguarg|punch|this-?day|guardian|premium-?times|daily-?post|channels|arise|'
+    r'tribune|leadership|the-?nation|daily-?trust|complete-?sports|business-?day|nairametrics|sahara-?reporters|'
+    r'bbc|cnn|reuters|al-?jazeera|sky-?news|france-?24|dw|cnbc|techcrunch)[^/]*|'
+    r'cropped-[^/]*(?:logo|icon)[^/]*|'
+    r'logo(?:[-_.]?\d+|[-_.]?(?:red|white|black|dark|light|transparent|xmas|new|header|main|site))?\.[a-z0-9]+)(?:\?|$)',
+    re.I,
+)
 _HERO_BLOCKED_IMAGE_URL_RE = re.compile(
     r'(?:doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|adsbygoogle|'
     r'(?:^|[/._-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?banner|adserver|ads|place-?your-?ad)(?:$|[/._-])|'
@@ -731,7 +746,7 @@ _AD_IMAGE_URL_RE = re.compile(
     r'(?:doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|adsbygoogle|'
     r'(?:^|[/._-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?banner|adserver|ads|place-?your-?ad|sponsored|sponsor)(?:$|[/._-])|'
     r'(?:^|[/._-])(?:banner|leaderboard|skyscraper|300x250|728x90|160x600|320x50|970x250|1x1)(?:$|[/._-])|'
-    r'(?:^|[/._-])(?:logos?|brand-?mark|favicon|apple-touch|icons?|avatars?|gravatar|author|profile|emoji)(?:$|[/._-])|'
+    r'(?:^|[/._-])(?:logos?|brand-?mark|masthead|wordmark|favicon|apple-touch|icons?|avatars?|gravatar|author|profile|emoji)(?:$|[/._-])|'
     r'(?:^|[/._-])(?:pixel|tracker|tracking|spacer|placeholder|loading|spinner)(?:$|[/._-])|'
     r'(?:^|[/._-])(?:share[-_]?(?:icon|btn|button)?|social[-_]?(?:icon|btn|button)?|subscribe|newsletter|app-?store|google-?play|flyer|poster-?ad|promo(?:box|card|banner)?)(?:$|[/._-])|'
     r'bet9ja|sportybet|casino|gambl|blank\.(?:gif|png|jpg)|\.svg(?:$|\?)|\.gif(?:$|\?)|^data:image)',
@@ -920,11 +935,11 @@ class _EditorialImageExtractor(HTMLParser):
                 h = int(re.sub(r"\D", "", adict.get("height") or "0") or 0)
             except ValueError:
                 w, h = 0, 0
-            if (w and w < 360) or (h and h < 200):
+            if (w and w < 300) or (h and h < 180):
                 return
             if w and h:
                 ratio = w / float(h)
-                if ratio > 2.6 or ratio < 0.50:
+                if ratio > 2.45 or ratio < 0.42:
                     return
                 if 280 <= w <= 340 and 230 <= h <= 280:
                     return
@@ -993,11 +1008,63 @@ def _is_valid_hero_image_url(url: str) -> bool:
         return False
     if _HERO_BLOCKED_IMAGE_URL_RE.search(u):
         return False
+    if _PUBLISHER_LOGO_FILENAME_RE.search(u):
+        return False
     return True
 
 
-def _extract_jsonld_hero_image(html: str, article_url: str) -> str:
-    """Extract primary featured image URL from NewsArticle/Article JSON-LD blocks."""
+def _is_publisher_logo_or_bad_hero_bytes(raw_bytes: bytes, enforce_editorial_dims: bool = False) -> bool:
+    """
+    Inspect decoded pixels to reject publisher masthead logos, transparent PNG/WebP wordmarks,
+    tiny favicons/icons, leaderboard banners, and invalid payloads while ALLOWING real landscape,
+    square, and vertical 9:16 photographs.
+    """
+    if not raw_bytes or len(raw_bytes) < (4500 if enforce_editorial_dims else 1800):
+        return True
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(raw_bytes)) as im:
+            w, h = im.size
+            if w < (420 if enforce_editorial_dims else 240) or h < (220 if enforce_editorial_dims else 160):
+                return True
+            ratio = w / float(max(1, h))
+            # Reject wide header mastheads (e.g., 500x179 Punch r=2.79, 470x114 ThisDay r=4.12, 728x90 banners)
+            # and extreme skyscraper strips, while preserving 9:16 vertical photos (r=0.5625) and 21:9 wide photos (r=2.33).
+            if ratio > 2.45 or ratio < 0.42:
+                return True
+            if enforce_editorial_dims and 280 <= w <= 340 and 230 <= h <= 280:
+                return True
+            # Real news photographs do not have >=20% transparent cutout backgrounds (catches Vanguard/Punch/site-icon PNG/WebP logos).
+            if "A" in im.getbands():
+                alpha_small = im.getchannel("A").resize((64, 64))
+                alpha_px = list(alpha_small.getdata())
+                if alpha_px:
+                    trans_frac = sum(1 for a in alpha_px if a < 25) / float(len(alpha_px))
+                    if trans_frac >= 0.20:
+                        return True
+        return False
+    except Exception:
+        return True
+
+
+def _normalize_hero_url(url: str) -> str:
+    u = (url or "").strip()
+    if u and "ichef.bbci.co.uk" in u:
+        u = re.sub(r"/news/\d+/", "/news/976/", u)
+    return u
+
+
+def _extract_jsonld_hero_images(html: str, article_url: str) -> list[str]:
+    """Extract ordered featured image URLs from NewsArticle/Article JSON-LD blocks, strictly skipping Organization/logo nodes."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(cand: str):
+        c = _normalize_hero_url(cand)
+        if c and c not in seen and _is_valid_hero_image_url(c):
+            seen.add(c)
+            found.append(c)
+
     for m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html, flags=re.I | re.S):
         raw_j = (m.group(1) or "").strip()
         if not raw_j:
@@ -1014,40 +1081,72 @@ def _extract_jsonld_hero_image(html: str, article_url: str) -> str:
         elif isinstance(parsed, list):
             nodes.extend(n for n in parsed if isinstance(n, dict))
 
-        # Check NewsArticle / Article nodes first, then generic ImageObject / WebPage primaryImageOfPage
-        def _extract_img_val(val) -> str:
+        # Index ImageObject nodes by @id so Yoast references like {"@id": ".../#primaryimage"} resolve cleanly,
+        # while strictly ignoring any #logo / icon ImageObjects!
+        id_map: dict[str, dict] = {}
+        for node in nodes:
+            nid = str(node.get("@id") or "").strip()
+            if nid:
+                id_map[nid] = node
+
+        def _is_logo_ref(obj: dict) -> bool:
+            blob = f"{obj.get('@id', '')} {obj.get('caption', '')} {obj.get('name', '')}".lower()
+            return any(tok in blob for tok in ("#logo", "/logo", "site-icon", "favicon", "masthead", "wordmark", "avatar"))
+
+        def _extract_img_vals(val) -> list[str]:
+            out: list[str] = []
             if isinstance(val, str):
                 cand = urllib.parse.urljoin(article_url, unescape(val.strip()))
-                return cand if _is_valid_hero_image_url(cand) else ""
-            if isinstance(val, dict):
+                if _is_valid_hero_image_url(cand):
+                    out.append(cand)
+            elif isinstance(val, dict):
+                if _is_logo_ref(val):
+                    return out
                 cand_raw = val.get("url") or val.get("contentUrl") or ""
-                if isinstance(cand_raw, str):
+                if not cand_raw and isinstance(val.get("@id"), str) and val["@id"] in id_map:
+                    ref_node = id_map[val["@id"]]
+                    if not _is_logo_ref(ref_node):
+                        cand_raw = ref_node.get("url") or ref_node.get("contentUrl") or ""
+                if isinstance(cand_raw, str) and cand_raw.strip():
                     cand = urllib.parse.urljoin(article_url, unescape(cand_raw.strip()))
-                    return cand if _is_valid_hero_image_url(cand) else ""
-            if isinstance(val, list):
+                    if _is_valid_hero_image_url(cand):
+                        out.append(cand)
+            elif isinstance(val, list):
                 for item in val:
-                    got = _extract_img_val(item)
-                    if got:
-                        return got
-            return ""
+                    out.extend(_extract_img_vals(item))
+            return out
 
         for prefer_article in (True, False):
             for node in nodes:
-                ntype = str(node.get("@type") or "").lower()
+                ntype_raw = node.get("@type") or ""
+                ntype = " ".join(ntype_raw).lower() if isinstance(ntype_raw, list) else str(ntype_raw).lower()
+                if any(bad in ntype for bad in ("organization", "person", "website", "breadcrumb", "searchaction")):
+                    continue
+                if _is_logo_ref(node):
+                    continue
                 is_art = any(k in ntype for k in ("newsarticle", "article", "reportage", "blogposting"))
                 if prefer_article and not is_art:
                     continue
-                if not prefer_article and is_art:
+                if not prefer_article and (is_art or not any(k in ntype for k in ("webpage", "imageobject"))):
                     continue
-                for field in ("image", "thumbnailUrl", "primaryImageOfPage"):
-                    got = _extract_img_val(node.get(field))
-                    if got:
-                        return got
-    return ""
+                for field in ("image", "thumbnailUrl", "primaryImageOfPage", "url", "contentUrl"):
+                    if field in ("url", "contentUrl") and "imageobject" not in ntype:
+                        continue
+                    for got in _extract_img_vals(node.get(field)):
+                        _add(got)
+    return found
 
 
-def _extract_featured_img_tag(html: str, article_url: str) -> str:
-    """Fallback scan for explicit WordPress/CMS featured hero <img> tags (wp-post-image, featured, hero)."""
+def _extract_jsonld_hero_image(html: str, article_url: str) -> str:
+    """Extract primary featured image URL from NewsArticle/Article JSON-LD blocks."""
+    cands = _extract_jsonld_hero_images(html, article_url)
+    return cands[0] if cands else ""
+
+
+def _extract_featured_img_tags(html: str, article_url: str) -> list[str]:
+    """Scan for explicit WordPress/CMS featured hero <img> tags (wp-post-image, featured, hero)."""
+    found: list[str] = []
+    seen: set[str] = set()
     for m in re.finditer(
         r'<img\b[^>]*class=["\'][^"\']*(?:wp-post-image|featured[-_]?image|post-thumbnail|hero[-_]?image|lead[-_]?image|attachment-full|attachment-large)[^"\']*["\'][^>]*>',
         html,
@@ -1057,17 +1156,26 @@ def _extract_featured_img_tag(html: str, article_url: str) -> str:
         for attr in ("data-lazy-src", "data-original", "data-src", "src"):
             am = re.search(rf'\b{attr}=["\']([^"\']+)["\']', tag, flags=re.I)
             if am:
-                cand = urllib.parse.urljoin(article_url, unescape(am.group(1).strip()))
-                if _is_valid_hero_image_url(cand):
-                    return cand
-        sm = re.search(r'\b(?:data-lazy-srcset|srcset)=["\']([^"\']+)["\']', tag, flags=re.I)
-        if sm:
-            parts = [p.strip().split()[0] for p in sm.group(1).split(",") if p.strip()]
-            if parts:
-                cand = urllib.parse.urljoin(article_url, unescape(parts[-1]))
-                if _is_valid_hero_image_url(cand):
-                    return cand
-    return ""
+                cand = _normalize_hero_url(urllib.parse.urljoin(article_url, unescape(am.group(1).strip())))
+                if cand not in seen and _is_valid_hero_image_url(cand):
+                    seen.add(cand)
+                    found.append(cand)
+                    break
+        else:
+            sm = re.search(r'\b(?:data-lazy-srcset|srcset)=["\']([^"\']+)["\']', tag, flags=re.I)
+            if sm:
+                parts = [p.strip().split()[0] for p in sm.group(1).split(",") if p.strip()]
+                if parts:
+                    cand = _normalize_hero_url(urllib.parse.urljoin(article_url, unescape(parts[-1])))
+                    if cand not in seen and _is_valid_hero_image_url(cand):
+                        seen.add(cand)
+                        found.append(cand)
+    return found
+
+
+def _extract_featured_img_tag(html: str, article_url: str) -> str:
+    cands = _extract_featured_img_tags(html, article_url)
+    return cands[0] if cands else ""
 
 
 def extract_story_details(
@@ -1078,8 +1186,16 @@ def extract_story_details(
     fallback_video: str = "",
     fallback_html: str = "",
 ) -> dict:
-    """Fetch source article page and extract clean prose, high-res hero photo, verified extra editorial photos, and embedded video."""
-    image_url = fallback_img if _is_valid_hero_image_url(fallback_img or "") else ""
+    """Fetch source article page and extract clean prose, ordered non-logo hero candidates, verified extra editorial photos, and embedded video."""
+    hero_candidates: list[str] = []
+    seen_hero_urls: set[str] = set()
+
+    def _add_hero_candidate(raw_u: str) -> None:
+        c = _normalize_hero_url(raw_u)
+        if c and c not in seen_hero_urls and _is_valid_hero_image_url(c):
+            seen_hero_urls.add(c)
+            hero_candidates.append(c)
+
     video_url = fallback_video or ""
     extra_images: list[dict] = []
     title = fallback_title
@@ -1100,30 +1216,23 @@ def extract_story_details(
         if og_title and not title:
             title = og_title
 
-        # 6-layer Hero Featured Image Cascade:
+        # 6-layer Hero Featured Image Waterfall (collect ALL valid candidates so pixel-level logo rejection falls through seamlessly!):
         # 1. Explicit og:image / twitter:image / <link rel="image_src">
-        meta_img = (
-            _meta("og:image:secure_url")
-            or _meta("og:image")
-            or _meta("twitter:image")
-            or _meta("twitter:image:src")
-        )
-        if not meta_img:
-            lm = re.search(r'<link[^>]+rel=["\']image_src["\'][^>]+href=["\']([^"\']+)["\']', html, flags=re.I)
-            if lm:
-                meta_img = unescape(lm.group(1)).strip()
-        if meta_img:
-            cand_meta = urllib.parse.urljoin(article_url, meta_img)
-            if _is_valid_hero_image_url(cand_meta):
-                image_url = cand_meta
+        for prop in ("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"):
+            mv = _meta(prop)
+            if mv:
+                _add_hero_candidate(urllib.parse.urljoin(article_url, mv))
+        lm = re.search(r'<link[^>]+rel=["\']image_src["\'][^>]+href=["\']([^"\']+)["\']', html, flags=re.I)
+        if lm:
+            _add_hero_candidate(urllib.parse.urljoin(article_url, unescape(lm.group(1)).strip()))
 
-        # 2. JSON-LD NewsArticle / Article image
-        if not image_url:
-            image_url = _extract_jsonld_hero_image(html, article_url)
+        # 2. JSON-LD NewsArticle / Article image (strictly ignoring Organization/logo nodes)
+        for j_img in _extract_jsonld_hero_images(html, article_url):
+            _add_hero_candidate(j_img)
 
         # 3. Explicit WordPress/CMS featured hero <img> tag
-        if not image_url:
-            image_url = _extract_featured_img_tag(html, article_url)
+        for f_img in _extract_featured_img_tags(html, article_url):
+            _add_hero_candidate(f_img)
 
         scope = html
         art_m = re.search(r"<article\b[^>]*>(.*?)</article>", html, flags=re.I | re.S)
@@ -1136,10 +1245,12 @@ def extract_story_details(
 
         video_url = _extract_editorial_video(html, scope, article_url, fallback_video=video_url)
 
-        # 4. Main <article> / <main> editorial photos (promote first if hero still missing!)
-        body_imgs = _extract_editorial_images(scope, article_url, hero_url=image_url, limit=3)
-        if not image_url and body_imgs:
-            image_url = body_imgs[0]["url"]
+        # 4. Main <article> / <main> editorial photos (add to hero waterfall AND keep distinct extras)
+        primary_hero = hero_candidates[0] if hero_candidates else ""
+        body_imgs = _extract_editorial_images(scope, article_url, hero_url=primary_hero, limit=4)
+        for bi in body_imgs:
+            _add_hero_candidate(bi["url"])
+        if not primary_hero and body_imgs:
             extra_images = body_imgs[1:3]
         else:
             extra_images = body_imgs[:3]
@@ -1155,7 +1266,11 @@ def extract_story_details(
     except Exception:
         pass
 
-    # 5 & 6. RSS <content:encoded> fallback for both prose AND hero/inline images when live page was blocked
+    # 5. RSS <media:content> / <enclosure> fallback image
+    if fallback_img:
+        _add_hero_candidate(urllib.parse.urljoin(article_url, fallback_img))
+
+    # 6. RSS <content:encoded> fallback for both prose AND hero/inline images when live page was blocked
     page_words = sum(len(text.split()) for text, _ in paragraphs)
     if fallback_html and ("<p" in fallback_html.lower() or "<img" in fallback_html.lower()):
         try:
@@ -1166,22 +1281,18 @@ def extract_story_details(
                     paragraphs, quotes = feed_paras, feed_quotes
             if not video_url:
                 video_url = _extract_editorial_video(fallback_html, fallback_html, article_url)
-            if not image_url or not extra_images:
-                feed_imgs = _extract_editorial_images(fallback_html, article_url, hero_url=image_url, limit=3)
-                if not image_url and feed_imgs:
-                    image_url = feed_imgs[0]["url"]
-                    if not extra_images:
-                        extra_images = feed_imgs[1:3]
-                elif not extra_images and feed_imgs:
-                    extra_images = feed_imgs[:2]
+            primary_now = hero_candidates[0] if hero_candidates else ""
+            feed_imgs = _extract_editorial_images(fallback_html, article_url, hero_url=primary_now, limit=3)
+            for fi in feed_imgs:
+                _add_hero_candidate(fi["url"])
+            if not extra_images and feed_imgs:
+                extra_images = feed_imgs[1:3] if not primary_now else feed_imgs[:2]
         except Exception:
             pass
 
     source_kind = "article" if paragraphs else ("excerpt" if fallback_desc else "unavailable")
     readable_text = "\n\n".join(text for text, _ in paragraphs) if paragraphs else fallback_desc
-
-    if image_url and "ichef.bbci.co.uk" in image_url:
-        image_url = re.sub(r"/news/\d+/", "/news/976/", image_url)
+    image_url = hero_candidates[0] if hero_candidates else ""
 
     return {
         "title": title,
@@ -1190,6 +1301,7 @@ def extract_story_details(
         "source_kind": source_kind,
         "quote_evidence": quotes,
         "image_url": image_url,
+        "hero_candidates": hero_candidates[:8],
         "extra_images": extra_images,
         "video_url": video_url,
     }
@@ -1203,10 +1315,12 @@ def _mirror_image_to_r2(
 ) -> str:
     """
     Download a source image (with Referer header to pass publisher anti-hotlink guards),
-    verify pixel dimensions & aspect ratio when `enforce_editorial_dims=True`, and upload to Cloudflare R2.
-    Returns "" if `enforce_editorial_dims=True` and the image fails anti-ad verification.
+    reject publisher logos, transparent wordmarks, masthead strips, tiny icons, and 403/404 broken URLs,
+    and upload verified editorial photographs cleanly to Cloudflare R2.
     """
     if not image_url:
+        return ""
+    if not _is_valid_hero_image_url(image_url):
         return ""
     if enforce_editorial_dims and _AD_IMAGE_URL_RE.search(image_url):
         return ""
@@ -1224,27 +1338,10 @@ def _mirror_image_to_r2(
                 ref = ""
 
         raw, ctype = _http_get(image_url, timeout=11, max_bytes=6_000_000, referer=ref)
-        if not raw or len(raw) < (4500 if enforce_editorial_dims else 1200):
-            return "" if enforce_editorial_dims else image_url
-        if "text/html" in (ctype or "").lower() or "svg" in (ctype or "").lower():
-            return "" if enforce_editorial_dims else image_url
-
-        if enforce_editorial_dims:
-            try:
-                from PIL import Image
-                with Image.open(io.BytesIO(raw)) as im:
-                    w, h = im.size
-                if w < 420 or h < 240:
-                    return ""
-                ratio = w / float(max(1, h))
-                # Reject leaderboard ad banners (728x90, 970x250, 320x50) & skyscrapers (160x600, 300x600)
-                if ratio > 2.65 or ratio < 0.48:
-                    return ""
-                # Reject standard IAB 300x250 medium-rectangle ad box
-                if 280 <= w <= 340 and 230 <= h <= 280:
-                    return ""
-            except Exception:
-                return ""
+        if not raw or "text/html" in (ctype or "").lower() or "svg" in (ctype or "").lower():
+            return ""
+        if _is_publisher_logo_or_bad_hero_bytes(raw, enforce_editorial_dims=enforce_editorial_dims):
+            return ""
 
         if not is_r2_configured():
             return image_url
@@ -1258,9 +1355,43 @@ def _mirror_image_to_r2(
         fname = f"{slugify(title_hint, max_length=48) or 'news'}.{ext}"
         fs = FileStorage(stream=io.BytesIO(raw), filename=fname, content_type=ctype or "image/jpeg")
         res = upload_to_r2(fs, folder="ai-news", max_width=1400)
-        return res.get("url") or ("" if enforce_editorial_dims else image_url)
+        return res.get("url") or ""
     except Exception:
-        return "" if enforce_editorial_dims else image_url
+        return ""
+
+
+def _resolve_and_mirror_hero_image(
+    details: dict,
+    title_hint: str,
+    mirror_r2: bool = True,
+    referer_url: str = "",
+) -> tuple[str, str]:
+    """
+    Try ordered hero photo candidates until one passes publisher-logo / pixel / dimension validation
+    (and mirrors cleanly to R2 when enabled). Returns `(final_hero_url, chosen_source_url)`.
+    """
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for raw_u in [details.get("image_url") or ""] + list(details.get("hero_candidates") or []):
+        u = (raw_u or "").strip()
+        if u and u not in seen and _is_valid_hero_image_url(u):
+            seen.add(u)
+            candidates.append(u)
+    for img_meta in (details.get("extra_images") or []):
+        u = (img_meta.get("url") or "").strip() if isinstance(img_meta, dict) else ""
+        if u and u not in seen and _is_valid_hero_image_url(u):
+            seen.add(u)
+            candidates.append(u)
+
+    ref = referer_url or details.get("url") or ""
+    for cand in candidates:
+        if mirror_r2:
+            mirrored = _mirror_image_to_r2(cand, title_hint, enforce_editorial_dims=False, referer_url=ref)
+            if mirrored:
+                return mirrored, cand
+        else:
+            return cand, cand
+    return "", ""
 
 
 def _format_age_label(dt_val, now_utc: datetime) -> tuple[str, float]:
@@ -2011,23 +2142,31 @@ def _persist_generated_story(
 
     media_tags = []
     source_ref_url = details.get("url") or ""
+    chosen_hero_src = details.get("image_url") or ""
     if hero_img_override is not None:
         hero_img = hero_img_override
     else:
-        hero_img = details.get("image_url") or ""
-        if hero_img and mirror_r2:
-            hero_img = _mirror_image_to_r2(hero_img, headline, referer_url=source_ref_url)
+        hero_img, chosen_hero_src = _resolve_and_mirror_hero_image(
+            details, headline, mirror_r2=mirror_r2, referer_url=source_ref_url
+        )
 
     # Weave up to 2 strictly anti-ad-verified inline editorial photos inside longer articles
     if extra_images_override is not None:
         verified_extra_imgs = list(extra_images_override)[:2]
     else:
         verified_extra_imgs = []
+        hero_stem = _normalize_image_stem(chosen_hero_src or hero_img)
         for idx_img, img_meta in enumerate(details.get("extra_images") or []):
             if len(verified_extra_imgs) >= 2:
                 break
             raw_u = (img_meta.get("url") or "").strip()
-            if not raw_u or raw_u == hero_img:
+            raw_stem = _normalize_image_stem(raw_u)
+            if (
+                not raw_u
+                or raw_u == hero_img
+                or raw_u == chosen_hero_src
+                or (hero_stem and len(hero_stem) >= 6 and raw_stem == hero_stem)
+            ):
                 continue
             mirrored = _mirror_image_to_r2(
                 raw_u,
@@ -3005,19 +3144,27 @@ def _prepare_story_payload(
     )
 
     headline_hint = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:120]
-    hero_img = details.get("image_url") or ""
+    hero_img = ""
     source_ref_url = details.get("url") or item.get("url") or ""
     extra_images_verified: list[dict] = []
 
     def _mirror_all():
         nonlocal hero_img
-        if hero_img and mirror_r2:
-            hero_img = _mirror_image_to_r2(hero_img, headline_hint, referer_url=source_ref_url)
+        hero_img, chosen_src = _resolve_and_mirror_hero_image(
+            details, headline_hint, mirror_r2=mirror_r2, referer_url=source_ref_url
+        )
+        hero_stem = _normalize_image_stem(chosen_src or hero_img)
         for idx_img, img_meta in enumerate(details.get("extra_images") or []):
             if len(extra_images_verified) >= 2:
                 break
             raw_u = (img_meta.get("url") or "").strip()
-            if not raw_u or raw_u == (details.get("image_url") or "") or raw_u == hero_img:
+            raw_stem = _normalize_image_stem(raw_u)
+            if (
+                not raw_u
+                or raw_u == chosen_src
+                or raw_u == hero_img
+                or (hero_stem and len(hero_stem) >= 6 and raw_stem == hero_stem)
+            ):
                 continue
             mirrored = _mirror_image_to_r2(
                 raw_u,

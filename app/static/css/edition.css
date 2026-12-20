@@ -749,5 +749,120 @@ html[data-theme=dark] .ed-topic-pill:hover { background: #FFFFFF; border-color: 
 html[data-theme=dark] .ed-watch-band { background: #161719; border-color: #2E3033; }
 html[data-theme=dark] .ed-watch-all-link { color: #F4F4F4; }
 
+/* ==========================================================================
+   BROADCAST AMBIENT-BLUR PORTRAIT FRAMING (9:16 / 3:4 / 4:5 / 1:1 IN 16:9)
+   Displays vertical & square photos 100% uncropped head-to-toe inside locked
+   16:9 frames over a smoothly blurred, cinema-dimmed backdrop of the same photo.
+   [P][S][G] NEWS cover (::after, z-index:4) & Video pills stay cleanly on top.
+   ========================================================================== */
+:is(
+    .bbc-article-media-frame,
+    .ed-lead-media,
+    .ed-bbc-side-media,
+    .ed-card-media,
+    .ed-only-media,
+    .ed-spot-lead-media,
+    .ed-spot-row-media,
+    .ed-split-lead-media,
+    .ed-compact-media,
+    .ed-wire-thumb,
+    .ed-ranked-thumb,
+    .ed-mini-thumb,
+    .ed-matrix-mini-thumb,
+    .bbc-cat-hero-img-wrap,
+    .bbc-cat-side-thumb,
+    .bbc-cat-card-thumb,
+    .bbc-feed-thumb,
+    .bbc-related-card-media,
+    .bbc-inline-rel-media,
+    .bbc-inline-related-thumb,
+    .bbc-auth-dispatch-media,
+    .bbc-liverpool-thumb
+):not(.is-portrait-frame) > img:not([data-psg-cover="embedded"]) {
+    object-position: center 22%;
+}
 
+.is-portrait-frame {
+    position: relative !important;
+    overflow: hidden !important;
+    background: #0D0E10 !important;
+    isolation: isolate;
+}
 
+.is-portrait-frame::before {
+    content: "";
+    position: absolute;
+    inset: -20px;
+    background-image:
+        radial-gradient(ellipse at center, rgba(13, 14, 16, 0.08) 28%, rgba(8, 9, 11, 0.52) 100%),
+        var(--psg-blur-bg);
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    filter: blur(22px) brightness(0.48) saturate(1.22);
+    transform: scale(1.14);
+    z-index: 0;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.is-portrait-frame > img {
+    position: absolute !important;
+    inset: 0 !important;
+    margin: auto !important;
+    width: auto !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    aspect-ratio: auto !important;
+    object-fit: contain !important;
+    object-position: center center !important;
+    z-index: 1 !important;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.13);
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-portrait-frame > img[data-psg-cover="embedded"] {
+    object-position: center center !important;
+}
+
+.is-portrait-frame .bbc-credit-pill {
+    z-index: 3;
+}
+
+/* Tighter blur on compact rail / sidebar / inline thumbnails so ambient glow stays vivid */
+:is(
+    .ed-wire-thumb,
+    .ed-ranked-thumb,
+    .ed-mini-thumb,
+    .ed-matrix-mini-thumb,
+    .bbc-inline-rel-media,
+    .bbc-inline-related-thumb,
+    .bbc-cat-side-item--compact .bbc-cat-side-thumb
+).is-portrait-frame::before {
+    inset: -10px;
+    filter: blur(10px) brightness(0.50) saturate(1.2);
+}
+
+:is(
+    .ed-wire-thumb,
+    .ed-ranked-thumb,
+    .ed-mini-thumb,
+    .ed-matrix-mini-thumb,
+    .bbc-inline-rel-media,
+    .bbc-inline-related-thumb,
+    .bbc-cat-side-item--compact .bbc-cat-side-thumb
+).is-portrait-frame > img {
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+
+/* Subtle cinema hover lift on clickable portrait cards without clipping heads */
+@media (hover: hover) and (pointer: fine) {
+    a:hover .is-portrait-frame > img,
+    .is-portrait-frame:hover > img {
+        transform: scale(1.02) !important;
+    }
+    .bbc-article-media-frame.is-portrait-frame:hover > img {
+        transform: none !important;
+    }
+}
