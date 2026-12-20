@@ -133,6 +133,7 @@
         const statusEl = q('.voice-status');
         const titleLink = q('.voice-title');
         const kickerTitle = q('.voice-kicker strong');
+        const programmeTitle = kickerTitle.textContent;
         const trackButtons = isBriefing ? [...document.querySelectorAll('[data-track]')] : [];
 
         const audio = new Audio();
@@ -431,7 +432,7 @@
             speedBtn.setAttribute('aria-label', `Playback speed ${RATES[rateIdx]}×`);
 
             if (kickerTitle && supportsRoundup) {
-                kickerTitle.textContent = playingRoundup ? showTitle : 'Story Deep-Dive';
+                kickerTitle.textContent = playingRoundup ? programmeTitle : 'Now playing';
             }
             if (titleLink) {
                 if (playingRoundup || !tr) {
@@ -444,8 +445,8 @@
             }
 
             q('.listen-hint').hidden = state !== 'playing';
-            const daily = document.querySelector('#audio-play-all-btn span');
-            if (daily) daily.textContent = playingRoundup && state === 'playing' ? 'Pause Daily Show' : 'Play Daily Show';
+            const daily = document.getElementById('audio-play-all-btn');
+            if (daily) daily.hidden = playingRoundup;
             trackButtons.forEach(btn => {
                 const idx = Number(btn.dataset.track);
                 const isThisPlaying = !playingRoundup && idx === currentIdx && state === 'playing';
@@ -499,9 +500,7 @@
                     seen.add(tr.slug);
                 }
                 if (hostsEl && payload.hosts) {
-                    hostsEl.textContent = playingRoundup
-                        ? `${payload.hosts} · Top Stories Round-Up`
-                        : `${payload.hosts} · Studio Podcast`;
+                    hostsEl.textContent = payload.hosts;
                 }
 
                 const targetSrc = new URL(payload.audio_url, window.location.origin).href;
@@ -554,6 +553,7 @@
 
         function stopAll() {
             waiting = false;
+            setSleep(0);
             loadGen++;
             stopRaf();
             audio.pause();
@@ -582,6 +582,7 @@
                 return;
             }
             if (!playingRoundup) {
+                hostsEl.textContent = 'Two-host discussion';
                 setRecording();
                 playingRoundup = true;
                 audio.pause();
@@ -608,6 +609,7 @@
                 return;
             }
             loadGen++;
+            hostsEl.textContent = 'Two-host discussion';
             setRecording();
             playingRoundup = false;
             currentIdx = next;
@@ -752,21 +754,28 @@
         }
 
         const timer = q('.voice-timer');
-        const intervals = [0, 15, 30, 60];
-        let timerIndex = 0;
+        const options = q('.sleep-options');
         let timeout;
-        timer.onclick = () => {
+        function setSleep(minutes) {
             clearTimeout(timeout);
-            timerIndex = (timerIndex + 1) % intervals.length;
-            const minutes = intervals[timerIndex];
-            timer.querySelector('span').textContent = minutes ? minutes + 'm' : '';
+            timer.querySelector('span').textContent = minutes ? minutes + ' min' : 'Sleep';
+            timer.classList.toggle('is-set', minutes > 0);
             timer.setAttribute('aria-label', minutes ? 'Sleep timer set for ' + minutes + ' minutes' : 'Set sleep timer');
+            options.querySelectorAll('[aria-pressed]').forEach(btn => {
+                btn.setAttribute('aria-pressed', Number(btn.value) === minutes ? 'true' : 'false');
+            });
             if (minutes) timeout = setTimeout(() => {
                 waiting = false;
                 pausePlayback();
-                timerIndex = intervals.length - 1;
-                timer.click();
+                setSleep(0);
             }, minutes * 60000);
+        }
+        timer.onclick = () => {
+            options.returnValue = 'cancel';
+            options.showModal();
+        };
+        options.onclose = () => {
+            if (options.returnValue !== 'cancel') setSleep(Number(options.returnValue));
         };
 
         // A normal document navigation destroys its media. Keep the listening tab alive.
@@ -798,9 +807,7 @@
                 if (state !== 'idle' || playingRoundup !== supportsRoundup || currentIdx !== 0) return;
                 setRecording(payload);
                 if (hostsEl && payload?.hosts) {
-                    hostsEl.textContent = supportsRoundup
-                        ? `${payload.hosts} · Top Stories Round-Up`
-                        : `${payload.hosts} · Studio Podcast`;
+                    hostsEl.textContent = payload.hosts;
                 }
                 if (state === 'idle') updateProgressUI();
             }).catch(() => { prefetched = false; });

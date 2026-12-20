@@ -3,15 +3,16 @@
 body :is(input,textarea,select,[contenteditable=true]):focus-visible {outline:2px solid #222!important;outline-offset:2px;box-shadow:none!important;border-color:#222!important}
 body [hidden] {display:none!important}
 .nr-shell .nr-sidebar {background:#111214}
-.nr-shell .nr-nav {padding:6px 14px 20px}
+.nr-shell .nr-nav {padding:6px 14px 20px;scrollbar-width:thin;scrollbar-color:#555 transparent}
 .nr-shell .nr-nav-link {border-radius:5px;padding:10px 12px;gap:13px;min-height:41px;transition:background .18s,color .18s;position:relative}
-.nr-shell .nr-nav-link.is-active {background:#fff;color:#151515;box-shadow:inset 4px 0 var(--studio-accent)}
+.nr-shell .nr-nav-link.is-active {background:#fff;color:#151515;box-shadow:none}
+.nr-shell .nr-nav-link.is-active::before {content:none}
 .nr-shell .nr-nav-link.is-active svg {color:inherit}
 .nr-shell .nr-nav-group {color:#aaa;padding:20px 12px 6px;font-weight:600;letter-spacing:.1em}
 #studio-filter {width:100%;font:inherit;font-size:14px;background:#242527;color:white;border:1px solid #464646;border-radius:5px;padding:10px 12px}
 #studio-filter:focus-visible {outline-color:white!important}
 #studio-filter::placeholder {color:#bcbcbc}
-.nr-shell .nr-menu-toggle {border:0;background:transparent}
+
 .nr-shell .nr-content {min-width:0}
 .nr-content .nr-card,.nr-content .nr-tab-pane,.nr-flash,.ed-block:focus-within .ed-block-tools {animation:studio-arrive .2s ease-out}
 @keyframes studio-arrive {from {opacity:.55;translate:0 5px}}
