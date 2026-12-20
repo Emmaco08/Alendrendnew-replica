@@ -4,13 +4,15 @@
 {% block title %}{{ category.name }}{% endblock %}
 
 {% block seo %}
-{%- set _cat_desc = category.description or ('Latest verified ' ~ category.name ~ ' breaking news, analysis, and live coverage from ' ~ site_name ~ '.') -%}
-{%- set _cat_og = site_url ~ url_for('main.og_category_image', slug=category.slug) -%}
+{%- set _is_topic = is_topic_page is defined and is_topic_page -%}
+{%- set _parent = parent_category if (parent_category is defined and parent_category) else category -%}
+{%- set _cat_desc = category.description or ('Latest verified ' ~ category.name ~ ' breaking news, analysis, and reporting from ' ~ site_name ~ '.') -%}
+{%- set _cat_og = (site_url ~ url_for('main.og_topic_image', topic_slug=category.slug)) if _is_topic else (site_url ~ url_for('main.og_category_image', slug=category.slug)) -%}
 <meta name="description" content="{{ _cat_desc }}">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta property="og:site_name" content="{{ site_name }}">
 <meta property="og:type" content="website">
-<meta property="og:title" content="{{ category.name }} News | {{ site_name }}">
+<meta property="og:title" content="{{ category.name }}{% if not _is_topic %} News{% endif %} | {{ site_name }}">
 <meta property="og:description" content="{{ _cat_desc }}">
 <meta property="og:url" content="{{ canonical }}">
 <meta property="og:image" content="{{ _cat_og }}">
@@ -20,14 +22,14 @@
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="en_GB">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{ category.name }} News | {{ site_name }}">
+<meta name="twitter:title" content="{{ category.name }}{% if not _is_topic %} News{% endif %} | {{ site_name }}">
 <meta name="twitter:description" content="{{ _cat_desc }}">
 <meta name="twitter:image" content="{{ _cat_og }}">
 <script type="application/ld+json">
 {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
-    "name": {{ (category.name ~ ' News') | tojson }},
+    "name": {{ category.name | tojson }},
     "description": {{ _cat_desc | tojson }},
     "url": {{ canonical | tojson }},
     "isPartOf": {"@type": "WebSite", "name": {{ site_name | tojson }}, "url": {{ site_url | tojson }}}
@@ -38,34 +40,62 @@
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     "itemListElement": [
-        {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}},
-        {"@type": "ListItem", "position": 2, "name": {{ category.name | tojson }}, "item": {{ canonical | tojson }}}
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}}{% if _is_topic and parent_category %},
+        {"@type": "ListItem", "position": 2, "name": {{ parent_category.name | tojson }}, "item": {{ (site_url ~ url_for('main.category', slug=parent_category.slug)) | tojson }}},
+        {"@type": "ListItem", "position": 3, "name": {{ category.name | tojson }}, "item": {{ canonical | tojson }}}{% else %},
+        {"@type": "ListItem", "position": 2, "name": {{ category.name | tojson }}, "item": {{ canonical | tojson }}}{% endif %}
     ]
 }
 </script>
 {% endblock %}
 
 {% block content %}
+{%- set _is_topic = is_topic_page is defined and is_topic_page -%}
+{%- set _parent = parent_category if (parent_category is defined and parent_category) else category -%}
+{%- set _subtopics = section_subtopics if section_subtopics is defined else [] -%}
 <div class="bbc-sec-page">
 
-    <!-- 1. EXACT BBC SECTION HEADER (Centered NEWS in BBC Red / Serif Section Title in Black + Sub-Nav Bar) -->
+    <!-- 1. EXACT BBC SECTION / TOPIC HEADER (Sub-Topic Bar ONLY — Never Duplicates Top Navbar!) -->
     <header class="bbc-sec-header section-mast">
         <div class="psg-container">
-            <h1 class="bbc-sec-title {% if category.slug == 'news' %}bbc-sec-title--news{% endif %}">
-                {% if category.slug == 'news' %}NEWS{% else %}{{ category.name }}{% endif %}
+            {% if _is_topic and parent_category %}
+            <div class="bbc-topic-eyebrow">
+                <a href="{{ url_for('main.category', slug=parent_category.slug) }}" class="bbc-topic-parent-link">
+                    {{ parent_category.name }}
+                </a>
+                <span class="bbc-topic-sep" aria-hidden="true">&rsaquo;</span>
+                <span class="bbc-topic-tag">Topic</span>
+            </div>
+            {% endif %}
+            <h1 class="bbc-sec-title {% if not _is_topic and category.slug|lower == 'news' %}bbc-sec-title--news{% endif %}">
+                {% if not _is_topic and category.slug|lower == 'news' %}NEWS{% else %}{{ category.name }}{% endif %}
             </h1>
+            {% if category.description %}
+            <p class="bbc-topic-desc">{{ category.description }}</p>
+            {% endif %}
         </div>
-        <nav class="bbc-sec-subnav" aria-label="Section desks">
+
+        {% if _subtopics %}
+        <nav class="bbc-sec-subnav" aria-label="{{ _parent.name }} topics">
             <div class="bbc-sec-subnav-inner">
-                {% for desk in categories %}
-                <a href="{{ url_for('main.category', slug=desk.slug) }}"
-                   class="bbc-sec-subnav-link {% if desk.slug == category.slug %}is-active{% if category.slug == 'news' %} is-active--news{% endif %}{% endif %}"
-                   {% if desk.slug == category.slug %}aria-current="page"{% endif %}>
-                    {{ desk.name }}
+                {% if _parent %}
+                <a href="{{ url_for('main.category', slug=_parent.slug) }}"
+                   class="bbc-sec-subnav-link {% if not _is_topic %}is-active{% if _parent.slug|lower == 'news' %} is-active--news{% endif %}{% endif %}"
+                   {% if not _is_topic %}aria-current="page"{% endif %}>
+                    All {{ _parent.name }}
+                </a>
+                {% endif %}
+                {% for sub in _subtopics %}
+                {% set _sub_active = _is_topic and active_topic and active_topic.slug == sub.slug %}
+                <a href="{{ url_for('main.topic', topic_slug=sub.slug) }}"
+                   class="bbc-sec-subnav-link {% if _sub_active %}is-active{% if _parent and _parent.slug|lower == 'news' %} is-active--news{% endif %}{% endif %}"
+                   {% if _sub_active %}aria-current="page"{% endif %}>
+                    {{ sub.name }}
                 </a>
                 {% endfor %}
             </div>
         </nav>
+        {% endif %}
     </header>
 
     <div class="psg-container bbc-sec-container">
@@ -77,6 +107,9 @@
             <!-- Left Column (1fr): Lead Headline, Summary & Timestamp | Desk -->
             <div class="bbc-cat-hero-text">
                 <a href="{{ url_for('main.article', slug=lead.slug) }}" class="bbc-cat-lead-link">
+                    {% if lead.is_active_breaking %}
+                    <span class="bbc-breaking-badge">Breaking</span>
+                    {% endif %}
                     <h2 class="bbc-cat-lead-title">
                         {{ lead.title }}
                     </h2>
@@ -115,8 +148,14 @@
                             {% else %}
                             <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                             {% endif %}
+                            {% if art.has_video %}
+                            <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                            {% endif %}
                         </div>
                         <div class="bbc-cat-side-copy">
+                            {% if art.is_active_breaking %}
+                            <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                            {% endif %}
                             <h3 class="bbc-cat-side-title">{{ art.title }}</h3>
                             {% if loop.first %}
                             <p class="bbc-cat-side-summary">{{ art.get_excerpt(115) | safe }}</p>
@@ -148,8 +187,14 @@
                             {% else %}
                             <div class="bbc-cat-img-placeholder"><span>PSG</span></div>
                             {% endif %}
+                            {% if art.has_video %}
+                            <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                            {% endif %}
                         </div>
                         <div class="bbc-cat-card-body">
+                            {% if art.is_active_breaking %}
+                            <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                            {% endif %}
                             <h3 class="bbc-cat-card-title">{{ art.title }}</h3>
                             <p class="bbc-cat-card-summary">{{ art.get_excerpt(120) | safe }}</p>
                             <div class="bbc-meta-line">
@@ -188,7 +233,7 @@
         {% if total_pages > 1 %}
         <nav class="bbc-pagination" aria-label="{{ category.name }} pages">
             {% if page > 1 %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.category', slug=category.slug, page=page - 1) }}" aria-label="Previous page">
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=page - 1) if _is_topic else url_for('main.category', slug=category.slug, page=page - 1) }}" aria-label="Previous page">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
             </a>
             {% else %}
@@ -201,7 +246,7 @@
                 {% for pnum in range(1, total_pages + 1) %}
                     {% if pnum == 1 or pnum == total_pages or (pnum >= page - 2 and pnum <= page + 2) %}
                     <a class="bbc-page-btn {% if pnum == page %}is-active{% endif %}"
-                       href="{{ url_for('main.category', slug=category.slug, page=pnum) }}"
+                       href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=pnum) if _is_topic else url_for('main.category', slug=category.slug, page=pnum) }}"
                        {% if pnum == page %}aria-current="page"{% endif %}>{{ pnum }}</a>
                     {% elif pnum == page - 3 or pnum == page + 3 %}
                     <span class="bbc-page-ellipsis" aria-hidden="true">&hellip;</span>
@@ -212,7 +257,7 @@
             <span class="bbc-page-mobile-label">Page {{ page }} of {{ total_pages }}</span>
 
             {% if has_more %}
-            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.category', slug=category.slug, page=page + 1) }}" aria-label="Next page">
+            <a class="bbc-page-btn bbc-page-btn--arrow" href="{{ url_for('main.topic', topic_slug=active_topic.slug, page=page + 1) if _is_topic else url_for('main.category', slug=category.slug, page=page + 1) }}" aria-label="Next page">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
             </a>
             {% else %}

@@ -6,6 +6,9 @@
     </div>
     <a href="{{ url_for('main.article', slug=article.slug) }}" class="bbc-feed-link">
         <div class="bbc-feed-copy">
+            {% if article.is_active_breaking %}
+            <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+            {% endif %}
             <h3 class="bbc-feed-headline">{{ article.title }}</h3>
             <p class="bbc-feed-summary">{{ article.get_excerpt(145) | safe }}</p>
             <div class="bbc-meta-line bbc-feed-mobile-meta">

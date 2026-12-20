@@ -31,6 +31,9 @@
                                 {% endif %}
                             </div>
                             <div class="ed-bbc-side-body">
+                                {% if story.is_active_breaking %}
+                                <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                                {% endif %}
                                 <h2 class="ed-bbc-side-headline">{{ story.title }}</h2>
                                 <p class="ed-bbc-side-deck">{{ story.get_excerpt(115) | safe }}</p>
                                 <div class="ed-meta-line">
@@ -65,6 +68,9 @@
                                 {% endif %}
                             </div>
                             <div class="ed-lead-body">
+                                {% if lead.is_active_breaking %}
+                                <span class="bbc-breaking-badge">Breaking</span>
+                                {% endif %}
                                 <h1 class="ed-lead-headline">{{ lead.title }}</h1>
                                 <p class="ed-lead-excerpt">{{ lead.get_excerpt(215) | safe }}</p>
                                 <div class="ed-meta-line">
@@ -117,6 +123,9 @@
                             <li class="ed-wire-item">
                                 <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-wire-link ed-wire-link--media">
                                     <div class="ed-wire-content">
+                                        {% if story.is_active_breaking %}
+                                        <span class="bbc-breaking-badge bbc-breaking-badge--xs">Breaking</span>
+                                        {% endif %}
                                         <h3 class="ed-wire-headline">{{ story.title }}</h3>
                                         {% if loop.index <= 2 %}
                                         <p class="ed-wire-deck">{{ story.get_excerpt(88) | safe }}</p>
@@ -149,6 +158,9 @@
                                 <a href="{{ url_for('main.article', slug=story.slug) }}" class="ed-ranked-link ed-ranked-link--media">
                                     <span class="ed-rank-num">{{ loop.index }}</span>
                                     <div class="ed-ranked-body">
+                                        {% if story.is_active_breaking %}
+                                        <span class="bbc-breaking-badge bbc-breaking-badge--xs">Breaking</span>
+                                        {% endif %}
                                         <h3 class="ed-wire-headline">{{ story.title }}</h3>
                                         <div class="ed-wire-meta">
                                             {% if story.category %}
@@ -180,6 +192,20 @@
 
     <!-- ==================== BEYOND-BBC: DAILY AUDIO HEADLINES BRIEFING STRIP ==================== -->
     {% include 'partials/briefing.html' %}
+
+    <!-- ==================== BBC MONOCHROME EXPLORE TOPICS QUICK-JUMP BAR ==================== -->
+    {% if homepage_topics %}
+    <nav class="ed-topics-bar" aria-label="Explore news topics">
+        <div class="psg-container ed-topics-inner">
+            <span class="ed-topics-label">Explore Topics</span>
+            <div class="ed-topics-list">
+                {% for topic_item in homepage_topics %}
+                <a href="{{ url_for('main.topic', topic_slug=topic_item.slug) }}" class="ed-topic-pill">{{ topic_item.name }}</a>
+                {% endfor %}
+            </div>
+        </div>
+    </nav>
+    {% endif %}
 
     <!-- ==================== EXACT BBC SIGNATURE 2-COLUMN "ONLY FROM PSG GLOBAL MEDIA" ==================== -->
     {% if only_from_psg %}
@@ -239,8 +265,14 @@
                             {% else %}
                             <div class="ed-media-placeholder"></div>
                             {% endif %}
+                            {% if article.has_video %}
+                            <span class="bbc-video-pill" aria-label="Contains video"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                            {% endif %}
                         </div>
                         <div class="ed-card-body">
+                            {% if article.is_active_breaking %}
+                            <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                            {% endif %}
                             <h3 class="ed-card-headline">{{ article.title }}</h3>
                             <p class="ed-card-excerpt">{{ article.get_excerpt(105) | safe }}</p>
                             <div class="ed-meta-line">
@@ -325,6 +357,49 @@
                     {% endfor %}
                 </div>
                 {% endif %}
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- ==================== BBC WATCH — BROADCAST VIDEO REPORTS STRIP ==================== -->
+    {% if video_stories %}
+    <section class="ed-band ed-watch-band" aria-label="Watch video reports" data-reveal>
+        <div class="psg-container">
+            <div class="ed-band-head ed-watch-head">
+                <h2 class="ed-band-title">
+                    <a href="{{ url_for('main.category', slug='videos') }}">Watch <span class="ed-chevron" aria-hidden="true">&rsaquo;</span></a>
+                </h2>
+                <a href="{{ url_for('main.category', slug='videos') }}" class="ed-watch-all-link">All Videos &rsaquo;</a>
+            </div>
+            <div class="ed-grid-4" data-stagger>
+                {% for vid in video_stories %}
+                <article class="ed-card ed-watch-card">
+                    <a href="{{ url_for('main.article', slug=vid.slug) }}" class="ed-card-link">
+                        <div class="ed-card-media ed-watch-media">
+                            {% if vid.featured_image %}
+                            <img src="{{ vid.featured_image }}" data-psg-cover="{{ vid.featured_image|cover_image_badge }}" alt="{{ vid.featured_image_alt or vid.title }}" loading="lazy">
+                            {% else %}
+                            <div class="ed-media-placeholder"></div>
+                            {% endif %}
+                            <span class="bbc-video-pill" aria-label="Video report"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg> Video</span>
+                        </div>
+                        <div class="ed-card-body">
+                            {% if vid.is_active_breaking %}
+                            <span class="bbc-breaking-badge bbc-breaking-badge--sm">Breaking</span>
+                            {% endif %}
+                            <h3 class="ed-card-headline">{{ vid.title }}</h3>
+                            <div class="ed-meta-line">
+                                <span>{{ vid.published_at|timeago }}</span>
+                                {% if vid.category %}
+                                <span class="ed-meta-sep">|</span>
+                                <span class="ed-meta-desk">{{ vid.category.name }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </a>
+                </article>
+                {% endfor %}
             </div>
         </div>
     </section>

@@ -302,10 +302,66 @@ def _parse_pub_ts(pub_str: str) -> float:
         return 0.0
 
 
+_FLAGSHIP_LEAD_OUTLETS = (
+    "bbc", "cnn", "al jazeera", "sky news", "reuters", "associated press", "the guardian",
+    "channels", "punch", "premium times", "vanguard", "arise news", "thisday", "daily trust",
+    "leadership", "businessday",
+)
+
+
+def _annotate_flagship_lead_signals(items: list[dict], now_ts: float | None = None) -> None:
+    """
+    BBC/CNN/Nigeria Flagship Lead Radar:
+    1) Detects cross-outlet breaking consensus when 2+ distinct wires lead with the same event.
+    2) Flags fresh #1 lead stories (feed_rank == 0) from BBC, CNN, Al Jazeera, Channels TV,
+       Punch, Premium Times, Vanguard, Arise News, etc. as `is_flagship_lead = True`.
+    """
+    now = now_ts if now_ts is not None else time.time()
+    tok_cache: list[tuple[dict, set[str], str, float]] = []
+    for it in items:
+        title = (it.get("title") or "").strip()
+        src = (it.get("source_name") or "").strip()
+        pub_ts = float(it.get("published_ts") or 0.0)
+        if pub_ts <= 0.0 and it.get("published"):
+            pub_ts = _parse_pub_ts(it.get("published", ""))
+            it["published_ts"] = pub_ts
+        age_hrs = max(0.0, (now - pub_ts) / 3600.0) if pub_ts > 0.0 else 4.0
+        toks = _title_tokens(title)
+        tok_cache.append((it, toks, src, age_hrs))
+
+    for i, (it, toks, src, age_hrs) in enumerate(tok_cache):
+        consensus_sources = {src} if src else set()
+        if len(toks) >= 3 and age_hrs <= 16.0:
+            for j, (other, o_toks, o_src, o_age) in enumerate(tok_cache):
+                if i == j or not o_src or o_src == src or o_age > 18.0 or len(o_toks) < 3:
+                    continue
+                overlap = len(toks & o_toks)
+                min_len = min(len(toks), len(o_toks))
+                if overlap >= 3 and (overlap / max(1, min_len)) >= 0.45:
+                    consensus_sources.add(o_src)
+
+        consensus_count = len(consensus_sources)
+        it["consensus_count"] = consensus_count
+        it["consensus_outlets"] = sorted(consensus_sources)
+
+        src_low = src.lower()
+        is_flagship_wire = any(sig in src_low for sig in _FLAGSHIP_LEAD_OUTLETS)
+        rank = int(it.get("feed_rank", 4))
+        text_low = f"{it.get('title', '')} {it.get('description', '')[:160]}".lower()
+        has_break_kw = any(w in text_low for w in _BREAKING_SIGNAL_WORDS)
+
+        is_flagship_lead = (
+            (consensus_count >= 2 and age_hrs <= 12.0)
+            or (is_flagship_wire and rank == 0 and age_hrs <= 8.0)
+            or (is_flagship_wire and rank <= 1 and has_break_kw and age_hrs <= 10.0)
+        )
+        it["is_flagship_lead"] = bool(is_flagship_lead)
+
+
 def _score_candidate_priority(item: dict, now_ts: float | None = None) -> float:
     """
     Rank wire candidates so the FRESHEST, HIGHEST-IMPACT top news ALWAYS comes first,
-    and older or minor/fluff stories only surface after top breaking & recent news is covered.
+    prioritizing cross-outlet breaking consensus and #1 leads from BBC, CNN, and top Nigerian desks.
     """
     now = now_ts if now_ts is not None else time.time()
     pub_ts = float(item.get("published_ts") or 0.0)
@@ -334,7 +390,7 @@ def _score_candidate_priority(item: dict, now_ts: float | None = None) -> float:
     # 2. Publisher top-slot rank (publishers place their biggest story at rank 0–1)
     rank = int(item.get("feed_rank", 4))
     if rank == 0:
-        score += 14.0
+        score += 16.0
     elif rank == 1:
         score += 9.0
     elif rank == 2:
@@ -348,6 +404,13 @@ def _score_candidate_priority(item: dict, now_ts: float | None = None) -> float:
         score += 14.0
     elif any(k in src_low for k in ("notjustok", "complete sports", "techcabal", "techcrunch")):
         score -= 4.0
+
+    # 3b. Flagship Lead Radar & Multi-Outlet Breaking Consensus boost!
+    consensus_count = int(item.get("consensus_count") or 1)
+    if consensus_count >= 2:
+        score += min(50.0, 32.0 + (consensus_count - 2) * 10.0)
+    if item.get("is_flagship_lead"):
+        score += 18.0
 
     # 4. Headline & summary hard-news vs fluff signals
     text_low = f"{item.get('title', '')} {item.get('description', '')[:180]}".lower()
@@ -1199,11 +1262,15 @@ def _resolve_placement(
     site_ctx: dict | None = None,
     published_ts: float = 0.0,
     has_image: bool = True,
+    is_flagship_lead: bool = False,
+    consensus_count: int = 1,
 ) -> tuple[str, int, bool, bool, bool, datetime | None]:
     """
-    Compute final placement tier, score, and Article flags with live front-page awareness:
-    - Breaking News (84-100): fresh (<14h) high-impact crises/shocks (up to 2 per batch)
-    - Hero Lead & Left Hero Pair (74-83): major fresh front-page stories (auto-refreshes stale hero!)
+    Compute final placement tier, score, and Article flags with live front-page awareness
+    & BBC/CNN/Nigeria Flagship Lead Radar:
+    - Breaking News (84-100): fresh (<14h) high-impact crises or multi-outlet breaking consensus
+    - Hero Lead & Left Hero Pair (74-83): major fresh flagship leads from BBC/CNN/Nigeria wires
+      (automatically rotates Center Hero Lead whenever a newer lead arrives!)
     - Only from PSG Global Media (content_type='feature'/'article'/'opinion')
     - Must Read & Spotlight (64-73): high-interest dark band
     - Standard (1-63): Latest right-rail wire & desk grids
@@ -1231,13 +1298,24 @@ def _resolve_placement(
         tier = "standard"
     else:
         raw_tier = str(ai_doc.get("placement") or "standard").strip().lower()
-        # Deterministic breaking safeguard: genuinely urgent fresh breaking stories promote cleanly
+        # 1. Cross-outlet breaking consensus (2+ major wires leading with the same fresh story!)
         if (
+            is_fresh
+            and consensus_count >= 2
+            and has_image
+            and breaking_already_in_batch < 2
+            and (has_urgent_signal or score >= 76 or raw_tier in ("breaking", "hero_lead"))
+        ):
+            tier = "breaking"
+            score = max(score, 90)
+        # 2. Deterministic breaking safeguard: genuinely urgent fresh breaking stories promote cleanly
+        elif (
             is_fresh
             and has_urgent_signal
             and breaking_already_in_batch < 2
             and (
                 (raw_tier == "breaking" and score >= brk_thresh - 2)
+                or (is_flagship_lead and score >= 78)
                 or (score >= 82 and int(ctx.get("active_breaking_count", 0)) < 2)
             )
         ):
@@ -1245,6 +1323,10 @@ def _resolve_placement(
             score = max(score, 86)
         elif raw_tier == "breaking" and score >= brk_thresh and breaking_already_in_batch < 2 and is_fresh:
             tier = "breaking"
+        # 3. Fresh #1 Flagship Lead from BBC, CNN, Al Jazeera, Channels TV, Punch, Premium Times, etc.
+        elif is_fresh and is_flagship_lead and has_image and score >= 68:
+            tier = "hero_lead"
+            score = max(score, 80)
         elif (raw_tier in ("breaking", "hero_lead")) and score >= hero_thresh:
             tier = "hero_lead"
         elif is_fresh and has_image and ctx.get("hero_needs_refresh") and score >= 70:
@@ -1264,7 +1346,7 @@ def _resolve_placement(
     if tier == "breaking":
         is_breaking = True
         is_featured = True
-        hrs = max(3, min(12, int(ai_doc.get("breaking_hours") or 6)))
+        hrs = max(3, min(10, int(ai_doc.get("breaking_hours") or 6)))
         breaking_until = now + timedelta(hours=hrs)
     elif tier == "hero_lead":
         is_featured = True
@@ -1274,7 +1356,44 @@ def _resolve_placement(
     return tier, score, is_featured, is_editors_pick, is_breaking, breaking_until
 
 
-def _enforce_breaking_cap(max_active_breaking: int = 4):
+def _rotate_center_lead(new_article_id: int, new_tier: str) -> int:
+    """
+    Automatic Center Lead Rotation:
+    When a brand-new `breaking` or flagship `hero_lead` publishes, step down older
+    breaking alerts (>2.5h old, or >1.5h when a new breaking alert takes over) from
+    `is_breaking=True` while preserving `is_featured=True`. That guarantees the brand-new
+    lead immediately commands Center Stage while the previous lead moves gracefully into
+    Left Hero Card #1!
+    """
+    from app.models.article import Article
+
+    if new_tier not in ("breaking", "hero_lead"):
+        return 0
+
+    now = datetime.now(timezone.utc)
+    cutoff_hours = 1.5 if new_tier == "breaking" else 2.5
+    rotate_cut = now - timedelta(hours=cutoff_hours)
+
+    older_breaking = (
+        Article.query
+        .filter(
+            Article.id != new_article_id,
+            Article.status == "published",
+            Article.is_breaking == True,
+            Article.published_at <= rotate_cut,
+        )
+        .all()
+    )
+    rotated = 0
+    for old_art in older_breaking:
+        old_art.is_breaking = False
+        old_art.breaking_until = None
+        old_art.is_featured = True
+        rotated += 1
+    return rotated
+
+
+def _enforce_breaking_cap(max_active_breaking: int = 3):
     """Keep the breaking news ticker sharp by expiring surplus or stale (>18h) breaking flags."""
     from app.models.article import Article
 
@@ -1296,15 +1415,23 @@ def _enforce_breaking_cap(max_active_breaking: int = 4):
         for old_art in active[max_active_breaking:]:
             old_art.is_breaking = False
             old_art.breaking_until = None
+            old_art.is_featured = True
 
 
 _DESK_KEYWORDS = {
-    "politics": ("president", "senate", "governor", "minister", "election", "parliament", "congress", "tinubu", "pdp", "apc", "nato", "diplomat", "white house", "downing street", "lawmaker", "bill", "cabinet"),
-    "business": ("bank", "cbn", "economy", "market", "stock", "inflation", "naira", "dollar", "oil", "nnpc", "trade", "tariff", "revenue", "billion", "million", "gdp", "investment", "company", "shares", "central bank"),
-    "sports": ("football", "premier league", "champions league", "super eagles", "afcon", "fifa", "arsenal", "chelsea", "manchester", "liverpool", "goal", "match", "coach", "tournament", "nba", "tennis", "cricket", "darts", "boxing"),
-    "technology": ("ai", "artificial intelligence", "tech", "apple", "google", "microsoft", "meta", "openai", "cyber", "software", "chip", "smartphone", "startup", "crypto", "blockchain", "space", "nasa", "robot"),
-    "entertainment": ("music", "afrobeats", "nollywood", "film", "movie", "actor", "actress", "album", "grammy", "concert", "celebrity", "festival", "netflix", "art", "culture", "fashion"),
-    "world": ("ukraine", "russia", "gaza", "israel", "china", "europe", "uk", "united states", "un ", "united nations", "middle east", "iran", "france", "germany", "sudan", "congo", "africa"),
+    "politics": ("president", "senate", "governor", "minister", "election", "parliament", "congress", "tinubu", "pdp", "apc", "nato", "diplomat", "white house", "downing street", "lawmaker", "bill", "cabinet", "inec"),
+    "business": ("bank", "cbn", "economy", "market", "stock", "inflation", "naira", "dollar", "oil", "nnpc", "trade", "tariff", "revenue", "billion", "million", "gdp", "investment", "company", "shares", "central bank", "dangote"),
+    "sports": ("football", "premier league", "champions league", "super eagles", "afcon", "fifa", "arsenal", "chelsea", "manchester", "liverpool", "goal", "match", "coach", "tournament", "nba", "tennis", "cricket", "boxing"),
+    "technology": ("ai", "artificial intelligence", "tech", "apple", "google", "microsoft", "meta", "openai", "anthropic", "cyber", "software", "chip", "smartphone", "startup", "crypto", "blockchain", "robot", "telecom"),
+    "entertainment": ("music", "afrobeats", "nollywood", "film", "movie", "actor", "actress", "album", "grammy", "concert", "celebrity", "festival", "netflix", "premiere", "box office"),
+    "world": ("ukraine", "russia", "gaza", "israel", "china", "europe", "uk", "united states", "un ", "united nations", "middle east", "iran", "france", "germany", "trump", "canada"),
+    "africa": ("africa", "african", "kenya", "uganda", "ghana", "south africa", "chad", "sudan", "congo", "ecowas", "ethiopia", "rwanda", "tanzania", "senegal"),
+    "culture": ("culture", "art", "heritage", "museum", "theatre", "literature", "book", "author", "indigenous", "tradition", "gallery"),
+    "earth": ("climate", "environment", "weather", "flood", "storm", "carbon", "emissions", "wildfire", "compost", "landfill", "wildlife", "solar", "renewable"),
+    "security": ("military", "army", "troops", "police", "efcc", "arrest", "kidnap", "abduct", "terror", "insurgent", "bandit", "defence", "crime"),
+    "health": ("health", "hospital", "doctor", "cancer", "vaccine", "fda", "nafdac", "medical", "disease", "patient", "clinic", "mental health"),
+    "science": ("science", "scientist", "nasa", "space", "satellite", "research", "discovery", "genetics", "mars", "astronomy"),
+    "travel": ("travel", "airline", "flight", "airport", "aviation", "tourism", "hotel", "visa", "destination"),
 }
 
 
@@ -1500,10 +1627,24 @@ def _fine_tune_story(
         "}"
     )
 
+    lead_signal_lines = []
+    consensus_cnt = int(story.get("consensus_count") or 1)
+    consensus_outlets = story.get("consensus_outlets") or []
+    if consensus_cnt >= 2:
+        lead_signal_lines.append(
+            f"MULTI-OUTLET BREAKING CONSENSUS ({consensus_cnt} major wires leading with this event simultaneously: {', '.join(consensus_outlets[:4])}) — strongly consider 'breaking' or 'hero_lead' to take Center Stage!"
+        )
+    elif story.get("is_flagship_lead"):
+        lead_signal_lines.append(
+            f"FLAGSHIP #1 LEAD STORY on {source_name} — strongly consider 'hero_lead' or 'breaking' so PSG Global Media leads with the biggest story right now!"
+        )
+    lead_signal_block = ("\nWire Lead Radar: " + " ".join(lead_signal_lines)) if lead_signal_lines else ""
+
     user_prompt = (
         f"Source Desk: {source_name} ({source_region.upper()})\n"
         f"Original Headline: {story.get('title', '')}\n"
-        f"Has Embedded Broadcast Video: {'YES' if story.get('video_url') else 'NO'}\n\n"
+        f"Has Embedded Broadcast Video: {'YES' if story.get('video_url') else 'NO'}"
+        f"{lead_signal_block}\n\n"
         f"CLEANED SOURCE REPORT (rewrite richly in PSG Global Media's own BBC voice):\n{source_text[:7800]}"
     )
 
@@ -1707,6 +1848,8 @@ def _persist_generated_story(
         site_ctx=site_ctx,
         published_ts=published_ts,
         has_image=bool(hero_img),
+        is_flagship_lead=bool(details.get("is_flagship_lead")),
+        consensus_count=int(details.get("consensus_count") or 1),
     )
 
     # Clean subtitle & guarantee mistake-free, zero-duplicate 'At a glance'
@@ -1759,8 +1902,10 @@ def _persist_generated_story(
     db.session.add(article)
     db.session.flush()
 
-    if auto_publish and is_breaking:
-        _enforce_breaking_cap(4)
+    if auto_publish and tier in ("breaking", "hero_lead") and not review_note:
+        _rotate_center_lead(article.id, tier)
+    if auto_publish and is_breaking and not review_note:
+        _enforce_breaking_cap(3)
 
     media_label = " + ".join(media_tags) if media_tags else "text"
     reason = str(ai_doc.get("placement_reason") or f"Placed in {tier} ({cat_obj.name if cat_obj else 'News'})").strip()[:260]
@@ -1929,6 +2074,7 @@ def _rank_and_interleave_candidates(
     balancing Nigeria + Global top stories while keeping diversity across outlets.
     """
     now_ts = time.time()
+    _annotate_flagship_lead_signals(raw_items, now_ts=now_ts)
     scored = []
     for it in raw_items:
         u = (it.get("url") or "").strip()
@@ -2557,6 +2703,11 @@ def _prepare_story_payload(
     min_words_needed = 35 if details.get("video_url") else 55
     if extracted_words < min_words_needed:
         raise ValueError("Source page had no readable article text (likely a login wall or stub).")
+
+    details["is_flagship_lead"] = bool(item.get("is_flagship_lead"))
+    details["consensus_count"] = int(item.get("consensus_count") or 1)
+    details["consensus_outlets"] = list(item.get("consensus_outlets") or [])
+    details["feed_rank"] = int(item.get("feed_rank", 4))
 
     ai_doc, used_model = _fine_tune_story(
         details,

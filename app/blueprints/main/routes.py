@@ -294,6 +294,26 @@ def index():
         spotlight_stories.extend(extra_spot)
         exclude.extend([a.id for a in extra_spot])
 
+    # 8b. "WATCH — VIDEO REPORTS" — BBC broadcast video showcase strip (up to 4 distinct stories with embedded video)
+    from sqlalchemy import cast as _sa_cast, Text as _sa_Text
+    videos_cat = Category.query.filter(Category.slug.ilike('videos')).first()
+    video_conds = [
+        _sa_cast(Article.content_blocks, _sa_Text).ilike('%"type": "video"%'),
+        _sa_cast(Article.content_blocks, _sa_Text).ilike('%"type":"video"%'),
+    ]
+    if videos_cat is not None:
+        video_conds.append(Article.category_id == videos_cat.id)
+    video_stories = (
+        Article.query
+        .filter(Article.status == 'published')
+        .filter(or_(*video_conds))
+        .filter(~Article.id.in_(exclude) if exclude else True)
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(4)
+        .all()
+    )
+    exclude.extend([a.id for a in video_stories])
+
     # 9. Category desk sections (strictly excluding every article already displayed above — ZERO repetition!)
     category_sections = []
     all_categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
@@ -334,6 +354,7 @@ def index():
         spotlight_title=spotlight_title,
         spotlight_link=spotlight_link,
         spotlight_stories=spotlight_stories,
+        video_stories=video_stories,
         matrix_sections=matrix_sections,
         feature_sections=feature_sections,
         category_sections=category_sections,
@@ -434,13 +455,20 @@ def article(slug):
 @main_bp.route('/category/<slug>')
 def category(slug):
     """BBC-exact Category / Section page: 1:2:1 hero, 4-col grid, horizontal Latest feed & square pagination."""
-    category = Category.query.filter_by(slug=slug).first_or_404()
+    from sqlalchemy import cast, or_, Text
+    from app.utils.topics import CATEGORY_FALLBACK_KEYWORDS, get_subtopics_for_category
+
+    category = Category.query.filter(Category.slug.ilike(slug)).first()
+    if category is None and (slug or '').lower() == 'education':
+        category = Category.query.filter(Category.slug.ilike('Educational')).first()
+    if category is None:
+        abort(404)
 
     page = max(1, request.args.get('page', 1, type=int))
     per_page = 14
+    slug_l = (category.slug or '').lower()
 
-    if category.slug == 'videos':
-        from sqlalchemy import cast, or_, Text
+    if slug_l == 'videos':
         articles_query = (
             Article.query
             .filter(Article.status == 'published')
@@ -465,10 +493,26 @@ def category(slug):
 
     # For the flagship BBC-style NEWS hub, aggregate all published news dispatches across desks
     # whenever direct 'news'-only rows are sparse so /category/news always renders a full BBC front.
-    if category.slug == 'news' and total < 10:
+    if slug_l == 'news' and total < 10:
         articles_query = (
             Article.query
             .filter(Article.status == 'published')
+            .order_by(Article.published_at.desc(), Article.id.desc())
+        )
+        total = articles_query.count()
+    elif total < 6 and slug_l in CATEGORY_FALLBACK_KEYWORDS:
+        kw_conds = [Article.category_id == category.id]
+        for kw in CATEGORY_FALLBACK_KEYWORDS[slug_l]:
+            pat = f'%{kw}%'
+            kw_conds.append(Article.title.ilike(pat))
+            kw_conds.append(Article.subtitle.ilike(pat))
+            kw_conds.append(Article.searchable_text.ilike(pat))
+        if slug_l == 'opinion':
+            kw_conds.append(Article.content_type.in_(['opinion', 'feature', 'article']))
+        articles_query = (
+            Article.query
+            .filter(Article.status == 'published')
+            .filter(or_(*kw_conds))
             .order_by(Article.published_at.desc(), Article.id.desc())
         )
         total = articles_query.count()
@@ -490,6 +534,7 @@ def category(slug):
 
     total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
     has_more = (page * per_page) < total
+    section_subtopics = get_subtopics_for_category(category.slug)
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         from flask import render_template as rt
@@ -499,6 +544,10 @@ def category(slug):
     return render_template(
         'category.html',
         category=category,
+        parent_category=category,
+        section_subtopics=section_subtopics,
+        active_topic=None,
+        is_topic_page=False,
         lead=lead,
         hero_right=hero_right,
         grid_four=grid_four,
@@ -509,6 +558,79 @@ def category(slug):
         total_pages=total_pages,
         has_more=has_more,
         total=total
+    )
+
+
+@main_bp.route('/topic/<topic_slug>')
+def topic(topic_slug):
+    """BBC-exact Topic front (/topic/<slug>): full 1:2:1 category layout with topic title at top and ZERO search box."""
+    from types import SimpleNamespace
+    from app.utils.topics import (
+        get_subtopics_for_category,
+        get_topic_by_slug,
+        query_articles_for_topic,
+    )
+
+    topic_obj = get_topic_by_slug(topic_slug)
+    if not topic_obj:
+        abort(404)
+
+    parent_cat = Category.query.filter(Category.slug.ilike(topic_obj['parent'])).first()
+    page = max(1, request.args.get('page', 1, type=int))
+    per_page = 14
+
+    articles, total = query_articles_for_topic(
+        topic_obj,
+        parent_category=parent_cat,
+        page=page,
+        per_page=per_page,
+    )
+
+    if page == 1 and articles:
+        lead = articles[0]
+        hero_right = articles[1:4]
+        grid_four = articles[4:8]
+        latest_feed = articles[8:]
+        grid_articles = articles[1:]
+    else:
+        lead = None
+        hero_right = []
+        grid_four = []
+        latest_feed = articles
+        grid_articles = articles
+
+    total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
+    has_more = (page * per_page) < total
+    parent_slug = parent_cat.slug if parent_cat else topic_obj['parent']
+    section_subtopics = get_subtopics_for_category(parent_slug)
+
+    topic_as_category = SimpleNamespace(
+        name=topic_obj['name'],
+        slug=topic_obj['slug'],
+        description=topic_obj['desc'],
+    )
+
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        from flask import render_template as rt
+        return rt('partials/category_grid_items.html', articles=articles, category=topic_as_category)
+
+    return render_template(
+        'category.html',
+        category=topic_as_category,
+        parent_category=parent_cat,
+        section_subtopics=section_subtopics,
+        active_topic=topic_obj,
+        is_topic_page=True,
+        lead=lead,
+        hero_right=hero_right,
+        grid_four=grid_four,
+        latest_feed=latest_feed,
+        articles=grid_articles,
+        page=page,
+        per_page=per_page,
+        total_pages=total_pages,
+        has_more=has_more,
+        total=total,
     )
 
 
@@ -563,6 +685,14 @@ def sitemap():
             'loc': f'{site_url}/category/{cat.slug}',
             'changefreq': 'daily',
             'priority': '0.7'
+        })
+
+    from app.utils.topics import TOPIC_BY_SLUG
+    for t_slug in TOPIC_BY_SLUG:
+        pages.append({
+            'loc': f'{site_url}/topic/{t_slug}',
+            'changefreq': 'daily',
+            'priority': '0.65'
         })
 
     for path in ('about-us', 'contact', 'editorial-policy', 'corrections', 'subscribe'):
@@ -920,7 +1050,7 @@ def og_category_image(slug):
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
 
-    cat = Category.query.filter_by(slug=slug).first_or_404()
+    cat = Category.query.filter(Category.slug.ilike(slug)).first_or_404()
     settings = SiteSetting.get_all()
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     lead = (
@@ -942,6 +1072,42 @@ def og_category_image(slug):
         domain=domain,
         style=style,
         article_id=cat.id,
+    )
+    resp = make_response(png_bytes)
+    resp.headers['Content-Type'] = 'image/png'
+    resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
+    return resp
+
+
+@main_bp.route('/og/topic/<topic_slug>.png')
+def og_topic_image(topic_slug):
+    """Dynamic 1200x630 PNG OpenGraph social card for any BBC-style topic front."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.og_image import render_article_og_card
+    from app.utils.topics import get_topic_by_slug, query_articles_for_topic
+
+    topic_obj = get_topic_by_slug(topic_slug)
+    if not topic_obj:
+        abort(404)
+    parent_cat = Category.query.filter(Category.slug.ilike(topic_obj['parent'])).first()
+    articles, _ = query_articles_for_topic(topic_obj, parent_category=parent_cat, page=1, per_page=1)
+    lead = articles[0] if articles else None
+
+    settings = SiteSetting.get_all()
+    domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+    style = (request.args.get('style') or settings.get('og_card_style') or 'cyber-dark').strip().lower()
+    if style == 'auto':
+        style = 'cyber-dark'
+
+    png_bytes = render_article_og_card(
+        title=f'{topic_obj["name"]} — {settings.get("site_name", "PSG Global Media")}',
+        excerpt=topic_obj.get('desc') or f'Latest {topic_obj["name"]} reporting and analysis.',
+        category_name=topic_obj['name'],
+        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
+        domain=domain,
+        style=style,
+        article_id=abs(hash(topic_slug)) % 97 + 1,
     )
     resp = make_response(png_bytes)
     resp.headers['Content-Type'] = 'image/png'

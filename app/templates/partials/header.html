@@ -1,6 +1,13 @@
 {% from 'partials/brand_logo.html' import psg_logo %}
 {%- set _tel_primary = site_phone_primary | replace(' ', '') | replace('-', '') -%}
-{%- set _active_slug = request.view_args.get('slug') if request.endpoint == 'main.category' and request.view_args else '' -%}
+{%- if request.endpoint == 'main.topic' and parent_category is defined and parent_category -%}
+    {%- set _active_slug = parent_category.slug -%}
+{%- elif request.endpoint == 'main.category' and request.view_args -%}
+    {%- set _active_slug = request.view_args.get('slug', '') -%}
+{%- else -%}
+    {%- set _active_slug = '' -%}
+{%- endif -%}
+{%- set _active_topic_slug = active_topic.slug if (active_topic is defined and active_topic) else '' -%}
 <header class="bbc-header" id="psg-header" role="banner">
 
     <!-- TIER 1: Exact BBC Centered Monochrome Masthead Bar (80px desktop / 54px mobile) -->
@@ -101,8 +108,8 @@
 
             {% for cat in categories[:7] %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}"
-               class="bbc-nav-link {% if _active_slug == cat.slug %}is-active{% if cat.slug == 'news' %} is-active--news{% endif %}{% endif %}"
-               {% if _active_slug == cat.slug %}aria-current="page"{% endif %}>
+               class="bbc-nav-link {% if _active_slug|lower == cat.slug|lower %}is-active{% if cat.slug|lower == 'news' %} is-active--news{% endif %}{% endif %}"
+               {% if _active_slug|lower == cat.slug|lower %}aria-current="page"{% endif %}>
                 {{ cat.name }}
             </a>
             {% endfor %}
@@ -111,8 +118,8 @@
             <span class="bbc-nav-divider" aria-hidden="true"></span>
             {% for cat in categories[7:10] %}
             <a href="{{ url_for('main.category', slug=cat.slug) }}"
-               class="bbc-nav-link {% if _active_slug == cat.slug %}is-active{% endif %}"
-               {% if _active_slug == cat.slug %}aria-current="page"{% endif %}>
+               class="bbc-nav-link {% if _active_slug|lower == cat.slug|lower %}is-active{% endif %}"
+               {% if _active_slug|lower == cat.slug|lower %}aria-current="page"{% endif %}>
                 {{ cat.name }}
             </a>
             {% endfor %}
@@ -129,7 +136,7 @@
                 </button>
                 <div class="psg-dropdown">
                     {% for cat in categories[10:] %}
-                    <a href="{{ url_for('main.category', slug=cat.slug) }}">{{ cat.name }}</a>
+                    <a href="{{ url_for('main.category', slug=cat.slug) }}" class="{% if _active_slug|lower == cat.slug|lower %}is-active{% endif %}">{{ cat.name }}</a>
                     {% endfor %}
                 </div>
             </div>
@@ -157,59 +164,36 @@
                 </button>
             </form>
 
-            <!-- BBC Accordion Section Navigation -->
+            <!-- BBC Accordion Section Navigation — Curated Topic Fronts (/topic/<slug>, NEVER search pages!) -->
             <nav class="bbc-drawer-nav" aria-label="All sections">
                 <a href="{{ url_for('main.index') }}" class="bbc-drawer-link {% if request.endpoint == 'main.index' %}is-active{% endif %}">
                     <span>Home</span>
                 </a>
 
-                {% set expandable_subs = {
-                    'news': [
-                        ('Nigeria & National', url_for('main.search', q='Nigeria')),
-                        ('Politics & Governance', url_for('main.category', slug='politics')),
-                        ('World & Africa', url_for('main.category', slug='world')),
-                        ('Economy & Markets', url_for('main.category', slug='business')),
-                        ('Latest Dispatches', url_for('main.search', q=''))
-                    ],
-                    'business': [
-                        ('Nigerian Markets & CBN', url_for('main.search', q='Nigeria economy')),
-                        ('Global Business', url_for('main.search', q='markets')),
-                        ('Technology & Startups', url_for('main.category', slug='technology'))
-                    ],
-                    'sports': [
-                        ('Nigerian Football', url_for('main.search', q='Super Eagles')),
-                        ('Premier League & Europe', url_for('main.search', q='football')),
-                        ('Global Athletics', url_for('main.search', q='sport'))
-                    ],
-                    'technology': [
-                        ('AI & Innovation', url_for('main.search', q='AI')),
-                        ('Cybersecurity', url_for('main.search', q='cyber')),
-                        ('Science & Climate', url_for('main.search', q='science'))
-                    ],
-                    'entertainment': [
-                        ('Music & Afrobeats', url_for('main.search', q='music')),
-                        ('Film & Culture', url_for('main.search', q='film'))
-                    ]
-                } %}
-
                 {% for cat in categories %}
-                    {% set sub_list = expandable_subs.get(cat.slug) %}
-                    {% set is_cur = (_active_slug == cat.slug) %}
+                    {% set sub_list = section_subtopics_fn(cat.slug) if section_subtopics_fn is defined else [] %}
+                    {% set is_cur = (_active_slug|lower == cat.slug|lower) %}
                     {% if sub_list %}
                     <div class="bbc-drawer-acc {% if is_cur %}is-expanded{% endif %}">
-                        <div class="bbc-drawer-acc-row {% if is_cur %}is-active{% if cat.slug == 'news' %} is-active--news{% endif %}{% endif %}">
+                        <div class="bbc-drawer-acc-row {% if is_cur %}is-active{% if cat.slug|lower == 'news' %} is-active--news{% endif %}{% endif %}">
                             <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-drawer-acc-link">{{ cat.name }}</a>
                             <button type="button"
                                     class="bbc-drawer-acc-toggle"
-                                    aria-label="Expand {{ cat.name }} sub-sections"
+                                    aria-label="Expand {{ cat.name }} topics"
                                     aria-expanded="{{ 'true' if is_cur else 'false' }}">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                             </button>
                         </div>
                         <div class="bbc-drawer-sublist" {% if not is_cur %}hidden{% endif %}>
-                            <a href="{{ url_for('main.category', slug=cat.slug) }}" class="bbc-drawer-sublink bbc-drawer-sublink--all">All {{ cat.name }}</a>
-                            {% for sub_lbl, sub_href in sub_list %}
-                            <a href="{{ sub_href }}" class="bbc-drawer-sublink">{{ sub_lbl }}</a>
+                            <a href="{{ url_for('main.category', slug=cat.slug) }}"
+                               class="bbc-drawer-sublink bbc-drawer-sublink--all {% if is_cur and not _active_topic_slug %}is-active{% endif %}">
+                                All {{ cat.name }}
+                            </a>
+                            {% for sub in sub_list %}
+                            <a href="{{ url_for('main.topic', topic_slug=sub.slug) }}"
+                               class="bbc-drawer-sublink {% if _active_topic_slug == sub.slug %}is-active{% endif %}">
+                                {{ sub.name }}
+                            </a>
                             {% endfor %}
                         </div>
                     </div>

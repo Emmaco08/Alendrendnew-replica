@@ -300,20 +300,20 @@ def build_article_narration_script(article, mode: str = 'full') -> str:
 
 
 def estimate_audio_duration(article, mode: str = 'full') -> int:
-    """Estimate natural two-host studio podcast duration in seconds (~2:30–3:30 for full episodes)."""
+    """Estimate natural two-host studio podcast duration in seconds (~2:30–3:30 for full episodes, ~4:00 for multi-story show)."""
     if mode == 'roundup':
-        return 215
+        return 245
     if mode == 'brief':
         return 115
     body_words = len(build_article_narration_script(article, mode='full').split())
     if body_words >= 450:
-        return 192
+        return 198
     if body_words >= 240:
-        return 168
-    return 145
+        return 172
+    return 148
 
 
-def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int = 14) -> list[dict[str, str]]:
+def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int = 18) -> list[dict[str, str]]:
     host_a = duo['A']['name']
     host_b = duo['B']['name']
     host_a_low, host_b_low = host_a.lower(), host_b.lower()
@@ -366,7 +366,7 @@ def _parse_dialogue_turns(raw_content: str, duo: dict[str, Any], max_turns: int 
     return []
 
 
-def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any], max_tokens: int = 1400, max_turns: int = 14) -> list[dict[str, str]]:
+def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any], max_tokens: int = 1500, max_turns: int = 18) -> list[dict[str, str]]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from app.models.setting import SiteSetting
     from app.utils.ai_newsroom import NVIDIA_BASE_URL, NVIDIA_RECOMMENDED_MODELS, _model_extra_kwargs, get_nvidia_api_key
@@ -394,7 +394,7 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
                 {'role': 'system', 'content': sys_prompt},
                 {'role': 'user', 'content': usr_prompt},
             ],
-            'temperature': 0.72,
+            'temperature': 0.80,
             'max_tokens': max_tokens,
             **_model_extra_kwargs(cand),
         }).encode('utf-8')
@@ -407,17 +407,17 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
                 'Content-Type': 'application/json',
             },
         )
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=16) as resp:
             data = json.loads(resp.read().decode('utf-8'))
         content = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
         return _parse_dialogue_turns(content, duo, max_turns=max_turns)
 
-    # Race both flagship NVIDIA models in parallel: first clean podcast script wins in ~6–10s!
+    # Race both flagship NVIDIA models in parallel: first clean podcast script wins in ~6–12s!
     ex = ThreadPoolExecutor(max_workers=len(race_models))
     futures = [ex.submit(_invoke, cand) for cand in race_models]
     winner: list[dict[str, str]] = []
     try:
-        for fut in as_completed(futures, timeout=16):
+        for fut in as_completed(futures, timeout=18):
             try:
                 turns = fut.result()
                 if turns:
@@ -434,12 +434,12 @@ def _call_fast_podcast_llm(sys_prompt: str, usr_prompt: str, duo: dict[str, Any]
 
 
 _OUTRO_VARIATIONS = [
-    "VARIED OUTRO STYLE: Wrap up warmly and naturally invite listeners who enjoyed this conversation to head over to the Audio section on PSG Global Media to keep listening to more two-host deep dives and our Daily Newsroom Show.",
-    "VARIED OUTRO STYLE: Finish with a friendly co-host exchange and casually mention that if listeners want to keep catching up hands-free while commuting or working, the Audio hub right here on PSG Global Media has plenty more episodes waiting.",
-    "VARIED OUTRO STYLE: Close like real friends wrapping up a lively studio session — invite listeners to drop their own take in the comments or share this episode with their group chat, then sign off warmly.",
-    "VARIED OUTRO STYLE: Wrap up with a quick lighthearted studio remark between the two hosts, recommend checking out the Audio part of the PSG Global Media website for more conversations like this one, and say a crisp goodbye.",
-    "VARIED OUTRO STYLE: End on a sharp, memorable closing reflection on what to watch next, thank listeners for hanging out with PSG Global Media, and point them to the Audio section if they want to keep listening.",
-    "VARIED OUTRO STYLE: Keep the goodbye breezy and authentic — tease that the newsroom will stay on top of every new twist across Nigeria and the world, and remind listeners they can always jump into the PSG Global Media Audio page anytime.",
+    "VARIED OUTRO STYLE: Wrap up with a playful final studio quip between the two hosts and warmly invite listeners who enjoyed the banter to head over to the Audio section on PSG Global Media to keep listening to more two-host deep dives and our Daily Newsroom Show.",
+    "VARIED OUTRO STYLE: Finish with a funny, friendly co-host exchange and casually mention that if listeners want to keep catching up hands-free while commuting, cooking, or stuck in traffic, the Audio hub right here on PSG Global Media has plenty more episodes waiting.",
+    "VARIED OUTRO STYLE: Close like real friends laughing at the end of a studio session — invite listeners to drop their wildest take in the comments or forward this episode to their family group chat, then sign off warmly.",
+    "VARIED OUTRO STYLE: Wrap up with a quick lighthearted studio dare or joke between the two hosts, recommend checking out the Audio part of the PSG Global Media website for more episodes like this one, and say a crisp goodbye.",
+    "VARIED OUTRO STYLE: End on a witty closing prediction on what to watch next, thank listeners for hanging out with PSG Global Media, and point them to the Audio section if they want to keep the studio vibes going.",
+    "VARIED OUTRO STYLE: Keep the goodbye breezy, fun, and authentic — tease that the newsroom will stay on top of every new twist across Nigeria and the world, and remind listeners they can jump into the PSG Global Media Audio page anytime.",
 ]
 
 
@@ -449,7 +449,7 @@ def _pick_outro_direction(seed_key: str) -> str:
 
 
 def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
-    """Warm, human-style two-host fallback conversation if LLM is temporarily unavailable."""
+    """Warm, witty human-style two-host fallback conversation if LLM is temporarily unavailable."""
     host_a = duo['A']['name']
     host_b = duo['B']['name']
     cat_name = article.category.name if getattr(article, 'category', None) else 'News'
@@ -475,39 +475,39 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
     turns = [
         {
             'speaker': 'A',
-            'text': f"Hey everyone, welcome back to the PSG Global Media Podcast. I'm {host_a}, sitting in the studio with {host_b}, and we've got a big {cat_name} story everyone's talking about today.",
+            'text': f"Hey everyone, welcome back to the PSG Global Media Podcast! I'm {host_a}, across the studio desk from {host_b}, who is already on a second cup of coffee because today's {cat_name} desk refused to stay quiet.",
         },
         {
             'speaker': 'B',
-            'text': f"Great to be here, {host_a}. Yeah, this one caught my eye right away — {title}. Here's what actually happened. {p1}",
+            'text': f"Hey, don't expose my caffeine habits live on air, {host_a}! In my defence, this story grabbed everybody's attention fast — {title}. Here's what actually happened. {p1}",
         },
         {
             'speaker': 'A',
-            'text': "And honestly, if you've opened social media or checked your group chats today, people are already debating this from every angle. What stood out to you most when you dug into the details?",
+            'text': "Honestly, if you opened X or checked your WhatsApp group chats today, everybody suddenly became a five-star analyst on this. What jumped out to you most when you dug past the noise?",
         },
         {
             'speaker': 'B',
-            'text': p2 or "What stands out is how quickly the conversation shifted from the headline itself to the bigger consequences for ordinary people.",
+            'text': p2 or "What stands out is how fast the debate jumped from the headline straight to what ordinary households are actually going to feel next week.",
         },
     ]
     if p3:
         turns.append({
             'speaker': 'A',
-            'text': f"Right, and there's another layer here that a lot of folks online are pointing to. {p3}",
+            'text': f"Right, and there's a twist here that people online keep pointing at. {p3}",
         })
         turns.append({
             'speaker': 'B',
-            'text': "That's the exact point people on X and across news feeds are debating. Some see it as a turning point, while sceptics are waiting to see whether promises actually translate into real action.",
+            'text': "That's the exact fault line on social media right now. Half the timeline is calling it a bold step, while the sceptics are basically saying show us the receipts first.",
         })
     if p4 and p4 != p2 and p4 != p3:
         turns.append({
             'speaker': 'A',
-            'text': f"So where does this go next? {p4}",
+            'text': f"So what are we watching next on this? {p4}",
         })
     outros = [
-        f"We're definitely keeping a close eye on it, {host_a}. If you enjoyed this conversation, head over to the Audio section on PSG Global Media for more two-host deep dives and our Daily Newsroom Show — catch you there.",
-        f"Always a pleasure breaking it down with you, {host_a}. Drop your take in the comments or pass this episode along to your group chat, and we'll talk soon on PSG Global Media.",
-        f"Plenty more to watch here, {host_a}. If you want to keep listening hands-free, jump into the Audio hub on PSG Global Media anytime — thanks for hanging out with us.",
+        f"We're definitely keeping receipts on this one, {host_a}. If you enjoyed hanging out with us, head over to the Audio section on PSG Global Media for more two-host deep dives and our Daily Newsroom Show — catch you there!",
+        f"Always a blast breaking it down with you, {host_a}. Drop your hot take in the comments or share this episode with your group chat, and we'll see you soon on PSG Global Media!",
+        f"Plenty more twists ahead, {host_a}. If you want to keep listening hands-free while commuting or working, jump into the Audio hub on PSG Global Media anytime — thanks for hanging out with us!",
     ]
     outro_idx = int(getattr(article, 'id', 0) or 0) % len(outros)
     turns.append({'speaker': 'B', 'text': outros[outro_idx]})
@@ -517,8 +517,8 @@ def _build_fallback_podcast_turns(article, duo: dict[str, Any], mode: str = 'ful
 
 def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') -> list[dict[str, str]]:
     """
-    Generate a rich, genuinely human 2.5–3.5 minute two-host studio podcast conversation
-    (10–12 alternating turns, ~430–520 words) with warm introductions, authentic banter/wit,
+    Generate a rich, genuinely fun & human 2.5–3.5 minute two-host studio podcast conversation
+    (10–12 alternating turns, ~440–540 words) with warm introductions, playful wit & teasing,
     personal perspectives, social-media debate, and varied natural studio endings.
     """
     source_prose = build_article_narration_script(article, mode='full')
@@ -533,40 +533,40 @@ def generate_podcast_dialogue(article, duo: dict[str, Any], mode: str = 'full') 
     tone_guidance = (
         "TONE NOTE: This story involves tragedy, harm, or danger — keep the hosts warm, human, empathetic, and respectful (NO jokes about victims or loss, just sincere human chemistry)."
         if serious_story
-        else "TONE NOTE: Keep the hosts relaxed, sharp, and genuinely fun to listen to — include 1 or 2 natural, dry, human moments of light banter or wit like real studio co-hosts who enjoy talking to each other!"
+        else "TONE NOTE: Make this genuinely FUN, lively, and charismatic! Include 2 natural moments of dry humour, playful host teasing (coffee, bold predictions, relatable everyday life, viral meme culture, or family WhatsApp group-chat debates), and real warmth so listeners smile while learning the news!"
     )
 
     if mode == 'brief':
-        length_spec = '8 alternating turns (A, B, A, B, A, B, A, B) totaling around 260 to 310 words (~1.8 minutes).'
+        length_spec = '8 alternating turns (A, B, A, B, A, B, A, B) totaling around 270 to 320 words (~1.8 minutes).'
     else:
-        length_spec = '10 to 12 alternating turns (A, B, A, B...) totaling around 430 to 520 words (~2.5 to 3.5 minutes — rich and engaging, NOT rushed and NOT dragging).'
+        length_spec = '10 to 12 alternating turns (A, B, A, B...) totaling around 440 to 540 words (~2.5 to 3.5 minutes — lively, witty, and engaging, NOT rushed and NOT dragging).'
 
     outro_note = _pick_outro_direction(f"{getattr(article, 'id', 0)}:{article.title}")
 
     sys_prompt = (
-        "You are the showrunner for the flagship PSG Global Media Podcast — think BBC Newscast meets The Daily meets two sharp, charismatic human co-hosts.\n"
-        f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, grounded co-host and analyst).\n"
+        "You are the showrunner for the flagship PSG Global Media Podcast — think BBC Newscast meets two sharp, hilarious, deeply likable studio co-hosts.\n"
+        f"HOSTS: {host_a} (speaker 'A', warm, quick-witted lead host with playful timing) and {host_b} (speaker 'B', sharp, funny, grounded co-host who loves giving clever analogies and friendly pushback).\n"
         f"{tone_guidance}\n\n"
-        "HOW TO MAKE THIS SOUND 100% HUMAN (ZERO ROBOTIC AI PODCAST VIBES):\n"
-        f"1. REAL HUMAN INTRO: Open naturally by introducing yourselves — e.g. {host_a} welcoming listeners to PSG Global Media and introducing {host_b}, with a quick natural studio exchange before diving straight into the story. NEVER say 'Good morning' or 'Good evening' (listeners play at any hour) and NEVER use clichés like 'Let's unpack this', 'dive deep', 'it's a stark reminder', 'in today's fast-paced world', or 'time will tell'.\n"
-        "2. DISCUSS, DON'T RECITE: Talk like two intelligent friends who just read the report and are breaking it down over coffee in the studio. Use natural contractions (that's, didn't, honestly, wait a second, right?), push back gently on each other, ask real questions.\n"
-        "3. ONLINE & SOCIAL MEDIA PULSE + OPINIONS: Both hosts should give their own thoughtful, balanced takes AND talk naturally about how everyday people and social media timelines (X, WhatsApp groups, online commenters) are reacting and arguing on BOTH sides of the issue — without inventing fake tweets or fake numbers.\n"
-        "4. CRISP ACRONYMS & FACTS: Stay 100% factual to the article for all news facts, names, dates, and quotes. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US — NEVER P. S. G. or A. I.) so they are spoken briskly and naturally.\n"
-        f"5. LENGTH & RHYTHM: {length_spec} Vary turn lengths naturally — mix punchy 1-sentence reactions with richer 3-sentence reflections.\n"
+        "HOW TO MAKE THIS SOUND 100% HUMAN & FUN (ZERO ROBOTIC AI PODCAST VIBES):\n"
+        f"1. REAL HUMAN INTRO: Open naturally by introducing yourselves — e.g. {host_a} welcoming listeners to PSG Global Media and introducing {host_b}, with a quick genuine studio exchange or friendly tease before diving right into the story. NEVER say 'Good morning' or 'Good evening' (listeners play at any hour) and NEVER use clichés like 'Let's unpack this', 'dive deep', 'it's a stark reminder', 'in today's fast-paced world', or 'time will tell'.\n"
+        "2. DISCUSS WITH PERSONALITY, DON'T RECITE: Talk like two smart friends breaking down the news over coffee in the studio. Use natural contractions (that's, didn't, honestly, hold on, wait a second, right?), tease each other lightly, push back gently ('Wait, I'm going to play devil's advocate for a second...'), and react genuinely to each other's points.\n"
+        "3. ONLINE & SOCIAL MEDIA PULSE + OPINIONS: Both hosts should share thoughtful, relatable takes AND talk naturally about how everyday people, memes, and social media timelines (X, WhatsApp family chats, online commenters) are reacting and arguing on BOTH sides — without inventing fake tweets or fake statistics.\n"
+        "4. CRISP ACRONYMS & FACTS: Stay 100% factual to the article for all news facts, names, dates, and quotes. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US, EFCC, INEC — NEVER P. S. G. or A. I.) so they are spoken briskly and naturally.\n"
+        f"5. LENGTH & RHYTHM: {length_spec} Vary turn lengths naturally — mix punchy 1-sentence reactions and witty comebacks with richer 3-sentence reflections.\n"
         f"6. {outro_note}\n"
         "7. SPOKEN ENGLISH ONLY: NO markdown, NO asterisks, NO stage directions like [laughs] or (chuckles), NO bullet lists.\n"
         'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
     )
     usr_prompt = f"DESK: {cat_name}\nHEADLINE: {article.title}\n\nSOURCE FACTS:\n{source_prose[:4600]}"
 
-    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=1450, max_turns=12)
+    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=1550, max_turns=12)
     if turns:
         return turns
     return _build_fallback_podcast_turns(article, duo, mode=mode)
 
 
 def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_label: str = '') -> list[dict[str, str]]:
-    """Fallback multi-story newsroom show if LLM is temporarily unavailable."""
+    """Lively, warm fallback multi-story newsroom show if LLM is temporarily unavailable."""
     host_a = duo['A']['name']
     host_b = duo['B']['name']
     show_scope = f"on the {desk_label} desk" if desk_label else "across Nigeria and around the world"
@@ -574,11 +574,11 @@ def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_labe
     turns = [
         {
             'speaker': 'A',
-            'text': f"Hey everyone, welcome back to the PSG Global Media Podcast. I'm {host_a}, joined in the studio by {host_b}, and we've got a packed lineup of top stories {show_scope}.",
+            'text': f"Hey everyone, welcome back to the PSG Global Media Daily Podcast! I'm {host_a}, joined across the desk by {host_b}, who somehow spilled zero coffee on the rundown today — a brand-new studio record.",
         },
         {
             'speaker': 'B',
-            'text': f"Good to be back on the mic, {host_a}. Honestly, the newsroom barely had time to finish its coffee before headlines started flying in today. Where are we starting?",
+            'text': f"Hey, the show hasn't finished yet, {host_a}, don't jinx me! Seriously though, we've got a packed lineup of big stories {show_scope}, and timelines online are already on fire. Where are we kicking off?",
         },
     ]
     for idx, art in enumerate(articles[:4]):
@@ -588,37 +588,38 @@ def _build_fallback_roundup_turns(articles: list, duo: dict[str, Any], desk_labe
         if idx % 2 == 0:
             turns.append({
                 'speaker': 'A',
-                'text': f"Let's start with {cat}. {title}. {excerpt}",
+                'text': f"Let's jump into {cat} first. {title}. {excerpt}",
             })
             turns.append({
                 'speaker': 'B',
-                'text': "And you can already see why timelines online are buzzing about this. People are split between those welcoming the development and sceptics asking what actually changes on the ground.",
+                'text': "And you just know somebody's uncle already dropped a five-minute voice note about this in the family WhatsApp group! Seriously though, people online are really split between optimism and wanting hard proof.",
             })
         else:
             turns.append({
                 'speaker': 'B',
-                'text': f"Shifting over to {cat}, another huge talking point right now: {title}. {excerpt}",
+                'text': f"Alright, shifting gears over to {cat}, because this one had everybody talking: {title}. {excerpt}",
             })
             turns.append({
                 'speaker': 'A',
-                'text': "Yeah, that's definitely one folks are going to keep debating in group chats all week. It touches way more people than the headline alone suggests.",
+                'text': "Wait, hold on, I actually have mixed feelings on that one — and judging by X today, half the internet is right there with me debating what happens next.",
             })
     turns.append({
         'speaker': 'A',
-        'text': f"That's our round-up of the biggest stories right now. {host_b}, always fun breaking it down with you.",
+        'text': f"And look at that — zero spilled coffee, four big stories, and only one mild argument between us. {host_b}, always a blast doing this with you.",
     })
     turns.append({
         'speaker': 'B',
-        'text': "Always a pleasure. If you enjoyed hanging out with us, jump into the Audio section right here on PSG Global Media for full deep-dive episodes on every big story — talk soon!",
+        'text': "Always fun, {0}! Folks, if you enjoyed hanging out with us, head over to the Audio hub right here on PSG Global Media for full two-host deep dives on every big story — catch you next episode!".format(host_a),
     })
     return [{'speaker': t['speaker'], 'text': _ensure_sentence_end(prepare_broadcast_text(t['text']))} for t in turns]
 
 
 def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_label: str = '') -> list[dict[str, str]]:
     """
-    Generate a flagship 3–4 minute multi-story studio podcast show where two charismatic
-    human hosts introduce themselves, joke naturally, discuss the top 4–5 latest news stories
-    together with social-media debate, and close with varied natural studio outros.
+    Podcast v6 — Flagship 3.5–4.5 minute multi-story studio show where two charismatic
+    human hosts introduce themselves, trade genuine witty jokes & playful studio banter,
+    discuss the top 4–5 latest news stories together with social-media debate & memes,
+    pivot respectfully on any tragic item, and close with varied fun studio outros.
     """
     if not articles:
         return []
@@ -633,26 +634,29 @@ def generate_daily_roundup_dialogue(articles: list, duo: dict[str, Any], desk_la
         title = prepare_broadcast_text(_clean_plain(art.title))
         sub = prepare_broadcast_text(_clean_plain(getattr(art, 'subtitle', '') or art.get_excerpt(220)))
         body_snip = build_article_narration_script(art, mode='full')[:750]
-        briefs.append(f"STORY {idx} [{cat}]: {title}\nSummary: {sub}\nKey Facts: {body_snip}")
+        is_serious = any(sig in f"{title} {sub} {body_snip[:300]}".lower() for sig in _SERIOUS_TONE_SIGNALS)
+        tone_flag = " [SERIOUS TONE — stay empathetic & respectful, no jokes on this story]" if is_serious else " [LIGHT/LIVELY — great spot for witty banter, relatable jokes, or playful debate]"
+        briefs.append(f"STORY {idx} [{cat}]{tone_flag}: {title}\nSummary: {sub}\nKey Facts: {body_snip}")
 
-    outro_note = _pick_outro_direction(f"roundup:{desk_label}:{articles[0].id}")
+    outro_note = _pick_outro_direction(f"roundup-v6:{desk_label}:{articles[0].id}")
 
     sys_prompt = (
-        f"You are the executive producer of the '{show_title}', a lively, smart, human two-host daily news round-up show.\n"
-        f"HOSTS: {host_a} (speaker 'A', warm, witty lead host) and {host_b} (speaker 'B', sharp, funny, grounded co-host).\n\n"
-        "SHOW FORMAT & HUMAN CHEMISTRY RULES:\n"
-        f"1. WARM STUDIO INTRO: Open like real human podcasters — {host_a} and {host_b} introduce themselves naturally, share one quick lighthearted studio moment or relatable remark, and set up today's biggest stories. NEVER say 'Good morning' or 'Good evening'.\n"
-        "2. SEAMLESS MULTI-STORY FLOW: Cover ALL the top stories provided below in one smooth, engaging conversation — transitioning naturally between topics (e.g. 'Alright, speaking of pressure on the ground, let's jump to...', 'Before we wrap, I have to get your take on...').\n"
-        "3. BANTER, OPINIONS & SOCIAL MEDIA PULSE: Do NOT read headlines like a news bulletin! Have real back-and-forth opinions, light wit where appropriate (stay respectful on tragedies/explosions/deaths!), and weave in what everyday people and online social media timelines (X, WhatsApp groups, public reactions) are debating on each story.\n"
-        "4. ZERO AI CLICHÉS & CRISP ACRONYMS: Never say 'let's unpack', 'dive deep', 'stark reminder', 'it remains to be seen', or 'only time will tell'. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US — NEVER P. S. G. or A. I.) so they sound brisk and natural.\n"
-        f"5. LENGTH & CLOSING: Write 14 to 16 alternating turns (A, B, A, B...), with most turns containing 2–3 lively conversational sentences (~35–45 words per turn, totaling ~520 to 620 words, about 3 to 3.5 minutes). You MUST touch on ALL stories listed below AND finish the final 2 turns cleanly — never cut off mid-topic.\n"
-        f"6. {outro_note}\n"
-        "7. SPOKEN ENGLISH ONLY: No markdown, no stage directions like [laughs], no bullets.\n"
+        f"You are the executive showrunner of '{show_title}' — Nigeria and Africa's most entertaining, sharp, genuinely FUN two-host daily news podcast (think BBC Newscast meets two brilliant, witty best friends running a lively studio show).\n"
+        f"HOSTS: {host_a} (speaker 'A', charismatic, quick-witted lead host with great comedic timing) and {host_b} (speaker 'B', sharp, hilarious, grounded co-host who delivers dry punchlines, relatable analogies, and playful pushback).\n\n"
+        "HOW TO MAKE THIS MULTI-STORY PODCAST UNFORGETTABLY FUN & 100% HUMAN:\n"
+        f"1. FUN STUDIO OPENING: Open with real warmth and energy — {host_a} and {host_b} introduce themselves naturally and open with a quick, genuinely funny studio banter moment (e.g., teasing about studio coffee, Lagos/London traffic, group-chat chaos, bold football predictions, or how wild the news cycle is) before diving into the top stories. NEVER say 'Good morning' or 'Good evening'.\n"
+        "2. REAL JOKES, WIT & PLAYFUL CHEMISTRY: Weave at least 3 genuinely clever, relatable jokes, witty comebacks, or playful co-host teases across the show — especially on lighter business, tech, AI, culture, sports, or political stories! Reference real everyday culture naturally (like family WhatsApp group-chat forwards, X timelines turning serious news into instant memes, or jokingly teasing each other's hot takes).\n"
+        "3. SMART EMOTIONAL PIVOTS: Notice the [SERIOUS TONE] vs [LIGHT/LIVELY] markers on each story. On any story involving tragedy, death, or violence, smoothly shift into warm, grounded, empathetic sincerity (ZERO jokes about victims), then reset the room cleanly ('Alright, let's take a breath and pivot to something that actually got people laughing online...') before bringing the wit and jokes right back on the next story!\n"
+        "4. SEAMLESS MULTI-STORY CONVERSATION: Cover ALL the top stories provided below in one fluid, electric back-and-forth — NEVER read them like a stiff news bulletin! Have friendly disagreements ('Hold on, wait a second, I have to push back on that!'), ask each other sharp questions, and highlight what people on X and everyday social media are arguing about.\n"
+        "5. ZERO AI CLICHÉS & CRISP ACRONYMS: Never say 'let's unpack', 'dive deep', 'stark reminder', 'it remains to be seen', 'in today's fast-paced world', or 'only time will tell'. Write acronyms cleanly WITHOUT periods (write PSG, AI, CBN, UK, US, EFCC, INEC — NEVER P. S. G. or A. I.) so they are pronounced briskly and naturally.\n"
+        "6. LENGTH & COMPLETE FINISH: Write 16 to 18 alternating turns (A, B, A, B...), mixing punchy 1-sentence laughs/reactions with vivid 2–3 sentence reflections (~600 to 720 words total, roughly 3.5 to 4.5 minutes). You MUST cover ALL stories below AND land the final 2 turns cleanly — never cut off mid-thought.\n"
+        f"7. {outro_note}\n"
+        "8. SPOKEN ENGLISH ONLY: No markdown, no asterisks, no stage directions like [laughs] or (chuckles), no bullet lists.\n"
         'Return ONLY valid JSON: {"turns":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}'
     )
-    usr_prompt = "TODAY'S TOP STORIES TO DISCUSS ON THE SHOW:\n\n" + "\n\n---\n\n".join(briefs)
+    usr_prompt = "TODAY'S TOP STORIES FOR THE DAILY SHOW:\n\n" + "\n\n---\n\n".join(briefs)
 
-    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=2100, max_turns=16)
+    turns = _call_fast_podcast_llm(sys_prompt, usr_prompt, duo, max_tokens=2450, max_turns=18)
     if turns:
         return turns
     return _build_fallback_roundup_turns(articles, duo, desk_label=desk_label)
@@ -880,7 +884,7 @@ def get_or_generate_article_audio(article, voice_id: str | None = None, mode: st
     if not source_prose or len(source_prose) < 12:
         return {'ok': False, 'error': 'Story does not contain enough text for podcast discussion.'}
 
-    digest = hashlib.sha1(f"podcast-v5|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
+    digest = hashlib.sha1(f"podcast-v6|{duo['id']}|{clean_mode}|{source_prose}".encode('utf-8')).hexdigest()[:12]
     safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
     object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
 
@@ -905,7 +909,7 @@ def get_or_generate_daily_roundup_audio(articles: list, desk_slug: str = '', des
     duo = PODCAST_DUOS['studio_hd']
     sig_parts = [f"{a.id}:{(a.title or '')[:60]}" for a in top_stories]
     safe_desk = re.sub(r'[^a-z0-9-]+', '-', (desk_slug or 'all').lower()).strip('-') or 'all'
-    digest = hashlib.sha1(f"roundup-v5|{duo['id']}|{safe_desk}|{'|'.join(sig_parts)}".encode('utf-8')).hexdigest()[:12]
+    digest = hashlib.sha1(f"roundup-v6|{duo['id']}|{safe_desk}|{'|'.join(sig_parts)}".encode('utf-8')).hexdigest()[:12]
     object_key = f"audio/podcast/roundup-{safe_desk}-{digest}.mp3"
 
     show_title = f"PSG {desk_name} Podcast Round-Up" if desk_name else "PSG Daily Newsroom Podcast"
@@ -913,7 +917,7 @@ def get_or_generate_daily_roundup_audio(articles: list, desk_slug: str = '', des
         object_key=object_key,
         duo=duo,
         mode_label='roundup',
-        est_seconds=215,
+        est_seconds=245,
         turns_builder=lambda: generate_daily_roundup_dialogue(top_stories, duo, desk_label=desk_name),
         extra_fields={
             'title': show_title,

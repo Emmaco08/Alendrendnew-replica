@@ -253,6 +253,8 @@ def create_app(config_name=None):
             'subscribe_popup_enabled': settings.get('subscribe_popup_enabled', '1') == '1',
             'audio_voices': VOICE_CATALOG,
             'audio_default_voice': DEFAULT_VOICE_ID,
+            'section_subtopics_fn': _get_subtopics_for_category,
+            'homepage_topics': _HOMEPAGE_EXPLORE_TOPICS,
         }
 
     # Template filters
@@ -262,6 +264,10 @@ def create_app(config_name=None):
         DEFAULT_VOICE_ID,
         estimate_audio_duration,
         format_duration,
+    )
+    from app.utils.topics import (
+        get_subtopics_for_category as _get_subtopics_for_category,
+        HOMEPAGE_EXPLORE_TOPICS as _HOMEPAGE_EXPLORE_TOPICS,
     )
     app.template_filter('datetime')(format_datetime)
     app.template_filter('timeago')(time_ago)
@@ -324,29 +330,19 @@ def register_commands(app):
 
     @app.cli.command('seed-categories')
     def seed_categories():
-        """Add default PSG Global Media categories."""
-        defaults = [
-            ('News', 'news', 'Breaking headlines, national coverage, and developing reports', '#0B4FD9', 1),
-            ('Politics', 'politics', 'Politics, governance, policy, and public affairs', '#1D4ED8', 2),
-            ('Business', 'business', 'Business, markets, finance, and economy', '#0F766E', 3),
-            ('Entertainment', 'entertainment', 'Film, music, culture, and lifestyle', '#C026D3', 4),
-            ('Sports', 'sports', 'Scores, match reports, highlights, and analysis', '#EA580C', 5),
-            ('Blog', 'blog', 'Opinion, commentary, features, and editorial voices', '#4338CA', 6),
-            ('Videos', 'videos', 'Broadcast reports, interviews, and video explainers', '#DC2626', 7),
-            ('World', 'world', 'International affairs and global developments', '#0369A1', 8),
-            ('Technology', 'technology', 'Tech news, innovation, and digital economy', '#7C3AED', 9),
-        ]
+        """Add default expanded BBC-aligned PSG Global Media categories."""
+        from app.utils.topics import BBC_EXPANDED_CATEGORIES
 
-        for name, slug, description, color, sort_order in defaults:
-            if not Category.query.filter_by(slug=slug).first():
+        for spec in BBC_EXPANDED_CATEGORIES:
+            if not Category.query.filter(Category.slug.ilike(spec['slug'])).first():
                 cat = Category(
-                    name=name,
-                    slug=slug,
-                    description=description,
-                    color=color,
-                    sort_order=sort_order,
+                    name=spec['name'],
+                    slug=spec['slug'],
+                    description=spec['description'],
+                    color=spec['color'],
+                    sort_order=spec['sort_order'],
                 )
                 db.session.add(cat)
 
         db.session.commit()
-        click.echo('✓ Default PSG Global Media categories created!')
+        click.echo('✓ Expanded BBC-aligned PSG Global Media categories created!')

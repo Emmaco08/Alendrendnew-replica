@@ -103,6 +103,11 @@
 
     <!-- 1. Centered 720px BBC Article Header -->
     <header class="bbc-article-head">
+        {% if article.is_active_breaking %}
+        <div class="bbc-article-breaking-wrap">
+            <span class="bbc-breaking-badge bbc-breaking-badge--article">Breaking</span>
+        </div>
+        {% endif %}
         <h1 class="bbc-article-headline">{{ article.title }}</h1>
 
         {% if article.subtitle %}
