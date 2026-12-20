@@ -24,6 +24,7 @@ def bbc_app(tmp_path, monkeypatch):
     app = create_app("testing")
     app.config["TESTING"] = True
     app.config["WTF_CSRF_ENABLED"] = False
+    app.config["UPLOAD_FOLDER"] = str(tmp_path / "uploads")
 
     with app.app_context():
         db.create_all()
