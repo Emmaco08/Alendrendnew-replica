@@ -13,6 +13,7 @@ Capabilities:
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
 import io
@@ -31,8 +32,9 @@ from html import escape, unescape
 from slugify import slugify
 
 from app.utils.story_quality import (
-    EditorialReviewRequired, depth_gap, editorial_depth, extract_readable_story,
-    has_enough_source, prepare_ai_blocks,
+    EditorialReviewRequired, depth_gap, editorial_depth,
+    extract_jsonld_article_body, extract_readable_story,
+    has_enough_source, prepare_ai_blocks, sanitize_polished_blocks,
 )
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -69,7 +71,7 @@ def verify_worker_signature(payload_str: str, provided_sig: str) -> bool:
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 )
 
 STOPWORDS = {
@@ -87,18 +89,32 @@ def _model_extra_kwargs(model_id: str) -> dict:
 
 
 def _http_get(url: str, timeout: int = 12, max_bytes: int = 2_500_000) -> tuple[bytes, str]:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/rss+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
-            "Accept-Language": "en-GB,en;q=0.9",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        ctype = resp.headers.get("Content-Type", "")
-        data = resp.read(max_bytes)
-        return data, ctype
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-GB,en;q=0.9",
+        "Accept-Encoding": "gzip, deflate",
+        "Upgrade-Insecure-Requests": "1",
+        "Cache-Control": "no-cache",
+    }
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = resp.headers.get("Content-Type", "")
+            enc = (resp.headers.get("Content-Encoding") or "").lower()
+            data = resp.read(max_bytes)
+            if "gzip" in enc or data[:2] == b"\x1f\x8b":
+                try:
+                    data = gzip.decompress(data)
+                except Exception:
+                    pass
+            return data, ctype
+    except Exception:
+        # Fallback via requests (handles TLS quirks / HTTP 403 browser headers cleanly)
+        import requests as _req
+        r = _req.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+        r.raise_for_status()
+        return r.content[:max_bytes], r.headers.get("Content-Type", "")
 
 
 def get_nvidia_api_key(settings: dict | None = None) -> str:
@@ -233,8 +249,15 @@ def _strip_tags(html_text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_STUB_URL_RE = re.compile(
+    r"/(?:videos?|av|sounds?|podcasts?|iplayer|promoted|sponsored|gallery|photo-gallery|cartoons?)/",
+    re.I,
+)
+
+
 def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> list[dict]:
     items: list[dict] = []
+    stub_items: list[dict] = []
     root = ET.fromstring(xml_bytes)
 
     def _local(tag: str) -> str:
@@ -278,20 +301,27 @@ def _parse_rss_or_atom(xml_bytes: bytes, source_url: str, limit: int = 12) -> li
                         elif not img:
                             img = url_attr
             if title and link:
-                items.append({
+                full_url = urllib.parse.urljoin(source_url, link)
+                rec = {
                     "title": title,
-                    "url": urllib.parse.urljoin(source_url, link),
+                    "url": full_url,
                     "description": desc[:1500],
                     "feed_html": feed_html[:22000],
                     "image": img,
                     "video": video,
                     "published": pub,
-                })
+                }
+                if _STUB_URL_RE.search(full_url):
+                    stub_items.append(rec)
+                else:
+                    items.append(rec)
             if len(items) >= limit:
                 break
 
     if items:
-        return items
+        return items[:limit]
+    if stub_items:
+        return stub_items[:limit]
 
     for el in root.iter():
         if _local(el.tag) == "entry":
@@ -449,6 +479,13 @@ def extract_story_details(
                 image_url = unescape(img_m.group(1))
 
         paragraphs, quotes = extract_readable_story(html)
+        page_words = sum(len(text.split()) for text, _ in paragraphs)
+        if page_words < 140:
+            jld_paras = extract_jsonld_article_body(html)
+            jld_words = sum(len(text.split()) for text, _ in jld_paras)
+            if jld_words > page_words:
+                paragraphs = jld_paras
+                page_words = jld_words
     except Exception:
         pass
 
@@ -759,6 +796,260 @@ def _enforce_breaking_cap(max_active_breaking: int = 4):
             old_art.breaking_until = None
 
 
+_DESK_KEYWORDS = {
+    "politics": ("president", "senate", "governor", "minister", "election", "parliament", "congress", "tinubu", "pdp", "apc", "nato", "diplomat", "white house", "downing street", "lawmaker", "bill", "cabinet"),
+    "business": ("bank", "cbn", "economy", "market", "stock", "inflation", "naira", "dollar", "oil", "nnpc", "trade", "tariff", "revenue", "billion", "million", "gdp", "investment", "company", "shares", "central bank"),
+    "sports": ("football", "premier league", "champions league", "super eagles", "afcon", "fifa", "arsenal", "chelsea", "manchester", "liverpool", "goal", "match", "coach", "tournament", "nba", "tennis", "cricket", "darts", "boxing"),
+    "technology": ("ai", "artificial intelligence", "tech", "apple", "google", "microsoft", "meta", "openai", "cyber", "software", "chip", "smartphone", "startup", "crypto", "blockchain", "space", "nasa", "robot"),
+    "entertainment": ("music", "afrobeats", "nollywood", "film", "movie", "actor", "actress", "album", "grammy", "concert", "celebrity", "festival", "netflix", "art", "culture", "fashion"),
+    "world": ("ukraine", "russia", "gaza", "israel", "china", "europe", "uk", "united states", "un ", "united nations", "middle east", "iran", "france", "germany", "sudan", "congo", "africa"),
+}
+
+_BREAKING_SIGNAL_WORDS = (
+    "breaking", "killed", "explosion", "earthquake", "declares state of emergency",
+    "resigns", "arrested", "attack", "airstrike", "ceasefire", "verdict", "sentenced",
+    "rate cut", "rate hike", "devaluation", "crash", "assassination",
+)
+
+
+def _infer_desk_slug(text_blob: str, fallback_slug: str | None, valid_slugs: set[str]) -> str:
+    low = (text_blob or "").lower()
+    best_slug = None
+    best_hits = 0
+    for slug, kws in _DESK_KEYWORDS.items():
+        if valid_slugs and slug not in valid_slugs:
+            continue
+        hits = sum(1 for kw in kws if kw in low)
+        if hits > best_hits:
+            best_hits = hits
+            best_slug = slug
+    if best_slug and best_hits >= 2:
+        return best_slug
+    if fallback_slug and (not valid_slugs or fallback_slug.lower() in valid_slugs):
+        return fallback_slug.lower()
+    if best_slug:
+        return best_slug
+    return "news" if (not valid_slugs or "news" in valid_slugs) else next(iter(valid_slugs))
+
+
+def _build_verbatim_fallback_doc(
+    story: dict,
+    source_name: str,
+    fallback_cat_slug: str | None,
+    site_ctx: dict,
+) -> dict:
+    """
+    Build a complete, publication-grade BBC-formatted PSG article directly from the full
+    source text (word-for-word reporting) whenever AI fine-tuning fails or returns thin prose.
+    """
+    raw_paras = [
+        re.sub(r"\s+", " ", p).strip()
+        for p in re.split(r"\n\s*\n+", story.get("text") or "")
+        if len(p.split()) >= 7
+    ]
+    title = (story.get("title") or "").strip() or (raw_paras[0][:95] if raw_paras else "Latest news update")
+    headline = _editorial_headline(title, title)[:240]
+
+    blocks: list[dict] = []
+    quotes = list(story.get("quote_evidence") or [])
+    inserted_quote = False
+
+    for idx, para in enumerate(raw_paras[:26]):
+        blocks.append({"type": "paragraph", "content": para})
+        if idx == 3 and quotes and not inserted_quote:
+            q = quotes[0]
+            blocks.append({"type": "quote", "text": q["text"], "attribution": q["attribution"]})
+            inserted_quote = True
+
+    lead_para = raw_paras[0] if raw_paras else headline
+    # Build crisp 1-sentence standfirst & summary from lead paragraphs
+    lead_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", lead_para) if s.strip()]
+    subtitle = (lead_sents[0] if lead_sents else lead_para)[:240]
+    summary = " ".join(lead_sents[:2])[:360] if lead_sents else lead_para[:360]
+
+    bullets = []
+    for p in raw_paras[:4]:
+        first_s = re.split(r"(?<=[.!?])\s+", p)[0].strip()
+        if 20 <= len(first_s) <= 170:
+            bullets.append(first_s)
+    if not bullets and lead_para:
+        bullets = [lead_para[:140]]
+
+    valid_slugs = {c["slug"].lower() for c in (site_ctx.get("categories") or []) if c.get("slug")}
+    desk_slug = _infer_desk_slug(headline + " " + " ".join(raw_paras[:4]), fallback_cat_slug, valid_slugs)
+
+    low_head = headline.lower()
+    if any(w in low_head for w in _BREAKING_SIGNAL_WORDS):
+        score, placement = 82, "hero_lead"
+    elif len(raw_paras) >= 7:
+        score, placement = 74, "spotlight"
+    else:
+        score, placement = 64, "standard"
+
+    # Extract simple topical tags from proper nouns in headline
+    tag_words = [
+        w.strip(".,:;!?\"'()[]")
+        for w in headline.split()
+        if len(w.strip(".,:;!?\"'()[]")) >= 4 and w[0].isupper()
+    ]
+    tags = list(dict.fromkeys(tag_words))[:5] or [desk_slug.title(), "News"]
+
+    return {
+        "title": headline,
+        "subtitle": subtitle,
+        "category_slug": desk_slug,
+        "content_type": "news",
+        "importance_score": score,
+        "placement": placement,
+        "breaking_hours": 3,
+        "placement_reason": f"Full {source_name} report placed in {desk_slug.title()} ({placement.replace('_', ' ')}).",
+        "summary": summary,
+        "bullets": bullets[:3],
+        "tags": tags,
+        "blocks": blocks,
+    }
+
+
+def _fine_tune_story(
+    story: dict,
+    source_name: str,
+    source_region: str,
+    site_ctx: dict,
+    api_key: str,
+    model_id: str,
+    tone: str,
+    playbook: str,
+    fallback_cat_slug: str | None = None,
+) -> tuple[dict, str]:
+    """
+    Desk AI v3.0 Editorial Fine-Tuner with Automatic Word-for-Word Fallback:
+    1) Takes the FULL source report and fine-tunes/polishes it with NVIDIA AI into crisp,
+       authoritative, full-length BBC-style PSG journalism (preserving ALL facts, depth,
+       and genuine source quotes — zero false paragraph drops).
+    2) If AI fine-tuning fails, times out, or produces a draft noticeably shorter than the
+       source article, seamlessly returns the cleanly structured full word-for-word report
+       so great news from BBC, CNN, Premium Times, Channels TV, etc. is NEVER skipped.
+    """
+    source_text = (story.get("text") or "").strip()
+    source_words = len(source_text.split())
+    fallback_doc = _build_verbatim_fallback_doc(story, source_name, fallback_cat_slug, site_ctx)
+
+    if not api_key:
+        return fallback_doc, "source-verbatim"
+
+    models_to_try = [model_id] + [m for m in NVIDIA_RECOMMENDED_MODELS if m != model_id]
+    desks_desc = "; ".join(f"{c['slug']} ({c['name']})" for c in site_ctx["categories"]) or "news (News)"
+    hero_list = " | ".join(site_ctx["current_hero"][:4]) or "None yet"
+    breaking_list = " | ".join(site_ctx["current_breaking"][:3]) or "None active"
+
+    min_target_words = max(120, min(int(source_words * 0.62), 480))
+    system_prompt = (
+        "You are the Chief Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
+        "Nigeria's premier BBC-style international digital newsroom.\n\n"
+        f"VOICE & STYLE: {tone or 'Authoritative BBC broadcast journalism.'}\n\n"
+        f"NEWSROOM PLAYBOOK:\n{playbook}\n\n"
+        "LIVE SITE STRUCTURE:\n"
+        f"- Active News Desks (category_slug): {desks_desc}\n"
+        f"- Current Hero Headlines: {hero_list}\n"
+        f"- Current Breaking Ticker: {breaking_list}\n"
+        "- Homepage Zones:\n"
+        "  * 'breaking' (importance_score 88-100): ONLY genuinely urgent breaking national/global crises or major shocks.\n"
+        "  * 'hero_lead' (importance_score 76-87): Top BBC Front-Page Hero Lead & Featured Pool.\n"
+        "  * 'spotlight' (importance_score 65-75): Dark Spotlight showcase (deep features, economy, tech, sports, politics).\n"
+        "  * 'standard' (importance_score 1-64): Desk-specific beat reporting.\n\n"
+        "EDITORIAL TASK (FINE-TUNE FULL REPORT — NEVER SHORTEN OR SUMMARIZE AWAY DETAILS):\n"
+        "Take the full source report below and fine-tune it into polished, complete, BBC-grade journalism for PSG Global Media.\n"
+        "- Preserve EVERY important fact, name, timeline, location, figure, background context, and authentic quotation from the source.\n"
+        "- You may keep accurate phrasings and real quotes from the source while polishing transitions, clarity, and journalistic flow.\n"
+        f"- LENGTH REQUIREMENT: Produce a thorough, complete report of at least {min_target_words} words across well-paced paragraphs, with 2–3 informative subheadings (`heading` blocks) for longer stories.\n"
+        "- Add a genuine `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY if a real speaker quote appears in the source; never invent quotes or write placeholder notes.\n"
+        "- NEVER add credit footers like 'Reporting compiled and adapted by...'.\n"
+        "- Return ONLY valid JSON (no markdown fences) with exact keys:\n"
+        "{\n"
+        '  "title": "Sharp BBC-style headline in sentence case (55-100 chars)",\n'
+        '  "subtitle": "1-2 crisp sentences summarizing the key development",\n'
+        '  "category_slug": "Exact matching slug from Active News Desks",\n'
+        '  "content_type": "news | feature | article | opinion",\n'
+        '  "importance_score": 78,\n'
+        '  "placement": "breaking | hero_lead | spotlight | standard",\n'
+        '  "breaking_hours": 3,\n'
+        '  "placement_reason": "1-sentence editorial rationale",\n'
+        '  "summary": "Crisp 1-2 sentence At-a-Glance summary",\n'
+        '  "bullets": ["Takeaway 1", "Takeaway 2", "Takeaway 3"],\n'
+        '  "tags": ["Tag1", "Tag2", "Tag3", "Tag4"],\n'
+        '  "blocks": [\n'
+        '    {"type": "paragraph", "content": "..."},\n'
+        '    {"type": "heading", "content": "..."},\n'
+        '    {"type": "quote", "text": "Exact speaker quote from source", "attribution": "Speaker Name"}\n'
+        "  ]\n"
+        "}"
+    )
+
+    user_prompt = (
+        f"Source Desk: {source_name} ({source_region.upper()})\n"
+        f"Original Headline: {story.get('title', '')}\n\n"
+        f"FULL SOURCE REPORT:\n{source_text[:7200]}"
+    )
+
+    deadline = time.monotonic() + 28
+    for attempt, cand in enumerate(models_to_try[:2]):
+        remaining = deadline - time.monotonic()
+        if remaining < 4:
+            break
+        try:
+            payload = json.dumps({
+                "model": cand,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.35,
+                "max_tokens": 3400,
+                **_model_extra_kwargs(cand),
+            }).encode("utf-8")
+
+            req = urllib.request.Request(
+                f"{NVIDIA_BASE_URL}/chat/completions",
+                data=payload,
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=min(18 if attempt == 0 else 10, remaining)) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+
+            choice = (data.get("choices") or [{}])[0]
+            content = ((choice.get("message") or {}).get("content") or "").strip()
+            content = re.sub(r"^```(?:json)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content)
+            start = content.find("{")
+            end = content.rfind("}")
+            if start != -1 and end != -1:
+                content = content[start:end + 1]
+            parsed = json.loads(content)
+            if not isinstance(parsed.get("title"), str) or not parsed["title"].strip():
+                continue
+
+            polished = sanitize_polished_blocks(story, parsed)
+            polished_words = sum(
+                len(re.sub(r"<[^>]+>", "", str(b.get("content") or b.get("text") or "")).split())
+                for b in polished
+                if b.get("type") in ("paragraph", "quote")
+            )
+            min_acceptable = max(90, int(source_words * 0.48)) if source_words >= 160 else max(45, int(source_words * 0.55))
+            if polished and polished_words >= min_acceptable:
+                parsed["blocks"] = polished
+                return parsed, cand
+        except Exception:
+            continue
+
+    # Seamless full word-for-word fallback when AI fine-tuning fails or times out!
+    return fallback_doc, "source-verbatim"
+
+
 def _persist_generated_story(
     details: dict,
     ai_doc: dict,
@@ -773,6 +1064,7 @@ def _persist_generated_story(
     publish_mode: str | None = None,
     hero_img_override: str | None = None,
     breaking_already_in_batch: int = 0,
+    trusted_polish: bool = False,
 ) -> dict:
     """Create Article + AIRunLog with R2 image mirroring, embedded video, and smart placement."""
     from app.extensions import db
@@ -787,21 +1079,27 @@ def _persist_generated_story(
     include_video = settings.get("ai_include_video", "1") == "1"
 
     headline = _editorial_headline(ai_doc.get("title"), details.get("title", ""))[:250]
-    clean_blocks, review_note = prepare_ai_blocks(details, ai_doc)
-    if depth_gap(details, clean_blocks):
-        raise EditorialReviewRequired(
-            "AI Desk could not produce a full, source-grounded story. Nothing was saved."
+    if trusted_polish:
+        clean_blocks = sanitize_polished_blocks(details, ai_doc)
+        if not clean_blocks:
+            raise EditorialReviewRequired("No readable story blocks could be extracted.")
+        review_note = ""
+    else:
+        clean_blocks, review_note = prepare_ai_blocks(details, ai_doc)
+        if depth_gap(details, clean_blocks):
+            raise EditorialReviewRequired(
+                "AI Desk could not produce a full, source-grounded story. Nothing was saved."
+            )
+        hard_hold = (
+            bool(review_note)
+            and (
+                publish_mode is None
+                or "Unverified direct quotes" in review_note
+                or "too short" in review_note
+            )
         )
-    hard_hold = (
-        bool(review_note)
-        and (
-            publish_mode is None
-            or "Unverified direct quotes" in review_note
-            or "too short" in review_note
-        )
-    )
-    if hard_hold:
-        auto_publish = False
+        if hard_hold:
+            auto_publish = False
 
     media_tags = []
     if hero_img_override is not None:
@@ -824,11 +1122,6 @@ def _persist_generated_story(
             },
         )
         media_tags.append("video")
-
-    clean_blocks.append({
-        "type": "paragraph",
-        "content": f"<em>Reporting compiled and adapted by PSG Global Media Newsroom from {escape(source_name)}.</em>",
-    })
 
     chosen_slug = (ai_doc.get("category_slug") or fallback_cat_slug or "news").lower().strip()
     cat_obj = cat_map.get(chosen_slug) or cat_map.get((fallback_cat_slug or "").lower()) or (cats[0] if cats else None)
@@ -947,6 +1240,7 @@ def generate_from_single_url(
     author_user=None,
     draft_only: bool = False,
     publish_mode: str | None = None,
+    fine_tune: bool = False,
 ) -> dict:
     """Write & smartly place a full BBC-grade PSG article directly from ANY news URL."""
     from app.models.category import Category
@@ -958,7 +1252,7 @@ def generate_from_single_url(
         settings['ai_auto_publish'] = '0'
         publish_mode = "manual"
     api_key = get_nvidia_api_key(settings)
-    if not api_key:
+    if not api_key and not fine_tune:
         return {"ok": False, "error": "Desk AI API key is not configured."}
 
     if author_user is None:
@@ -981,7 +1275,12 @@ def generate_from_single_url(
     region = "nigeria" if any(k in host.lower() for k in (".ng", "channelstv", "punchng", "vanguardngr", "premiumtimes", "arise.tv", "nairametrics", "thisdaylive", "saharareporters", "completesports", "notjustok")) else "international"
 
     details = extract_story_details(article_url)
-    if not has_enough_source(details):
+    readable_ok = (
+        len((details.get("text") or "").split()) >= 55
+        if fine_tune
+        else has_enough_source(details)
+    )
+    if not readable_ok:
         return {"ok": False, "error": "This URL did not provide enough readable reporting. Try a link to the full article."}
 
     site_ctx = _get_site_editorial_context()
@@ -989,9 +1288,15 @@ def generate_from_single_url(
     tone = settings.get("ai_tone") or ""
     playbook = settings.get("ai_training_playbook") or ""
 
-    ai_doc, used_model = _call_nvidia_rewrite(
-        details, src_label, region, site_ctx, api_key, model_id, tone, playbook
-    )
+    if fine_tune:
+        ai_doc, used_model = _fine_tune_story(
+            details, src_label, region, site_ctx, api_key, model_id, tone, playbook,
+            fallback_cat_slug=category_slug or None,
+        )
+    else:
+        ai_doc, used_model = _call_nvidia_rewrite(
+            details, src_label, region, site_ctx, api_key, model_id, tone, playbook
+        )
 
     cats = Category.query.filter_by(is_active=True).all()
     cat_map = {c.slug.lower(): c for c in cats}
@@ -1008,6 +1313,7 @@ def generate_from_single_url(
         cats=cats,
         placement_override=placement_override,
         publish_mode=publish_mode,
+        trusted_polish=fine_tune,
     )
     return {"ok": True, "article": art_info}
 
@@ -1584,7 +1890,7 @@ def _prepare_story_payload(
     mirror_r2: bool,
     flask_app=None,
 ) -> dict:
-    """Thread-safe worker: extract source text, draft verified BBC story, and mirror image to R2."""
+    """Thread-safe worker: extract full source report, fine-tune with AI (or verbatim fallback), and mirror image to R2."""
     details = extract_story_details(
         item["url"],
         fallback_title=item.get("title", ""),
@@ -1593,10 +1899,11 @@ def _prepare_story_payload(
         fallback_video=item.get("video", ""),
         fallback_html=item.get("feed_html", ""),
     )
-    if not has_enough_source(details):
-        raise ValueError("Source page did not provide enough readable reporting.")
+    extracted_words = len((details.get("text") or "").split())
+    if extracted_words < 55:
+        raise ValueError("Source page had no readable article text (likely a video clip or login wall).")
 
-    ai_doc, used_model = _call_nvidia_rewrite(
+    ai_doc, used_model = _fine_tune_story(
         details,
         item.get("source_name", "Partner Wire"),
         item.get("region", "international"),
@@ -1605,6 +1912,7 @@ def _prepare_story_payload(
         model_id,
         tone,
         playbook,
+        fallback_cat_slug=item.get("category_slug"),
     )
 
     hero_img = details.get("image_url") or ""
@@ -1626,14 +1934,17 @@ def _prepare_story_payload(
 
 
 def _finalize_batch_job(job, settings: dict) -> None:
-    """Mark job completed, stamp schedule timer, and email all Admins on scheduled runs."""
+    """Mark job completed once, stamp schedule timer, and email all Admins on scheduled runs."""
     from app.extensions import db
     from app.models.setting import SiteSetting
     from app.utils.brevo_mailer import notify_admins_of_ai_dispatch
 
+    db.session.refresh(job)
+    if job.status != "running":
+        return
+
     now = datetime.now(timezone.utc)
-    if job.status == "running":
-        job.status = "completed"
+    job.status = "completed"
     job.finished_at = now
 
     created_list = list(job.created_articles or [])
@@ -1690,12 +2001,6 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
 
     settings = SiteSetting.get_all()
     api_key = get_nvidia_api_key(settings)
-    if not api_key:
-        job.status = "failed"
-        job.finished_at = datetime.now(timezone.utc)
-        job.append_event("Desk AI API key is missing.", "error")
-        db.session.commit()
-        return {"ok": False, "done": True, "job": job.to_dict()}
 
     remaining_needed = max(0, job.target_count - job.completed_count)
     if remaining_needed <= 0:
@@ -1728,7 +2033,7 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
 
     sources_desc = ", ".join(it.get("source_name", "Wire") for it in batch_items)
     job.append_event(
-        f"Reading full reports & drafting {len(batch_items)} BBC-grade {'story' if len(batch_items) == 1 else 'stories'} ({sources_desc})...",
+        f"Reading full reports & fine-tuning {len(batch_items)} {'story' if len(batch_items) == 1 else 'stories'} ({sources_desc})...",
         "info",
     )
     db.session.commit()
@@ -1765,9 +2070,9 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
             except Exception as e:
                 prep_errors.append((it, str(e)[:180]))
 
-    # Re-fetch job in case user clicked Stop while LLM was running
+    # Re-fetch job in case user clicked Stop or another worker finished while LLM ran
     db.session.refresh(job)
-    if job.status == "stopped":
+    if job.status != "running":
         return {"ok": True, "done": True, "job": job.to_dict()}
 
     cats = Category.query.filter_by(is_active=True).all()
@@ -1805,6 +2110,7 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
                 publish_mode=job.publish_mode,
                 hero_img_override=payload["hero_img"],
                 breaking_already_in_batch=breaking_in_batch,
+                trusted_polish=True,
             )
 
             if it.get("source_id"):

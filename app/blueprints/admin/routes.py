@@ -1741,6 +1741,8 @@ def ai_newsroom_write_url():
         flash('Please provide a valid http(s) news article URL.', 'error')
         return redirect(url_for('admin.ai_newsroom'))
 
+    fine_tune = str((data or {}).get('fine_tune', '0')).lower() in ('1', 'true', 'yes', 'on')
+
     try:
         res = generate_from_single_url(
             article_url=url,
@@ -1749,6 +1751,7 @@ def ai_newsroom_write_url():
             placement_override=placement_override,
             draft_only=str((data or {}).get('draft_only', '1')).lower() not in ('0', 'false'),
             author_user=current_user,
+            fine_tune=fine_tune,
         )
     except Exception as e:
         res = {'ok': False, 'error': str(e)[:200]}

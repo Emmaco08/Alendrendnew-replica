@@ -242,12 +242,13 @@
                 <div class="nr-card-body">
                     <form id="direct-url-form" method="POST" action="{{ url_for('admin.ai_newsroom_write_url') }}" style="display:flex;flex-direction:column;gap:0.9rem;" onsubmit="this.querySelector('button[type=submit]').textContent='Reading & Drafting Full Report...'; this.querySelector('button[type=submit]').disabled=true;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="fine_tune" value="1">
                         <div>
                             <label class="nr-label" for="direct_url">News Article URL *</label>
                             <input type="url" id="direct_url" name="url" class="nr-input" style="width:100%;" placeholder="https://www.channelstv.com/... or https://www.bbc.com/..." required>
                             <span class="nr-help">Extracts full reporting, direct quotes, high-res photo (watermarked to R2), and video automatically.</span>
                         </div>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.7rem;">
+                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.7rem;">
                             <div>
                                 <label class="nr-label" for="direct_placement">Placement</label>
                                 <select id="direct_placement" name="placement_override" class="nr-select" style="width:100%;">
@@ -265,6 +266,13 @@
                                     {% for cat in categories %}
                                     <option value="{{ cat.slug }}">{{ cat.name }}</option>
                                     {% endfor %}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="nr-label" for="direct_delivery">Delivery</label>
+                                <select id="direct_delivery" name="draft_only" class="nr-select" style="width:100%;">
+                                    <option value="0">Publish Live</option>
+                                    <option value="1">Save as Draft</option>
                                 </select>
                             </div>
                         </div>
@@ -931,9 +939,9 @@ async function pollStatus() {
         if (data.active_job) {
             activeJobId = data.active_job.id;
             renderJobState(data.active_job);
-            // If cloud worker hasn't updated job in >16s, gently assist one step so UI stays ultra-snappy
+            // If cloud worker hasn't updated job in >38s, gently assist one step as safety net
             const updMs = data.active_job.updated_at ? Date.parse(data.active_job.updated_at) : 0;
-            if (!stepInFlight && updMs && (Date.now() - updMs) > 16000) {
+            if (!stepInFlight && updMs && (Date.now() - updMs) > 38000) {
                 pumpJobStep(data.active_job.id);
             }
         } else if (activeJobId && job && job.id === activeJobId) {

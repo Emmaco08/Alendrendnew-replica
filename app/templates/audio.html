@@ -1,28 +1,24 @@
 {% extends 'base.html' %}
-{% block title %}Audio | Listen to the latest news{% endblock %}
+{% block title %}Audio | PSG Global Media Podcasts{% endblock %}
 {% block content %}
 <div class="bbc-audio-page">
-    <!-- Full-Bleed Dark BBC Broadcast Studio Band -->
-    <section class="bbc-audio-hero" aria-label="PSG Global Media Studio Audio">
+    <!-- Minimal BBC Sounds Monochrome Studio Hero -->
+    <section class="bbc-audio-hero" aria-label="PSG Global Media Audio Podcasts">
         <div class="psg-container">
             <div class="bbc-audio-hero-head">
                 <div class="bbc-audio-hero-copy">
                     <div class="bbc-audio-kicker">
                         <span class="bbc-audio-brand-tiles" aria-hidden="true"><span>P</span><span>S</span><span>G</span></span>
                         <span class="bbc-audio-brand-tag">AUDIO</span>
-                        <span class="bbc-audio-dot" aria-hidden="true"></span>
-                        <span class="bbc-audio-meta-count">{{ audio_briefing|length }} {{ 'story' if audio_briefing|length == 1 else 'stories' }} &middot; {{ total_full_label }} total</span>
                     </div>
-                    <h1>Listen to the latest news</h1>
-                    <p>Natural studio-voiced reporting across Nigeria, Africa and the world. Switch British or Nigerian presenters, jump 15 seconds, or listen to the full bulletin hands-free.</p>
+                    <h1>News Podcasts</h1>
+                    <p>Two-host studio discussions breaking down the biggest stories across Nigeria, Africa and the world.</p>
                 </div>
                 {% if audio_briefing %}
-                <div class="bbc-audio-hero-cta">
-                    <button type="button" class="bbc-audio-playall" id="audio-play-all-btn">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2L20 12 7 19.8Z"/></svg>
-                        <span>Play Bulletin</span>
-                    </button>
-                </div>
+                <button type="button" class="bbc-audio-playall" id="audio-play-all-btn">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2L20 12 7 19.8Z"/></svg>
+                    <span>Play Latest</span>
+                </button>
                 {% endif %}
             </div>
 
@@ -35,21 +31,20 @@
         </div>
     </section>
 
-    <!-- BBC Monochrome Desk Filter Bar -->
+    <!-- BBC Desk Filter Strip -->
     <nav class="bbc-audio-desks" aria-label="Filter audio by news desk">
         <div class="psg-container bbc-audio-desks-inner">
-            <a href="{{ url_for('main.audio') }}" class="bbc-audio-desk-link{% if not active_desk %} is-active{% endif %}">All Desks</a>
+            <a href="{{ url_for('main.audio') }}" class="bbc-audio-desk-link{% if not active_desk %} is-active{% endif %}">All</a>
             {% for desk in audio_desks %}
             <a href="{{ url_for('main.audio', desk=desk.slug) }}" class="bbc-audio-desk-link{% if active_desk == desk.slug %} is-active{% endif %}">{{ desk.name }}</a>
             {% endfor %}
         </div>
     </nav>
 
-    <!-- BBC Sounds Episode Queue -->
-    <section class="psg-container bbc-audio-queue" aria-label="Latest audio stories">
+    <!-- Clean BBC Sounds Episode List -->
+    <section class="psg-container bbc-audio-queue" aria-label="Latest podcast episodes">
         <div class="bbc-audio-queue-head">
-            <h2>{% if active_desk %}{{ active_desk|title }} Audio Stories{% else %}Latest Audio Stories{% endif %}</h2>
-            <span>Click Listen on any story to stream in natural voice</span>
+            <h2>{% if active_desk %}{{ active_desk|title }}{% else %}Latest Episodes{% endif %}</h2>
         </div>
 
         <ol class="audio-ep-list">
@@ -64,7 +59,7 @@
                     <span class="audio-ep-eq-overlay" aria-hidden="true">
                         <span class="voice-eq"><i></i><i></i><i></i></span>
                     </span>
-                    <span class="audio-ep-dur-pill" data-dur-full="{{ item.duration_label }}" data-dur-brief="{{ item.brief_label }}">{{ item.duration_label }}</span>
+                    <span class="audio-ep-dur-pill">{{ item.duration_label }}</span>
                 </div>
 
                 <div class="audio-ep-body">
@@ -85,11 +80,10 @@
                                 data-track="{{ loop.index0 }}"
                                 aria-pressed="false"
                                 aria-describedby="headline-{{ loop.index }}">
-                            <svg class="ep-ico-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2L20 12 7 19.8Z"/></svg>
-                            <svg class="ep-ico-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>
+                            <svg class="ep-ico-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2L20 12 7 19.8Z"/></svg>
+                            <svg class="ep-ico-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>
                             <span class="ep-btn-label">Listen</span>
                         </button>
-                        <a href="{{ url_for('main.article', slug=item.slug) }}" class="audio-ep-read">Read story &rarr;</a>
                     </div>
                 </div>
 
@@ -99,7 +93,7 @@
             </li>
             {% else %}
             <li class="audio-ep-empty">
-                <p>No published audio stories in this desk yet. Check back shortly or switch to All Desks.</p>
+                <p>No episodes available in this section yet.</p>
             </li>
             {% endfor %}
         </ol>

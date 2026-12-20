@@ -85,41 +85,48 @@ def test_broadcast_script_pronunciation_and_credit_stripping(app):
         assert format_duration(45) == '0:45'
 
 
-def test_audio_api_synthesizes_and_caches_neural_mp3(client, monkeypatch):
+def test_audio_api_synthesizes_and_caches_two_host_podcast(client, app, monkeypatch):
     from app.utils import audio_narrator as narrator
 
     synth_calls = []
 
-    def fake_synth(script, voice_id):
-        synth_calls.append((voice_id, len(script)))
-        return b'ID3' + (b'\x00' * 18000), 3.2
+    def fake_dialogue(article, duo, mode='full'):
+        return [
+            {'speaker': 'A', 'text': 'Welcome to our briefing on the Central Bank liquidity plan.'},
+            {'speaker': 'B', 'text': 'This five hundred billion naira window targets commercial lenders.'},
+            {'speaker': 'A', 'text': 'How quickly could businesses feel the relief?'},
+            {'speaker': 'B', 'text': 'Analysts expect calmer market conditions within weeks.'},
+        ]
 
-    monkeypatch.setattr(narrator, 'synthesize_neural_mp3', fake_synth)
+    def fake_synth_podcast(turns, duo):
+        synth_calls.append((duo['hosts_label'], len(turns)))
+        return b'ID3' + (b'\x00' * 18000), 68.4
 
-    voices = client.get('/api/audio/voices').json
-    assert voices['ok'] is True
-    assert voices['default_voice'] == 'en-GB-SoniaNeural'
-    assert {v['id'] for v in voices['voices']} >= {
-        'en-GB-SoniaNeural',
-        'en-GB-RyanNeural',
-        'en-NG-EzinneNeural',
-        'en-NG-AbeoNeural',
-    }
+    monkeypatch.setattr(narrator, 'generate_podcast_dialogue', fake_dialogue)
+    monkeypatch.setattr(narrator, 'synthesize_podcast_mp3', fake_synth_podcast)
 
-    # First call synthesizes & caches
-    r1 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan?voice=en-NG-EzinneNeural')
+    with app.app_context():
+        art = Article.query.first()
+        # Nigerian story auto-selects Amaka & Tunde (zero user voice picking needed!)
+        assert narrator.select_podcast_duo(art)['hosts_label'] == 'Amaka & Tunde'
+
+    # First call synthesizes & caches two-host podcast MP3
+    r1 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan')
     assert r1.status_code == 200
     d1 = r1.json
     assert d1['ok'] is True
     assert d1['cached'] is False
-    assert d1['audio_url'].startswith('/uploads/audio/v2/')
-    assert d1['duration_label'] == '0:03'
+    assert d1['format'] == 'podcast'
+    assert d1['hosts'] == 'Amaka & Tunde'
+    assert d1['audio_url'].startswith('/uploads/audio/podcast/')
+    assert d1['duration_label'] == '1:08'
     assert len(synth_calls) == 1
 
     # Second call serves from cache with ZERO re-synthesis
-    r2 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan?voice=en-NG-EzinneNeural')
+    r2 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan')
     assert r2.status_code == 200
     assert r2.json['cached'] is True
+    assert r2.json['hosts'] == 'Amaka & Tunde'
     assert len(synth_calls) == 1
 
     # Audio briefing endpoint
@@ -129,19 +136,22 @@ def test_audio_api_synthesizes_and_caches_neural_mp3(client, monkeypatch):
     assert brief['tracks'][0]['duration_label']
 
 
-def test_bbc_audio_ui_shows_real_duration_and_no_fraction_counters(client):
+def test_bbc_podcast_ui_is_clean_minimal_with_zero_voice_picker_or_credit(client):
     for path in ('/', '/audio', '/article/cbn-unveils-500bn-liquidity-plan'):
         res = client.get(path)
         assert res.status_code == 200
         html = res.get_data(as_text=True)
         assert 'voice-total' in html
-        assert 'voice-select' in html
         assert 'data-seek="-15"' in html
         assert 'data-seek="15"' in html
+        assert 'Two-host discussion' in html
+        # Zero voice selector clutter, zero fraction counters, zero newsroom credit boilerplate
+        assert 'voice-select' not in html
         assert '1 / 1' not in html
         assert '1 / 5' not in html
+        assert 'Reporting compiled and adapted' not in html
 
     audio_html = client.get('/audio').get_data(as_text=True)
     assert 'data-track="0"' in audio_html
-    assert 'Play Bulletin' in audio_html
-    assert 'All Desks' in audio_html
+    assert 'Play Latest' in audio_html
+    assert '>All<' in audio_html

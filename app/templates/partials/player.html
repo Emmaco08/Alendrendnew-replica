@@ -6,9 +6,8 @@
 <div class="voice{% if is_hub %} voice--hub{% endif %}"
      id="{{ 'psg-article-audio' if single else 'psg-audio-briefing' }}"
      role="region"
-     aria-label="{{ 'Listen to this story' if single else 'PSG Global Media Audio Briefing' }}"
+     aria-label="{{ 'Listen to AI Podcast' if single else 'PSG Audio Podcast Briefing' }}"
      data-mode="{{ 'full' if (single or is_hub) else 'brief' }}"
-     data-default-voice="{{ audio_default_voice }}"
      {% if single %}
      data-slug="{{ article.slug }}"
      data-title="{{ article.title }}"
@@ -23,11 +22,11 @@
         <button class="voice-play"
                 id="{{ 'article-audio-play' if single else 'briefing-play-btn' }}"
                 type="button"
-                aria-label="Play audio">
-            <svg class="voice-ico-play" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                aria-label="Play podcast">
+            <svg class="voice-ico-play" width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M7 4.2L20 12 7 19.8Z"/>
             </svg>
-            <svg class="voice-ico-pause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <svg class="voice-ico-pause" width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/>
             </svg>
             <span class="voice-spinner" aria-hidden="true"></span>
@@ -37,8 +36,7 @@
             <div class="voice-line">
                 <span class="voice-kicker">
                     <span class="voice-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <strong>{{ 'Listen to this story' if single else ('Studio Audio' if is_hub else 'Audio briefing') }}</strong>
-                    <span class="voice-badge-live" hidden>ON AIR</span>
+                    <strong>{{ 'Listen to AI Podcast' if single else 'Audio Podcast' }}</strong>
                 </span>
                 <span class="voice-time" aria-live="off">
                     <span class="voice-elapsed" hidden>0:00</span><span class="voice-sep" hidden> / </span><span class="voice-total">{{ init_dur_lbl }}</span>
@@ -46,24 +44,14 @@
             </div>
 
             {% if not single and first_track %}
-            <div class="voice-now">
-                {% if is_hub %}
-                <div class="voice-cover"{% if not first_track.image %} hidden{% endif %}>
-                    <img class="voice-cover-img" src="{{ first_track.image }}" alt="" loading="lazy">
-                </div>
-                {% endif %}
-                <div class="voice-now-text">
-                    <span class="voice-cat">{{ first_track.category }}</span>
-                    <a class="voice-title" href="{{ url_for('main.article', slug=first_track.slug) }}">{{ first_track.title }}</a>
-                </div>
-            </div>
+            <a class="voice-title" href="{{ url_for('main.article', slug=first_track.slug) }}">{{ first_track.title }}</a>
             {% endif %}
 
             <div class="voice-waveform" title="Click or drag to seek">
                 <div class="voice-bars" aria-hidden="true"></div>
                 <span class="voice-playhead" aria-hidden="true"></span>
                 <span class="voice-scrub-tip" aria-hidden="true" hidden>0:00</span>
-                <input type="range" min="0" max="1000" value="0" step="1" aria-label="Audio progress" aria-valuetext="0:00 of {{ init_dur_lbl }}">
+                <input type="range" min="0" max="1000" value="0" step="1" aria-label="Podcast progress" aria-valuetext="0:00 of {{ init_dur_lbl }}">
             </div>
         </div>
     </div>
@@ -71,7 +59,7 @@
     <div class="voice-controls">
         <div class="voice-controls-left">
             {% if not single %}
-            <button type="button" class="voice-ctrl-btn" data-step="-1" title="Previous story" aria-label="Previous story">
+            <button type="button" class="voice-ctrl-btn" data-step="-1" title="Previous episode" aria-label="Previous episode">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2.5v14H5zm14 0L8.5 12 19 19z"/></svg>
             </button>
             {% endif %}
@@ -88,32 +76,14 @@
                 <span>15</span>
             </button>
             {% if not single %}
-            <button type="button" class="voice-ctrl-btn" data-step="1" title="Next story" aria-label="Next story">
+            <button type="button" class="voice-ctrl-btn" data-step="1" title="Next episode" aria-label="Next episode">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.5 5H19v14h-2.5zM5 5l10.5 7L5 19z"/></svg>
             </button>
             {% endif %}
-            <button type="button" class="voice-ctrl-btn voice-stop" title="Stop and reset" aria-label="Stop audio" hidden>
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/></svg>
-            </button>
         </div>
 
         <div class="voice-controls-right">
-            {% if is_hub %}
-            <div class="voice-mode-toggle" role="group" aria-label="Narration length">
-                <button type="button" class="voice-mode-btn is-active" data-audio-mode="full">Full Story</button>
-                <button type="button" class="voice-mode-btn" data-audio-mode="brief">Briefing</button>
-            </div>
-            {% endif %}
-            <label class="voice-select-wrap" title="Choose presenter voice">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
-                </svg>
-                <select class="voice-select" aria-label="Presenter voice">
-                    {% for v in audio_voices %}
-                    <option value="{{ v.id }}"{% if v.id == audio_default_voice %} selected{% endif %}>{{ v.label }}</option>
-                    {% endfor %}
-                </select>
-            </label>
+            <span class="voice-hosts" aria-live="polite">Two-host discussion</span>
             <button type="button" class="voice-speed" title="Playback speed" aria-label="Playback speed 1×">1×</button>
         </div>
     </div>

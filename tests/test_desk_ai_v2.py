@@ -130,8 +130,8 @@ def test_cloud_batch_survives_disconnect_and_enforces_hmac(client, app, monkeypa
     )
     monkeypatch.setattr(
         ai,
-        '_call_nvidia_rewrite',
-        lambda *a: (
+        '_fine_tune_story',
+        lambda *a, **kw: (
             {
                 'title': 'Lagos coastal road consultation opens to residents',
                 'subtitle': 'Officials invite public feedback on the proposed flood response corridor.',
@@ -186,9 +186,48 @@ def test_cloud_batch_survives_disconnect_and_enforces_hmac(client, app, monkeypa
         art = Article.query.filter_by(title='Lagos coastal road consultation opens to residents').one()
         assert art.status == 'draft'
         assert art.is_featured is True
+        # Zero "Reporting compiled and adapted" boilerplate credit in saved blocks
+        raw_blocks_json = json.dumps(art.content_blocks or [])
+        assert 'reporting compiled and adapted' not in raw_blocks_json.lower()
         job = db.session.get(AIBatchJob, job_id)
         assert job.status == 'completed'
         assert job.completed_count == 1
+
+
+def test_desk_ai_v3_verbatim_fallback_preserves_full_source_without_credit(app, monkeypatch):
+    """If NVIDIA AI fails or is unreachable, Desk AI v3.0 falls back cleanly to word-for-word full source reporting."""
+    from app.utils import ai_newsroom as ai
+
+    monkeypatch.setattr(ai, 'get_nvidia_api_key', lambda settings: '')
+    monkeypatch.setattr(ai, 'kick_cloud_worker', lambda **kw: True)
+    monkeypatch.setattr(
+        ai,
+        'extract_story_details',
+        lambda url, **kw: {
+            'url': url,
+            'title': 'Senate committees review Lagos coastal road flood design',
+            'text': SOURCE_BODY,
+            'quote_evidence': [
+                {'text': 'Drainage upgrades must finish before peak rains.', 'attribution': 'Ngozi Bello'}
+            ],
+        },
+    )
+
+    with app.app_context():
+        res = ai.generate_from_single_url(
+            article_url='https://www.premiumtimesng.com/news/lagos-coastal-review',
+            source_name='Premium Times Nigeria',
+            draft_only=False,
+            fine_tune=True,
+        )
+        assert res['ok'] is True
+        art = Article.query.get(res['article']['id'])
+        assert art.status == 'published'
+        blocks_text = ' '.join(
+            str(b.get('content') or b.get('text') or '') for b in art.public_content_blocks
+        )
+        assert len(blocks_text.split()) >= 120
+        assert 'Reporting compiled and adapted' not in blocks_text
 
 
 def test_scheduled_run_emails_all_active_admins_and_superadmins(app, monkeypatch):
@@ -218,8 +257,8 @@ def test_scheduled_run_emails_all_active_admins_and_superadmins(app, monkeypatch
     )
     monkeypatch.setattr(
         ai,
-        '_call_nvidia_rewrite',
-        lambda *a: (
+        '_fine_tune_story',
+        lambda *a, **kw: (
             {
                 'title': 'Central bank outlines fresh liquidity guidance for lenders',
                 'subtitle': 'Commercial banks review updated reserve rules ahead of the next quarter.',

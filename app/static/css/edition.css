@@ -300,15 +300,9 @@ html[data-theme=dark] .voice {background:#191a1c;border-color:#34363a;border-top
 .voice-ctrl-btn:hover {background:#26282d;color:#fff}
 .voice-ctrl-btn:active {transform:scale(.9)}
 .voice-skip span {position:absolute;font:800 8px/1 var(--font-sans);margin-top:2px;letter-spacing:-.02em}
-.voice-speed {min-width:46px;height:32px;padding:0 10px;border:1px solid #4b4e54;border-radius:2px;background:transparent;color:#fff;font:700 12px/1 var(--font-sans);font-variant-numeric:tabular-nums;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.voice-speed {min-width:44px;height:30px;padding:0 10px;border:1px solid #44474d;border-radius:2px;background:transparent;color:#fff;font:700 12px/1 var(--font-sans);font-variant-numeric:tabular-nums;cursor:pointer;transition:background .18s ease,border-color .18s ease}
 .voice-speed:hover {background:#26282d;border-color:#fff}
-.voice-select-wrap {display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px 0 9px;border:1px solid #4b4e54;border-radius:2px;background:#18191c;color:#e5e7eb;transition:border-color .18s ease}
-.voice-select-wrap:hover,.voice-select-wrap:focus-within {border-color:#fff}
-.voice-select {appearance:none;-webkit-appearance:none;background:transparent;border:0;color:#fff;font:600 12px/1 var(--font-sans);padding-right:4px;cursor:pointer;outline:none}
-.voice-select option {background:#141518;color:#fff}
-.voice-mode-toggle {display:inline-flex;border:1px solid #4b4e54;border-radius:2px;overflow:hidden}
-.voice-mode-btn {height:30px;padding:0 10px;border:0;background:transparent;color:#c5c8ce;font:700 11px/1 var(--font-sans);text-transform:uppercase;letter-spacing:.05em;cursor:pointer;transition:background .16s ease,color .16s ease}
-.voice-mode-btn.is-active {background:#fff;color:#000}
+.voice-hosts {font:500 12px/1 var(--font-sans);color:#b5b8be;white-space:nowrap}
 .voice-status {font:500 12px/1.3 var(--font-sans);color:#d1d5db;min-height:0}
 .voice-status:empty {display:none}
 
@@ -321,10 +315,10 @@ html[data-theme=dark] .voice {background:#191a1c;border-color:#34363a;border-top
 .psg-mini-player.is-playing .mini-ico-play {display:none}
 .psg-mini-player:not(.is-playing) .mini-ico-pause {display:none}
 .psg-mini-meta {min-width:0;flex:1}
-.psg-mini-kicker {display:inline-flex;align-items:center;gap:6px;font:800 10px/1 var(--font-sans);letter-spacing:.08em;color:#d1d5db;margin-bottom:3px}
-.psg-mini-title {display:block;font:600 14px/1.25 var(--font-serif);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psg-mini-title {display:block;font:600 14px/1.25 var(--font-serif);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px}
+.psg-mini-sub {display:inline-flex;align-items:center;gap:8px}
 .psg-mini-actions {display:flex;align-items:center;gap:8px;flex:none}
-.psg-mini-time {font:600 12px/1 var(--font-sans);font-variant-numeric:tabular-nums;color:#d1d5db;white-space:nowrap}
+.psg-mini-time {font:600 12px/1 var(--font-sans);font-variant-numeric:tabular-nums;color:#c9ccd1;white-space:nowrap}
 .psg-mini-skip {height:30px;padding:0 8px;border:1px solid #4b4e54;border-radius:2px;background:transparent;color:#fff;font:700 11px/1 var(--font-sans);cursor:pointer}
 .psg-mini-skip:hover {border-color:#fff;background:#26282d}
 .psg-mini-close {width:30px;height:30px;border:0;background:transparent;color:#c5c8ce;font:400 22px/1 var(--font-sans);cursor:pointer}

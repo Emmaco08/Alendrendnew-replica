@@ -37,11 +37,19 @@ def is_quote_placeholder(value):
     return bool(text and _MISSING_QUOTE.fullmatch(text))
 
 
+_NEWSROOM_CREDIT_RE = re.compile(
+    r'reporting\s+compiled\s+and\s+adapted\s+by\s+psg\s+global\s+media\s+newsroom',
+    re.I,
+)
+
+
 def public_story_blocks(blocks):
     for block in blocks or ():
         if not isinstance(block, dict):
             continue
         kind = block.get('type')
+        if kind == 'paragraph' and _NEWSROOM_CREDIT_RE.search(_plain(block.get('content'))):
+            continue
         if kind in ('quote', 'pullquote'):
             text = block.get('text' if kind == 'quote' else 'content')
             if not _plain(text) or is_quote_placeholder(text):
@@ -358,3 +366,130 @@ def prepare_ai_blocks(detail, ai_doc):
     if depth_gap(detail, clean):
         warnings.append('The draft is too short for the available source.')
     return clean, ' '.join(dict.fromkeys(warnings))
+
+
+def extract_jsonld_article_body(html: str) -> list[tuple[str, str]]:
+    """Extract clean paragraphs from structured JSON-LD articleBody when HTML markup is thin."""
+    import json
+
+    best_body = ''
+    for m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html or '', re.I | re.S):
+        try:
+            obj = json.loads(m.group(1))
+        except Exception:
+            continue
+        stack = obj if isinstance(obj, list) else [obj]
+        while stack:
+            cur = stack.pop(0)
+            if not isinstance(cur, dict):
+                continue
+            if isinstance(cur.get('@graph'), list):
+                stack.extend(cur['@graph'])
+            body = cur.get('articleBody')
+            if isinstance(body, str) and len(body) > len(best_body):
+                best_body = body
+
+    if not best_body:
+        return []
+
+    raw_text = _plain(best_body)
+    if len(_words(raw_text)) < 50:
+        return []
+
+    # Split into natural broadcast paragraphs (~2-3 sentences each if single blob)
+    parts = [p.strip() for p in re.split(r'\n\s*\n+', best_body) if len(_words(_plain(p))) >= 6]
+    if len(parts) < 3:
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z“"\'0-9])', raw_text) if len(_words(s)) >= 5]
+        parts = []
+        buf = []
+        for s in sentences:
+            buf.append(s)
+            if len(buf) >= 2 and sum(len(_words(x)) for x in buf) >= 28:
+                parts.append(' '.join(buf))
+                buf = []
+        if buf:
+            parts.append(' '.join(buf))
+
+    out = []
+    seen = set()
+    for p in parts[:MAX_SOURCE_PARAGRAPHS]:
+        cleaned = _plain(p)
+        if not cleaned or _BOILERPLATE.search(cleaned):
+            continue
+        key = tuple(_words(cleaned))
+        if len(key) < 6 or key in seen:
+            continue
+        seen.add(key)
+        out.append((cleaned, ''))
+    return out
+
+
+def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
+    """
+    Sanitize AI-fine-tuned or verbatim source blocks without discarding valid reporting.
+    Removes editorial quote placeholders, boilerplate credits, duplicates, and raw HTML tags,
+    while preserving rich paragraphs, subheadings, and genuine source quotations.
+    """
+    authentic = {
+        q['quote_id']: q
+        for q in (detail.get('quote_evidence') or [])
+        if isinstance(q, dict) and q.get('quote_id') is not None
+    }
+    raw_blocks = ai_doc.get('blocks') if isinstance(ai_doc, dict) else []
+    clean: list[dict] = []
+    seen_paras: list[list[str]] = []
+    seen_quotes: set[str] = set()
+
+    for b in raw_blocks if isinstance(raw_blocks, list) else []:
+        if not isinstance(b, dict):
+            continue
+        kind = str(b.get('type') or 'paragraph').strip().lower()
+
+        if kind == 'quote':
+            ident = b.get('quote_id')
+            if type(ident) is int and ident in authentic:
+                ev = authentic[ident]
+                qkey = ' '.join(_words(ev['text']))
+                if qkey and qkey not in seen_quotes:
+                    seen_quotes.add(qkey)
+                    clean.append({'type': 'quote', 'text': ev['text'], 'attribution': ev['attribution']})
+                continue
+            qtext = _plain(b.get('text') or b.get('content')).strip('“”" ')
+            attr = _plain(b.get('attribution')).strip('—–- ')
+            if not qtext or is_quote_placeholder(qtext) or len(_words(qtext)) < 4:
+                continue
+            if is_quote_placeholder(attr):
+                attr = ''
+            qkey = ' '.join(_words(qtext))
+            if qkey in seen_quotes:
+                continue
+            seen_quotes.add(qkey)
+            entry = {'type': 'quote', 'text': qtext}
+            if attr:
+                entry['attribution'] = attr
+            clean.append(entry)
+            continue
+
+        if kind not in ('paragraph', 'heading'):
+            continue
+
+        text = _plain(b.get('content'))
+        if not text or is_quote_placeholder(text) or _NEWSROOM_CREDIT_RE.search(text) or _BOILERPLATE.search(text):
+            continue
+        tokens = _words(text)
+        if kind == 'heading':
+            if len(tokens) < 2 or len(text) > 130:
+                continue
+            clean.append({'type': 'heading', 'content': text})
+            continue
+
+        if len(tokens) < 6:
+            continue
+        if any(tokens == old or (min(len(tokens), len(old)) >= 8 and
+                SequenceMatcher(None, old, tokens, autojunk=False).ratio() >= 0.88) for old in seen_paras):
+            continue
+        seen_paras.append(tokens)
+        clean.append({'type': 'paragraph', 'content': escape(text, quote=False)})
+
+    return clean
+

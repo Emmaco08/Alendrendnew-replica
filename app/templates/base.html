@@ -125,7 +125,7 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='podcast-v3') }}">
 </head>
 <body id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -231,7 +231,7 @@
     <script src="{{ url_for('static', filename='js/main.js', v='154e4750685f') }}"></script>
     <script defer src="{{ url_for('static', filename='js/edition.js', v='15a61e6bd57e') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='audio-v2') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='podcast-v3') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

@@ -120,7 +120,7 @@ class Article(db.Model):
         text_parts = [self.title or '', self.subtitle or '']
         
         if self.content_blocks:
-            for block in self.content_blocks:
+            for block in self.public_content_blocks:
                 block_type = block.get('type', '')
                 if block_type in ('paragraph', 'heading', 'pullquote'):
                     text_parts.append(block.get('content', ''))
@@ -238,7 +238,7 @@ class Article(db.Model):
             return self.ai_summary[:length]
         text = ''
         if self.content_blocks:
-            for block in self.content_blocks:
+            for block in self.public_content_blocks:
                 if block.get('type') in ('paragraph', 'text'):
                     text += block.get('content', '') + ' '
                 if len(text) >= length:
