@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const updateScrollUI = () => {
             const y = window.scrollY || 0;
             if (siteHeader) siteHeader.classList.toggle('is-scrolled', y > 12);
-            if (scrollTopBtn) scrollTopBtn.classList.toggle('is-visible', y > 520);
+            if (scrollTopBtn) scrollTopBtn.classList.toggle('is-visible', y > 360);
             ticking = false;
         };
         window.addEventListener('scroll', () => {

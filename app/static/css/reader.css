@@ -39,7 +39,12 @@ html body :is(input,textarea,select) {accent-color:var(--focus)}
     0%,100% {background-color:#e61c34;box-shadow:0 0 0 0 rgba(230,28,52,.42)}
     50% {background-color:#8b0d1c;box-shadow:0 0 8px 0 rgba(230,28,52,.12)}
 }
-.newsflash {background:#121212;color:white;font:700 15px/1.25 var(--font-sans);border-top:1px solid #262626}
+.newsflash {background:#121212;color:white;font:700 15px/1.25 var(--font-sans);border-top:1px solid #262626;border-bottom:1px solid #262626}
+html[data-theme=dark] .newsflash,
+html[data-theme=dark] .bbc-global-alert {background:#181a1d;border-top:1px solid #2d3137;border-bottom:1px solid #444a54;box-shadow:0 3px 12px rgba(0,0,0,.48)}
+.bbc-scroll-top {box-shadow:0 4px 16px rgba(0,0,0,.22)}
+html[data-theme=dark] .bbc-scroll-top {box-shadow:0 4px 18px rgba(0,0,0,.55)}
+body:has(.psg-mini-player:not([hidden])) .bbc-scroll-top {bottom:5.5rem}
 .flash-inner {display:flex;align-items:center;gap:10px;height:44px;min-height:44px;padding-block:0;overflow:hidden}
 .flash-label,.bbc-global-alert-badge {flex:none;background:#e61c34;color:white;font:800 11px/1 var(--font-sans);letter-spacing:.07em;text-transform:uppercase;padding:6px 9px;animation:breaking-blink 1.45s ease-in-out infinite}
 .flash-window {position:relative;flex:1;min-width:0;height:100%;overflow:hidden;white-space:nowrap}

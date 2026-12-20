@@ -9,9 +9,6 @@ body [hidden] {display:none!important}
 .nr-shell .nr-nav-link.is-active::before {content:none}
 .nr-shell .nr-nav-link.is-active svg {color:inherit}
 .nr-shell .nr-nav-group {color:#aaa;padding:20px 12px 6px;font-weight:600;letter-spacing:.1em}
-#studio-filter {width:100%;font:inherit;font-size:14px;background:#242527;color:white;border:1px solid #464646;border-radius:5px;padding:10px 12px}
-#studio-filter:focus-visible {outline-color:white!important}
-#studio-filter::placeholder {color:#bcbcbc}
 
 .nr-shell .nr-content {min-width:0}
 .nr-content .nr-card,.nr-content .nr-tab-pane,.nr-flash,.ed-block:focus-within .ed-block-tools {animation:studio-arrive .2s ease-out}

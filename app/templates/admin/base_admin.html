@@ -8,12 +8,12 @@
     <title>{% block title %}Editorial Studio{% endblock %} · {{ site_name }}</title>
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}?v=5">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}?v=5">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='desk-ai-v21') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='desk-ai-v22') }}">
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v21') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='3') }}">
-    <script defer src="{{ url_for('static', filename='js/studio.js', v='2') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v22') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='4') }}">
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='3') }}"></script>
     <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
 <body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
@@ -47,7 +47,6 @@
         </div>
 
         <nav class="nr-nav" aria-label="Studio pages">
-            <input id="studio-filter" type="search" aria-label="Find a tool" placeholder="Find a tool">
             <div class="nr-nav-group">Editorial</div>
 
             <a href="{{ url_for('admin.dashboard') }}" class="nr-nav-link {% if request.endpoint == 'admin.dashboard' %}is-active{% endif %}">
@@ -135,13 +134,6 @@
         </nav>
 
         <div class="nr-sidebar-foot">
-            <a href="{{ url_for('main.index') }}" target="_blank" rel="noopener" class="nr-live-link">
-                <span style="display:inline-flex;align-items:center;gap:0.48rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                    <span class="nr-live-dot" aria-hidden="true"></span>
-                    <span>{{ site_domain }}</span>
-                </span>
-                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
-            </a>
             <div class="nr-user-box">
                 <div class="nr-user-avatar">
                     {% if current_user.avatar %}

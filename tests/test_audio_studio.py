@@ -126,14 +126,17 @@ def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, a
 
     with app.app_context():
         art = Article.query.first()
-        # Uses ultra-natural US/UK conversational neural duo (never robotic en-NG!)
+        # Strictly two voices across the entire site: Maya HD (en-US-AvaMultilingualNeural) + 1 male co-host
         duo = narrator.select_podcast_duo(art)
-        assert duo['hosts_label'] in ('Maya & Liam', 'Emma & Brian')
-        assert duo['A']['voice'].startswith(('en-US-', 'en-GB-'))
+        assert duo['A']['name'] == 'Maya'
+        assert duo['A']['voice'] == 'en-US-AvaMultilingualNeural'
+        assert duo['hosts_label'] == 'Maya & Liam'
         assert 'en-NG-' not in duo['A']['voice'] and 'en-NG-' not in duo['B']['voice']
-        # UK/European story chooses British desk duo Clara & Ryan
+        # Even UK/Premier League stories keep the exact same 2-voice signature duo (no rotating to Clara/Emma)
         uk_art = SimpleNamespace(id=5, title='Premier League: Arsenal beat Chelsea in London', subtitle='', ai_summary='', category=None)
-        assert narrator.select_podcast_duo(uk_art)['hosts_label'] == 'Clara & Ryan'
+        uk_duo = narrator.select_podcast_duo(uk_art)
+        assert uk_duo['A']['voice'] == 'en-US-AvaMultilingualNeural'
+        assert uk_duo['B']['voice'] == duo['B']['voice']
 
     # 1. Single-story deep-dive podcast synthesizes & caches
     r1 = client.get('/api/audio/article/cbn-unveils-500bn-liquidity-plan')
@@ -142,7 +145,7 @@ def test_audio_api_synthesizes_and_caches_two_host_podcast_and_roundup(client, a
     assert d1['ok'] is True
     assert d1['cached'] is False
     assert d1['format'] == 'podcast'
-    assert d1['hosts'] in ('Maya & Liam', 'Emma & Brian')
+    assert d1['hosts'] == 'Maya & Liam'
     assert d1['audio_url'].startswith('/uploads/audio/podcast/')
     assert d1['duration_label'] == '2:58'
     assert len(synth_calls) == 1

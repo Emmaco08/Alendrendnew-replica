@@ -68,8 +68,7 @@
 }
 .nr-shell .nr-sidebar {background:#111;height:100dvh;max-width:92vw}
 .nr-sidebar .nr-nav {overscroll-behavior:contain}
-.nr-shell :is(.nr-nav-group,.nr-user-role,.nr-brand-sub,.nr-live-link) {color:#ccc}
-.nr-shell .nr-live-dot {background:#fff;box-shadow:none;animation:none}
+.nr-shell :is(.nr-nav-group,.nr-user-role,.nr-brand-sub) {color:#ccc}
 .nr-shell .nr-user-name {display:block;text-decoration:underline;text-underline-offset:3px;color:#fff}
 #close-desk {background:transparent;color:white;font-size:28px;border:none;min-width:32px;height:44px;cursor:pointer}
 @media(min-width:1024px){#close-desk {display:none}}

@@ -971,10 +971,10 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert duo["A"]["name"] in roundup_turns[0]["text"]
     assert duo["B"]["name"] in roundup_turns[0]["text"]
 
-    # Cache keys bumped to podcast-v9 / roundup-v9
+    # Cache keys bumped to podcast-v10 / roundup-v10 (2-voice Maya HD + configurable male voice)
     narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
-    assert "podcast-v9|" in narrator_src
-    assert "roundup-v9|" in narrator_src
+    assert "podcast-v10|" in narrator_src
+    assert "roundup-v10|" in narrator_src
 
 
 def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_app, monkeypatch):
@@ -1104,3 +1104,67 @@ def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_a
     )
     assert hero_url == "https://cdn.r2.dev/ai-news/recovered-army.webp"
     assert logo_only_details["hero_credit_map"][chosen_src] == "Wikimedia Commons"
+
+
+def test_four_upgrades_admin_cleanup_scroll_top_dark_divider_and_two_voice_audition(bbc_app, monkeypatch):
+    from pathlib import Path
+    from app.models.user import User
+    from app.utils import audio_narrator
+
+    repo = Path(__file__).resolve().parents[1]
+    client = bbc_app.test_client()
+
+    # 1. Homepage restores Back-to-Top button and dark mode breaking news divider exists in reader.css
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'id="psg-scroll-top"' in home_html
+    assert 'class="bbc-scroll-top"' in home_html
+
+    reader_css = (repo / "app/static/css/reader.css").read_text(encoding="utf-8")
+    assert "html[data-theme=dark] .newsflash" in reader_css
+    assert "border-bottom:" in reader_css
+
+    # 2. Admin sidebar removes 'Find a tool' search box AND live website link completely
+    with bbc_app.app_context():
+        admin_user = User.query.filter_by(email="editor@psgglobalmedia.com.ng").first()
+        admin_id = admin_user.id
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    dash_html = client.get("/admin/dashboard").get_data(as_text=True)
+    assert 'id="studio-filter"' not in dash_html
+    assert 'placeholder="Find a tool"' not in dash_html
+    assert 'class="nr-live-link"' not in dash_html
+
+    studio_js = (repo / "app/static/js/studio.js").read_text(encoding="utf-8")
+    assert "studio-filter" not in studio_js
+
+    # 3. Expressive Maya HD prosody adapts subtly to laughter vs reflective sighs/pauses
+    laugh_rate, laugh_pitch = audio_narrator._expressive_prosody("Haha, honestly, you can't make this up!", is_maya=True)
+    sigh_rate, sigh_pitch = audio_narrator._expressive_prosody("Whew... that's heavy to hear.", is_maya=True)
+    assert laugh_rate == "+2%" and laugh_pitch == "+2Hz"
+    assert sigh_rate == "-3%" and sigh_pitch == "-2Hz"
+
+    # 4. Strictly 2-voice lock (Maya HD + 1 configurable male co-host) + live audition page & one-tap switcher
+    monkeypatch.setattr(audio_narrator, "synthesize_podcast_mp3", lambda turns, duo: (b"ID3" + b"\x00" * 4000, 10.5))
+
+    voices_html = client.get("/audio/voices").get_data(as_text=True)
+    assert "Maya HD (Lead Female Presenter)" in voices_html
+    assert "Andrew HD (Upgraded Liam)" in voices_html
+    assert "Ryan (Original British Studio)" in voices_html
+    assert "Select as Male Co-Host" in voices_html
+
+    aud_maya = client.get("/api/audio/audition/maya")
+    assert aud_maya.status_code == 200 and aud_maya.get_json()["ok"] is True
+    aud_ryan = client.get("/api/audio/audition/ryan-uk")
+    assert aud_ryan.status_code == 200 and aud_ryan.get_json()["ok"] is True
+
+    sw = client.post("/admin/podcast-voice", json={"voice_id": "en-GB-RyanNeural"})
+    assert sw.status_code == 200
+    assert sw.get_json()["ok"] is True
+    with bbc_app.app_context():
+        duo = audio_narrator.select_podcast_duo()
+        assert duo["A"]["voice"] == "en-US-AvaMultilingualNeural"
+        assert duo["B"]["voice"] == "en-GB-RyanNeural"
+        assert duo["hosts_label"] == "Maya & Ryan"
+

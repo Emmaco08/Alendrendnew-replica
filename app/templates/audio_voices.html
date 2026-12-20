@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Podcast Voice Audition Studio{% endblock %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex,nofollow">
+{% if current_user.is_authenticated and current_user.is_admin %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+{% endif %}
+<style>
+.va-wrap { max-width: 860px; margin: clamp(20px, 4vw, 48px) auto 64px; padding-inline: clamp(14px, 4vw, 28px); color: var(--bbc-black); }
+.va-head { border-bottom: 3px solid var(--bbc-black); padding-bottom: 18px; margin-bottom: 24px; }
+.va-kicker { font: 800 11px/1.2 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; color: #be172c; margin-bottom: 8px; }
+.va-head h1 { font: 700 clamp(26px, 5vw, 40px)/1.1 var(--font-serif); margin: 0 0 10px; letter-spacing: -.02em; }
+.va-head p { font: 400 15px/1.55 var(--font-sans); color: var(--bbc-ink-body); margin: 0; max-width: 60ch; }
+.va-section-label { font: 800 12px/1.2 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--bbc-muted); margin: 28px 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.va-card { background: var(--bbc-tint); border: 1px solid var(--bbc-border); border-left: 4px solid var(--bbc-black); padding: 16px 18px; margin-bottom: 12px; transition: border-color .16s ease, background-color .16s ease; }
+.va-card.is-active { border-left-color: #be172c; }
+.va-card.is-playing { border-color: var(--bbc-black); }
+.va-top { display: flex; align-items: flex-start; gap: 14px; }
+.va-play { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--bbc-black); color: var(--bbc-white); display: grid; place-items: center; cursor: pointer; transition: transform .12s ease, opacity .15s ease; }
+.va-play:active { transform: scale(.95); }
+.va-play[disabled] { opacity: .6; cursor: wait; }
+.va-card.is-playing .va-ico-play { display: none; }
+.va-card:not(.is-playing) .va-ico-pause { display: none; }
+.va-meta { flex: 1; min-width: 0; }
+.va-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.va-title { font: 700 18px/1.25 var(--font-serif); color: var(--bbc-black); margin: 0; }
+.va-badge { font: 700 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 4px 7px; border: 1px solid var(--bbc-border); color: var(--bbc-black); }
+.va-badge--active { background: #be172c; border-color: #be172c; color: #fff; }
+.va-sub { font: 600 12.5px/1.35 var(--font-sans); color: var(--bbc-muted); margin-bottom: 5px; }
+.va-note { font: 400 13.5px/1.45 var(--font-sans); color: var(--bbc-ink-body); margin: 0; }
+.va-bar-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.va-track { flex: 1; height: 5px; background: var(--bbc-border); overflow: hidden; cursor: pointer; }
+.va-fill { display: block; height: 100%; width: 0; background: #be172c; transition: width .08s linear; }
+.va-time { font: 600 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--bbc-muted); min-width: 72px; text-align: right; }
+.va-actions { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--bbc-border); }
+.va-select-btn { font: 700 13px/1 var(--font-sans); padding: 9px 14px; border: 1px solid var(--bbc-black); background: transparent; color: var(--bbc-black); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.va-select-btn:hover { background: var(--bbc-black); color: var(--bbc-white); }
+.va-card.is-active .va-select-btn { background: var(--bbc-black); color: var(--bbc-white); }
+.va-status { font: 500 12.5px/1.3 var(--font-sans); color: var(--bbc-muted); }
+.va-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; color: #fff; padding: 11px 18px; font: 600 13.5px/1.3 var(--font-sans); z-index: 2000; border: 1px solid #3a3d42; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+.va-toast[hidden] { display: none; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="va-wrap">
+    <header class="va-head">
+        <div class="va-kicker">PSG Podcast Studio · Two-Voice Lineup</div>
+        <h1>Voice Audition Studio</h1>
+        <p>Every podcast across {{ site_name }} now uses strictly <strong>two signature hosts</strong> — upgraded <strong>Maya HD</strong> as Lead Presenter paired with <strong>one</strong> male co-host of your choice. Tap play on each sample below to compare them directly.</p>
+    </header>
+
+    <div class="va-section-label">
+        <span>Female Lead Presenter (Locked)</span>
+        <span>Upgraded Multilingual HD</span>
+    </div>
+
+    {% set maya = catalog.maya %}
+    <article class="va-card is-active" data-voice-card data-slug="{{ maya.slug }}" data-voice-id="{{ maya.id }}" data-audio-url="{{ maya.audio_url }}" data-api-url="{{ maya.api_url }}">
+        <div class="va-top">
+            <button type="button" class="va-play" aria-label="Play Maya HD sample">
+                <svg class="va-ico-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <svg class="va-ico-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <div class="va-meta">
+                <div class="va-title-row">
+                    <h2 class="va-title">{{ maya.title }}</h2>
+                    <span class="va-badge va-badge--active">Lead Female Host</span>
+                </div>
+                <div class="va-sub">{{ maya.accent }} &middot; {{ maya.tone }}</div>
+                <p class="va-note">{{ maya.note }}</p>
+            </div>
+        </div>
+        <div class="va-bar-row">
+            <div class="va-track" role="presentation"><span class="va-fill"></span></div>
+            <span class="va-time">0:00 / 0:11</span>
+        </div>
+    </article>
+
+    <div class="va-section-label">
+        <span>Male Co-Host Auditions (Pick 1)</span>
+        <span>{{ catalog.males|length }} Realistic Neural Voices</span>
+    </div>
+
+    {% for m in catalog.males %}
+    <article class="va-card {% if m.is_active %}is-active{% endif %}" data-voice-card data-male-card data-slug="{{ m.slug }}" data-voice-id="{{ m.id }}" data-audio-url="{{ m.audio_url }}" data-api-url="{{ m.api_url }}">
+        <div class="va-top">
+            <button type="button" class="va-play" aria-label="Play {{ m.title }} sample">
+                <svg class="va-ico-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <svg class="va-ico-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <div class="va-meta">
+                <div class="va-title-row">
+                    <h2 class="va-title">{{ loop.index }}. {{ m.title }}</h2>
+                    {% if m.is_active %}
+                    <span class="va-badge va-badge--active" data-active-badge>Active Co-Host</span>
+                    {% else %}
+                    <span class="va-badge" data-active-badge hidden>Active Co-Host</span>
+                    {% endif %}
+                </div>
+                <div class="va-sub">{{ m.accent }} &middot; {{ m.tone }}</div>
+                <p class="va-note">{{ m.note }}</p>
+            </div>
+        </div>
+        <div class="va-bar-row">
+            <div class="va-track" role="presentation"><span class="va-fill"></span></div>
+            <span class="va-time">0:00 / 0:11</span>
+        </div>
+        {% if current_user.is_authenticated and current_user.is_admin %}
+        <div class="va-actions">
+            <span class="va-status" data-status>{% if m.is_active %}Currently paired with Maya on all new podcasts{% else %}Tap to pair with Maya across the whole site{% endif %}</span>
+            <button type="button" class="va-select-btn" data-select-voice="{{ m.id }}" data-voice-title="{{ m.title }}">
+                {% if m.is_active %}Selected Co-Host{% else %}Select as Male Co-Host{% endif %}
+            </button>
+        </div>
+        {% endif %}
+    </article>
+    {% endfor %}
+</div>
+<div class="va-toast" id="va-toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(() => {
+    const audio = new Audio();
+    audio.preload = 'none';
+    const cards = [...document.querySelectorAll('[data-voice-card]')];
+    const toast = document.getElementById('va-toast');
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    let activeCard = null;
+    let toastTimer = null;
+
+    function fmt(sec) {
+        const s = Math.max(0, Math.floor(sec || 0));
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+    }
+
+    function resetCard(card) {
+        card.classList.remove('is-playing');
+        const fill = card.querySelector('.va-fill');
+        if (fill) fill.style.width = '0%';
+    }
+
+    async function resolveAudioUrl(card) {
+        const direct = card.dataset.audioUrl;
+        const apiUrl = card.dataset.apiUrl;
+        if (direct && direct.startsWith('http')) {
+            try {
+                const probe = await fetch(direct, { method: 'HEAD' });
+                if (probe.ok) return direct;
+            } catch (_) {}
+        }
+        const resp = await fetch(apiUrl, { headers: { 'Accept': 'application/json' } });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok || !data.audio_url) {
+            throw new Error(data.error || 'Could not load voice sample');
+        }
+        card.dataset.audioUrl = data.audio_url;
+        return data.audio_url;
+    }
+
+    cards.forEach(card => {
+        const btn = card.querySelector('.va-play');
+        const track = card.querySelector('.va-track');
+        btn.addEventListener('click', async () => {
+            if (activeCard === card && !audio.paused) {
+                audio.pause();
+                card.classList.remove('is-playing');
+                return;
+            }
+            if (activeCard === card && audio.paused && audio.src) {
+                audio.play().catch(() => {});
+                card.classList.add('is-playing');
+                return;
+            }
+            if (activeCard && activeCard !== card) {
+                audio.pause();
+                resetCard(activeCard);
+            }
+            activeCard = card;
+            btn.disabled = true;
+            try {
+                const url = await resolveAudioUrl(card);
+                audio.src = url;
+                await audio.play();
+                card.classList.add('is-playing');
+            } catch (err) {
+                showToast(err.message || 'Unable to play sample right now.');
+                resetCard(card);
+                activeCard = null;
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        track?.addEventListener('click', (e) => {
+            if (activeCard !== card || !audio.duration) return;
+            const rect = track.getBoundingClientRect();
+            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            audio.currentTime = pct * audio.duration;
+        });
+    });
+
+    audio.addEventListener('timeupdate', () => {
+        if (!activeCard) return;
+        const dur = audio.duration || 11;
+        const pct = Math.max(0, Math.min(100, (audio.currentTime / dur) * 100));
+        const fill = activeCard.querySelector('.va-fill');
+        const timeEl = activeCard.querySelector('.va-time');
+        if (fill) fill.style.width = pct + '%';
+        if (timeEl) timeEl.textContent = fmt(audio.currentTime) + ' / ' + fmt(dur);
+    });
+
+    audio.addEventListener('ended', () => {
+        if (activeCard) resetCard(activeCard);
+    });
+
+    document.querySelectorAll('[data-select-voice]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const voiceId = btn.dataset.selectVoice;
+            const title = btn.dataset.voiceTitle;
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/admin/podcast-voice', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfMeta ? csrfMeta.content : ''
+                    },
+                    body: JSON.stringify({ voice_id: voiceId })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) throw new Error(data.error || 'Could not update voice');
+                document.querySelectorAll('[data-male-card]').forEach(c => {
+                    const isPicked = c.dataset.voiceId === voiceId;
+                    c.classList.toggle('is-active', isPicked);
+                    const badge = c.querySelector('[data-active-badge]');
+                    if (badge) {
+                        badge.hidden = !isPicked;
+                        badge.classList.toggle('va-badge--active', isPicked);
+                    }
+                    const sb = c.querySelector('[data-select-voice]');
+                    if (sb) sb.textContent = isPicked ? 'Selected Co-Host' : 'Select as Male Co-Host';
+                    const st = c.querySelector('[data-status]');
+                    if (st) st.textContent = isPicked ? 'Currently paired with Maya on all new podcasts' : 'Tap to pair with Maya across the whole site';
+                });
+                showToast('Active male co-host switched to ' + title + '!');
+            } catch (err) {
+                showToast(err.message || 'Sign in as admin to switch live voice.');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}

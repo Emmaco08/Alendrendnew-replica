@@ -1,13 +1,5 @@
 (() => {
     const page = document.body.dataset.studioPage;
-    const sidebar = document.getElementById('studio-filter');
-    sidebar.oninput = () => {
-        const term = sidebar.value.trim().toLowerCase();
-        document.querySelectorAll('.nr-nav-link').forEach(link => {
-            link.hidden = !link.textContent.toLowerCase().includes(term);
-        });
-        document.querySelectorAll('.nr-nav-group').forEach(group => group.hidden = Boolean(term));
-    };
     const comments = document.getElementById('filter-comments');
     if (comments) comments.oninput = () => {
         document.querySelectorAll('.moderation-item').forEach(item => {
@@ -50,7 +42,7 @@
     ];
     const guides = {
         dashboard: [
-            ['#nr-menu-toggle, #studio-filter', 'Find your way around', 'Use the Studio menu to switch tools. Type a name in Find a tool to narrow the list.'],
+            ['#nr-menu-toggle, .nr-nav', 'Find your way around', 'Use the Studio menu to switch between Editorial, Audience and Settings tools.'],
             ['.nr-topbar a[href*="/articles/new"]', 'Start a story', 'Open a blank draft here. You can add photos, cite sources and send the story for review.'],
             ['.desk-totals a:first-child', 'Check the review queue', 'Open this count to find stories waiting for an editor. The other counts take you to drafts and published stories.'],
             ['.desk-filter', 'Pick up where you left off', 'Type a headline or author to filter recent stories, then open a story to edit it.']

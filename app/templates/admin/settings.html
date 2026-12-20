@@ -195,6 +195,27 @@
                     <input type="checkbox" name="show_article_follow_card" {% if settings.get('show_article_follow_card', '1') == '1' %}checked{% endif %}>
                 </label>
             </div>
+
+            <div class="nr-form-grid" style="margin-top: 1.15rem; padding-top: 1.1rem; border-top: 1px solid var(--nr-border);">
+                <div class="nr-field">
+                    <label class="nr-label" for="podcast_male_voice">Podcast Studio Male Co-Host (Paired with Maya HD)</label>
+                    <select id="podcast_male_voice" name="podcast_male_voice" class="nr-select">
+                        {% for mv in male_voice_candidates %}
+                        <option value="{{ mv.id }}" {% if settings.get('podcast_male_voice', 'en-US-AndrewMultilingualNeural') == mv.id %}selected{% endif %}>
+                            {{ mv.title }} — {{ mv.accent }} ({{ mv.tone }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <span class="nr-help">All podcasts use strictly two voices: upgraded <strong>Maya HD</strong> (female lead) + the single male co-host selected here.</span>
+                </div>
+                <div class="nr-field" style="justify-content: flex-end;">
+                    <label class="nr-label">Listen &amp; Compare Voices</label>
+                    <a href="{{ url_for('main.audio_voices') }}" target="_blank" rel="noopener" class="nr-btn nr-btn--secondary" style="justify-content: center;">
+                        Open Voice Audition Studio
+                    </a>
+                    <span class="nr-help">Play Maya HD and all {{ male_voice_candidates|length }} male voices side-by-side before choosing.</span>
+                </div>
+            </div>
         </div>
     </section>
 

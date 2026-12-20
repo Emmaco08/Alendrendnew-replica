@@ -1254,7 +1254,7 @@ def site_settings():
             'phone_primary', 'phone_secondary', 'email', 'office_address', 'whatsapp_number',
             'social_x', 'social_facebook', 'social_instagram', 'social_youtube',
             'social_tiktok', 'social_linkedin', 'social_whatsapp_channel', 'social_telegram',
-            'breaking_alert_text', 'breaking_alert_url',
+            'breaking_alert_text', 'breaking_alert_url', 'podcast_male_voice',
             'ads_txt_content', 'google_analytics_id', 'og_card_style', 'footer_note',
             # Brevo & Subscribe Popup non-secret settings
             'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to', 'brevo_list_id',
@@ -1281,6 +1281,11 @@ def site_settings():
             elif sk in request.form and request.form.get(sk, '').strip():
                 updates[sk] = request.form.get(sk, '').strip()
 
+        if 'podcast_male_voice' in updates:
+            from app.utils.audio_narrator import DEFAULT_MALE_VOICE_ID, MALE_VOICE_BY_ID
+            if updates['podcast_male_voice'] not in MALE_VOICE_BY_ID:
+                updates['podcast_male_voice'] = DEFAULT_MALE_VOICE_ID
+
         # Clamp subscribe popup delay between 8 and 180 seconds
         if 'subscribe_popup_delay_sec' in updates:
             try:
@@ -1300,6 +1305,7 @@ def site_settings():
         flash('Site settings updated live across the entire website!', 'success')
         return redirect(url_for('admin.site_settings'))
 
+    from app.utils.audio_narrator import MALE_VOICE_CANDIDATES, get_active_male_voice_spec
     settings = SiteSetting.get_all()
     brevo_env_set = bool((os.getenv('BREVO_API_KEY') or '').strip())
     brevo_db_set = bool((settings.get('brevo_api_key') or '').strip())
@@ -1309,12 +1315,31 @@ def site_settings():
     return render_template(
         'admin/settings.html',
         settings=settings,
+        male_voice_candidates=MALE_VOICE_CANDIDATES,
+        active_male_voice=get_active_male_voice_spec(),
         brevo_env_set=brevo_env_set,
         brevo_db_set=brevo_db_set,
         google_secret_env_set=google_secret_env_set,
         google_secret_db_set=google_secret_db_set,
         google_id_effective=google_id_effective,
     )
+
+
+@admin_bp.route('/podcast-voice', methods=['POST'])
+@login_required
+@admin_required
+def set_podcast_voice():
+    from app.models.setting import SiteSetting
+    from app.utils.audio_narrator import MALE_VOICE_BY_ID, MALE_VOICE_BY_SLUG
+
+    payload = request.get_json(silent=True) or {}
+    raw_choice = (payload.get('voice_id') or request.form.get('voice_id') or '').strip()
+    spec = MALE_VOICE_BY_ID.get(raw_choice) or MALE_VOICE_BY_SLUG.get(raw_choice)
+    if not spec:
+        return jsonify({'ok': False, 'error': 'Invalid male voice choice.'}), 400
+    SiteSetting.set_many({'podcast_male_voice': spec['id']})
+    log_activity(current_user.id, 'updated_settings', 'settings', 0, f"Switched podcast male co-host to {spec['title']}")
+    return jsonify({'ok': True, 'voice_id': spec['id'], 'title': spec['title'], 'host_name': spec['host_name']})
 
 
 @admin_bp.route('/settings/test-brevo', methods=['POST'])
