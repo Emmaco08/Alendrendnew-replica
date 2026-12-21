@@ -482,3 +482,221 @@ def test_breaking_promotion_and_stale_breaking_never_locks_hero(app, client):
     assert 'ed-live-tag' not in html
 
 
+def test_desk_ai_v5_multisource_confirmed_quotes_zero_repetition_and_glance(app, monkeypatch):
+    from app.utils import ai_newsroom as ai
+    from app.utils.story_quality import (
+        build_clean_at_a_glance,
+        deduplicate_article_blocks,
+        sanitize_polished_blocks,
+        verify_confirmed_quote,
+    )
+
+    # 1. Peer RSS event clustering attaches distinct-host peer_candidates automatically
+    import time as _t
+    now = _t.time()
+    rss_items = [
+        {
+            'title': 'Central Bank raises benchmark interest rate in Abuja',
+            'url': 'https://www.channelstv.com/2026/12/21/cbn-rate-hike/',
+            'source_name': 'Channels TV',
+            'published_ts': now - 900,
+            'feed_rank': 0,
+        },
+        {
+            'title': 'Central Bank raises benchmark interest rate at Abuja monetary meeting',
+            'url': 'https://www.premiumtimesng.com/business/cbn-rate-hike-abuja/',
+            'source_name': 'Premium Times Nigeria',
+            'published_ts': now - 1200,
+            'feed_rank': 1,
+        },
+    ]
+    ai._annotate_flagship_lead_signals(rss_items, now_ts=now)
+    assert len(rss_items[0]['peer_candidates']) == 1
+    assert rss_items[0]['peer_candidates'][0]['source_name'] == 'Premium Times Nigeria'
+
+    # 2. Always-on multi-source triangulation runs EVEN when primary already has >300 words + hero image,
+    #    skips off-topic peers, and merges confirmed quotes + extra images from corroborating sources
+    primary_body = (
+        'Central Bank of Nigeria officials announced an interest rate hike in Abuja on Monday after inflation accelerated across urban markets. '
+        '"We must anchor inflation expectations decisively to protect household purchasing power," Governor Olayemi Cardoso said at the briefing. '
+        + ('Economists noted that tighter liquidity conditions will influence treasury yields, commercial bank lending, and foreign portfolio inflows over the next quarter. ' * 16)
+    )
+    peer_aligned_body = (
+        'Commercial lenders in Lagos reacted quickly after Central Bank of Nigeria policymakers raised the benchmark interest rate in Abuja on Monday. '
+        '"Manufacturers need targeted credit buffers while monetary policy stays tight," Chamber President Adewale Ogunleye told reporters. '
+        + ('Analysts expect the currency market to stabilize as foreign investors assess higher yields on sovereign bills and domestic debt auctions in Abuja. ' * 8)
+    )
+    peer_offtopic_body = (
+        'Heavy snowfall disrupted mountain railways across northern Norway while local ski resorts delayed weekend championship qualifiers. ' * 12
+    )
+
+    monkeypatch.setattr(ai, '_discover_corroborating_reports', lambda title, url, max_items=4: [
+        {'title': 'Norway snowfall disrupts mountain railways', 'url': 'https://offtopic-wire.net/norway-snow', 'source_name': 'Nordic Wire'},
+    ])
+
+    orig_extract = ai.extract_story_details
+
+    def fake_extract(article_url, **kw):
+        if 'premiumtimesng.com' in article_url:
+            return {
+                'title': 'Lenders react as Central Bank raises benchmark interest rate in Abuja',
+                'url': article_url,
+                'source_name': 'Premium Times Nigeria',
+                'text': peer_aligned_body,
+                'source_kind': 'article',
+                'quote_evidence': [
+                    {'quote_id': 1, 'text': 'Manufacturers need targeted credit buffers while monetary policy stays tight.', 'attribution': 'Adewale Ogunleye'}
+                ],
+                'image_url': 'https://media.premiumtimesng.com/photos/cbn-building.jpg',
+                'hero_candidates': ['https://media.premiumtimesng.com/photos/cbn-building.jpg'],
+                'extra_images': [{'url': 'https://media.premiumtimesng.com/photos/lagos-traders.jpg', 'alt': 'Lagos market'}],
+                'video_url': '',
+                'hero_credit_map': {},
+                'corroborated_by': [],
+            }
+        if 'offtopic-wire.net' in article_url:
+            return {
+                'title': 'Norway snowfall disrupts mountain railways',
+                'url': article_url,
+                'source_name': 'Nordic Wire',
+                'text': peer_offtopic_body,
+                'source_kind': 'article',
+                'quote_evidence': [],
+                'image_url': 'https://offtopic-wire.net/snow.jpg',
+                'hero_candidates': ['https://offtopic-wire.net/snow.jpg'],
+                'extra_images': [],
+                'video_url': '',
+                'hero_credit_map': {},
+                'corroborated_by': [],
+            }
+        return orig_extract(article_url, **kw)
+
+    monkeypatch.setattr(ai, 'extract_story_details', fake_extract)
+
+    rich_primary = {
+        'title': 'Central Bank raises benchmark interest rate in Abuja',
+        'url': 'https://www.channelstv.com/2026/12/21/cbn-rate-hike/',
+        'source_name': 'Channels TV',
+        'text': primary_body,
+        'source_kind': 'article',
+        'quote_evidence': [
+            {'quote_id': 1, 'text': 'We must anchor inflation expectations decisively to protect household purchasing power.', 'attribution': 'Olayemi Cardoso'}
+        ],
+        'image_url': 'https://cdn.channelstv.com/photos/cardoso-briefing.jpg',
+        'hero_candidates': ['https://cdn.channelstv.com/photos/cardoso-briefing.jpg'],
+        'extra_images': [],
+        'video_url': '',
+        'hero_credit_map': {},
+        'corroborated_by': [],
+    }
+    triangulated = ai.enrich_story_with_corroboration(
+        rich_primary,
+        min_words=240,
+        require_image=True,
+        always_corroborate=True,
+        peer_candidates=rss_items[0]['peer_candidates'],
+    )
+    assert 'Premium Times Nigeria' in triangulated['corroborated_by']
+    assert 'Nordic Wire' not in triangulated['corroborated_by']
+    assert triangulated['source_count'] >= 2
+    assert '=== SOURCE 2 (CORROBORATING — Premium Times Nigeria) ===' in triangulated['text']
+    assert len(triangulated['quote_evidence']) == 2
+    assert [q['quote_id'] for q in triangulated['quote_evidence']] == [1, 2]
+    assert any('lagos-traders.jpg' in e['url'] for e in triangulated['extra_images'])
+
+    # 3. Strict confirmed quotes verifier rejects third-person journalist narration, bureau attributions & fabricated quotes
+    ok_real, vt, va = verify_confirmed_quote(
+        'We must anchor inflation expectations decisively to protect household purchasing power.',
+        'Olayemi Cardoso',
+        source_text=triangulated['text'],
+        quote_evidence=triangulated['quote_evidence'],
+    )
+    assert ok_real is True and 'Olayemi Cardoso' in va
+
+    ok_narr, _, _ = verify_confirmed_quote(
+        "Adeyemi's attorney confirmed to ABC13 Houston that she had been charged in connection with the alleged scheme.",
+        "Adeyemi's attorney",
+        source_text=triangulated['text'],
+        quote_evidence=triangulated['quote_evidence'],
+    )
+    assert ok_narr is False
+
+    ok_bureau, _, _ = verify_confirmed_quote(
+        'We must anchor inflation expectations decisively to protect household purchasing power.',
+        'Midhat, DW New Delhi Bureau',
+        source_text=triangulated['text'],
+        quote_evidence=triangulated['quote_evidence'],
+    )
+    assert ok_bureau is False
+
+    ok_fake, _, _ = verify_confirmed_quote(
+        'Interest rates will drop to zero before December ends across every commercial bank.',
+        'Olayemi Cardoso',
+        source_text=triangulated['text'],
+        quote_evidence=triangulated['quote_evidence'],
+    )
+    assert ok_fake is False
+
+    # 4. Zero-repetition, quote-echo suppression & multi-story roundup bleed guard
+    noisy_doc = {
+        'title': 'Central Bank raises benchmark interest rate in Abuja',
+        'subtitle': 'Policymakers tighten monetary conditions as urban inflation pressures persist across Nigeria.',
+        'blocks': [
+            {'type': 'paragraph', 'content': 'The Central Bank of Nigeria raised its benchmark interest rate in Abuja on Monday after inflation accelerated across urban markets.'},
+            {'type': 'paragraph', 'content': 'Governor Olayemi Cardoso addressed reporters at the central bank headquarters following the two-day monetary policy committee meeting.'},
+            {'type': 'paragraph', 'content': 'We must anchor inflation expectations decisively to protect household purchasing power, Cardoso said at the briefing. Commercial lenders immediately adjusted interbank treasury desk quotes.'},
+            {'type': 'quote', 'quote_id': 1},
+            {'type': 'quote', 'text': 'Cardoso confirmed to ABC13 that borrowing costs would rise immediately.', 'attribution': 'Cardoso'},
+            # Repeated paraphrase of paragraph 1 — must be pruned!
+            {'type': 'paragraph', 'content': 'In Abuja on Monday, the Central Bank of Nigeria raised its benchmark interest rate after inflation accelerated across urban markets.'},
+            {'type': 'heading', 'content': 'Manufacturing and market reaction'},
+            {'type': 'paragraph', 'content': 'Business associations in Lagos warned that higher commercial borrowing costs could squeeze small factory owners seeking working capital loans.'},
+            # Off-topic second news item leaked from a roundup/live-blog — must be dropped!
+            {'type': 'heading', 'content': 'West Bengal coal mine rescue deepens'},
+            {'type': 'paragraph', 'content': 'Emergency crews in eastern India worked overnight to pump floodwaters out of a collapsed underground coal shaft where fifty miners remain trapped beneath heavy debris.'},
+        ],
+    }
+    clean_blocks = sanitize_polished_blocks(triangulated, noisy_doc)
+    joined_clean = ' '.join(str(b.get('content') or b.get('text') or '') for b in clean_blocks)
+    # Confirmed quote preserved, narrated quote dropped
+    quote_blocks = [b for b in clean_blocks if b['type'] == 'quote']
+    assert len(quote_blocks) == 1
+    assert quote_blocks[0]['attribution'] == 'Olayemi Cardoso'
+    assert 'ABC13' not in joined_clean
+    # Quote echo removed from paragraph 3 while keeping the new interbank sentence!
+    assert 'interbank treasury desk quotes' in joined_clean
+    assert joined_clean.count('anchor inflation expectations decisively') == 1
+    # Repeated paragraph 1 paraphrase removed
+    assert joined_clean.lower().count('raised its benchmark interest rate') == 1
+    # Unrelated West Bengal coal mine section stripped!
+    assert 'West Bengal' not in joined_clean
+    assert 'fifty miners' not in joined_clean
+
+    # 5. Upgraded BBC At a Glance: non-empty distinct summary + 3 non-overlapping grounded bullets (no raw quote fragments or hallucinated numbers)
+    glance = build_clean_at_a_glance(
+        headline=noisy_doc['title'],
+        subtitle=noisy_doc['subtitle'],
+        raw_summary=noisy_doc['subtitle'],  # echoes subtitle -> should pick distinct non-echoing overview!
+        raw_bullets=[
+            '“At the last count, about 999 billion naira was missing...',  # truncated quote + hallucinated number -> rejected!
+            'The Central Bank of Nigeria raised its benchmark interest rate in Abuja on Monday after inflation accelerated.',
+            'Commercial lenders immediately adjusted interbank treasury desk quotes following the rate decision.',
+            'Business associations in Lagos warned higher commercial borrowing costs could squeeze small factory owners.',
+        ],
+        blocks=clean_blocks,
+        source_text=triangulated['text'],
+    )
+    assert glance['summary']
+    assert '999' not in glance['summary']
+    assert len(glance['bullets']) == 3
+    for b in glance['bullets']:
+        assert '999' not in b
+        assert not b.startswith(('“', '"'))
+
+    # 6. Cross-article dedupe catches differently phrased headlines about the same named subject
+    existing_sets = [ai._title_tokens('President Bola Tinubu signs sweeping electoral reform bill in Abuja')]
+    assert ai._is_duplicate_title('Tinubu assents to electoral reform law after Abuja signing', existing_sets) is True
+    assert ai._is_duplicate_title('Super Eagles announce training squad ahead of Cairo friendly', existing_sets) is False
+
+
+

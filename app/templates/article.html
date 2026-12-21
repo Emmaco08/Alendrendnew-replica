@@ -161,7 +161,7 @@
     {% if article.featured_image %}
     <figure class="bbc-article-media">
         <div class="bbc-article-media-frame lead-media">
-            <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high">
+            <img src="{{ article.featured_image }}" data-psg-cover="{{ article.featured_image|cover_image_badge }}" alt="{{ article.featured_image_alt or article.title }}" fetchpriority="high" onerror="var f=this.closest('figure');if(f)f.hidden=true;">
         </div>
         {% set raw_photo_credit = article.featured_image_credit|default('', true)|trim %}
         {% set photo_credit = raw_photo_credit if show_photo_credit else '' %}
@@ -211,7 +211,7 @@
             {% elif block.type == 'heading' %}
             <h2 class="bbc-h2">{{ block.content }}</h2>
 
-            {% elif block.type == 'image' %}
+            {% elif block.type == 'image' and block.url %}
             {% set _img_cap = (block.caption or '')|trim|lower %}
             {% if 'place your ads' in _img_cap %}
             {# Legacy promo flyer replaced by unified PSG Global Media monochrome advertise strip below #}
@@ -222,14 +222,14 @@
                         <span class="bbc-ad-label">Advertisement</span>
                     </div>
                     <div class="bbc-ad-embedded-media">
-                        <img src="{{ block.url }}" alt="{{ block.alt or 'Advertisement' }}" loading="lazy">
+                        <img src="{{ block.url }}" alt="{{ block.alt or 'Advertisement' }}" loading="lazy" onerror="var b=this.closest('.bbc-ad-band');if(b)b.hidden=true;">
                     </div>
                 </div>
             </div>
             {% else %}
             <figure class="bbc-inline-figure">
                 <div class="bbc-article-media-frame">
-                    <img src="{{ block.url }}" data-psg-cover="{{ block.url|cover_image_badge }}" alt="{{ block.alt or article.title }}" loading="lazy">
+                    <img src="{{ block.url }}" data-psg-cover="{{ block.url|cover_image_badge }}" alt="{{ block.alt or article.title }}" loading="lazy" onerror="var f=this.closest('figure');if(f)f.hidden=true;">
                     {% if block.credit and show_photo_credit %}<span class="bbc-credit-pill">{{ block.credit }}</span>{% endif %}
                 </div>
                 {% if block.caption and (show_photo_credit or not (block.caption|trim|lower).startswith('photo via ')) %}<figcaption class="bbc-inline-caption">{{ block.caption }}</figcaption>{% endif %}

@@ -34,10 +34,10 @@ from html.parser import HTMLParser
 from slugify import slugify
 
 from app.utils.story_quality import (
-    EditorialReviewRequired, build_clean_at_a_glance, depth_gap, editorial_depth,
-    extract_jsonld_article_body, extract_readable_story,
+    EditorialReviewRequired, build_clean_at_a_glance, deduplicate_article_blocks,
+    depth_gap, editorial_depth, extract_jsonld_article_body, extract_readable_story,
     has_enough_source, prepare_ai_blocks, sanitize_polished_blocks,
-    scrub_editorial_paragraph,
+    scrub_editorial_paragraph, verify_confirmed_quote,
 )
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -232,31 +232,53 @@ def _title_tokens(title: str) -> set[str]:
     return out
 
 
+_GENERIC_NEWS_NOUNS = frozenset({
+    "nigeria", "nigerian", "africa", "african", "world", "global", "state", "states",
+    "government", "president", "minister", "governor", "police", "court", "house",
+    "senate", "report", "reports", "official", "officials", "leader", "leaders",
+    "people", "group", "party", "national", "federal", "country", "market", "million",
+    "billion", "today", "first", "second", "third", "year", "years", "month", "months",
+})
+
+
+def _distinctive_tokens(title: str) -> set[str]:
+    """Return distinctive topic/entity tokens (names, places, rare keywords) for cross-outlet event dedupe."""
+    return {t for t in _title_tokens(title) if len(t) >= 5 and t not in _GENERIC_NEWS_NOUNS}
+
+
 def _is_duplicate_title(candidate_title: str, existing_token_sets: list[set[str]]) -> bool:
     cand_tokens = _title_tokens(candidate_title)
     if len(cand_tokens) < 3:
         return False
+    cand_dist = {t for t in cand_tokens if len(t) >= 5 and t not in _GENERIC_NEWS_NOUNS}
     for ref in existing_token_sets:
         if not ref or len(ref) < 3:
             continue
-        inter = len(cand_tokens & ref)
-        if inter < 3:
+        inter_set = cand_tokens & ref
+        inter = len(inter_set)
+        if inter < 2:
             continue
         union = len(cand_tokens | ref)
         min_len = min(len(cand_tokens), len(ref))
-        # Catch both close paraphrases AND cross-outlet rewrites of the exact same news event!
-        if union > 0 and (inter / union) >= 0.36:
+        # Catch close paraphrases AND cross-outlet rewrites of the exact same news event!
+        if inter >= 3 and union > 0 and (inter / union) >= 0.34:
             return True
         if inter >= 4:
             return True
-        if inter >= 3 and (inter / max(1, min_len)) >= 0.50:
+        if inter >= 3 and (inter / max(1, min_len)) >= 0.48:
+            return True
+        # Catch completely differently phrased headlines about the exact same named subject/event
+        dist_inter = len(cand_dist & ref)
+        if dist_inter >= 3:
+            return True
+        if dist_inter >= 2 and inter >= 3 and (inter / max(1, min_len)) >= 0.42:
             return True
     return False
 
 
-def _load_dedupe_index(limit_titles: int = 500) -> tuple[set[str], list[set[str]]]:
+def _load_dedupe_index(limit_titles: int = 600) -> tuple[set[str], list[set[str]]]:
     """
-    Load canonicalized covered URLs + recent Article titles + recent AIRunLog titles
+    Load canonicalized covered URLs + recent Article titles/subtitles + recent AIRunLog titles
     so Desk AI NEVER repeats a story across runs, wires, or tracking-param URLs.
     """
     from app.extensions import db
@@ -273,12 +295,21 @@ def _load_dedupe_index(limit_titles: int = 500) -> tuple[set[str], list[set[str]
 
     recent_token_sets: list[set[str]] = []
     seen_title_keys: set[str] = set()
-    for (t,) in db.session.query(Article.title).order_by(Article.id.desc()).limit(limit_titles).all():
+    for t, sub in (
+        db.session.query(Article.title, Article.subtitle)
+        .order_by(Article.id.desc())
+        .limit(limit_titles)
+        .all()
+    ):
         if t and t not in seen_title_keys:
             seen_title_keys.add(t)
             toks = _title_tokens(t)
             if toks:
                 recent_token_sets.append(toks)
+            if sub:
+                combo_toks = _title_tokens(f"{t} {sub[:140]}")
+                if len(combo_toks) > len(toks):
+                    recent_token_sets.append(combo_toks)
     for (t,) in (
         db.session.query(AIRunLog.article_title)
         .filter(AIRunLog.article_title.isnot(None), AIRunLog.article_id.isnot(None))
@@ -442,18 +473,35 @@ def _annotate_flagship_lead_signals(items: list[dict], now_ts: float | None = No
 
     for i, (it, toks, src, age_hrs) in enumerate(tok_cache):
         consensus_sources = {src} if src else set()
-        if len(toks) >= 3 and age_hrs <= 16.0:
+        peer_candidates: list[dict] = []
+        primary_host = (urllib.parse.urlsplit(it.get("url") or "").netloc or "").lower().replace("www.", "")
+        seen_peer_hosts: set[str] = {primary_host} if primary_host else set()
+        if len(toks) >= 3 and age_hrs <= 30.0:
             for j, (other, o_toks, o_src, o_age) in enumerate(tok_cache):
-                if i == j or not o_src or o_src == src or o_age > 18.0 or len(o_toks) < 3:
+                if i == j or not o_src or o_src == src or o_age > 36.0 or len(o_toks) < 3:
                     continue
                 overlap = len(toks & o_toks)
                 min_len = min(len(toks), len(o_toks))
                 if overlap >= 3 and (overlap / max(1, min_len)) >= 0.45:
-                    consensus_sources.add(o_src)
+                    if age_hrs <= 16.0 and o_age <= 18.0:
+                        consensus_sources.add(o_src)
+                    o_url = (other.get("url") or "").strip()
+                    o_host = (urllib.parse.urlsplit(o_url).netloc or "").lower().replace("www.", "")
+                    if o_url.startswith(("http://", "https://")) and o_host and o_host not in seen_peer_hosts:
+                        seen_peer_hosts.add(o_host)
+                        peer_candidates.append({
+                            "title": (other.get("title") or "").strip(),
+                            "url": o_url,
+                            "source_name": o_src,
+                            "image": (other.get("image") or "").strip(),
+                            "video": (other.get("video") or "").strip(),
+                            "feed_html": (other.get("feed_html") or "")[:8000],
+                        })
 
         consensus_count = len(consensus_sources)
         it["consensus_count"] = consensus_count
         it["consensus_outlets"] = sorted(consensus_sources)
+        it["peer_candidates"] = peer_candidates[:3]
 
         src_low = src.lower()
         is_flagship_wire = any(sig in src_low for sig in _FLAGSHIP_LEAD_OUTLETS)
@@ -1385,8 +1433,10 @@ def extract_story_details(
     fallback_video: str = "",
     fallback_html: str = "",
     allow_enrich: bool = True,
+    peer_candidates: list[dict] | None = None,
+    source_name: str = "",
 ) -> dict:
-    """Fetch source article page and extract clean prose, ordered non-logo hero candidates, verified extra editorial photos, and embedded video."""
+    """Fetch source article page and extract clean prose, ordered non-logo hero candidates, verified extra editorial photos, embedded video, and multi-source corroboration."""
     hero_candidates: list[str] = []
     seen_hero_urls: set[str] = set()
 
@@ -1403,7 +1453,7 @@ def extract_story_details(
     quotes = []
 
     try:
-        raw, _ = _http_get(article_url, timeout=13)
+        raw, _ = _http_get(article_url, timeout=12)
         html = raw.decode("utf-8", errors="ignore")
 
         def _meta(prop: str) -> str:
@@ -1498,29 +1548,64 @@ def extract_story_details(
     readable_text = "\n\n".join(text for text, _ in paragraphs) if paragraphs else fallback_desc
     image_url = hero_candidates[0] if hero_candidates else ""
 
+    primary_label = (source_name or "").strip()
+    if not primary_label and article_url:
+        try:
+            primary_label = (urllib.parse.urlsplit(article_url).netloc or "").replace("www.", "").split(".")[0].title()
+        except Exception:
+            primary_label = ""
+    if primary_label and not _is_synthetic_test_url(article_url):
+        for q in quotes:
+            if isinstance(q, dict) and not q.get("source"):
+                q["source"] = primary_label
+
     details = {
         "title": title,
         "url": article_url,
         "text": readable_text,
+        "source_name": primary_label,
         "source_kind": source_kind,
         "quote_evidence": quotes,
         "image_url": image_url,
-        "hero_candidates": hero_candidates[:8],
+        "hero_candidates": hero_candidates[:10],
         "extra_images": extra_images,
         "video_url": video_url,
         "hero_credit_map": {},
         "corroborated_by": [],
+        "sources_used": [primary_label] if primary_label else [],
+        "peer_urls_used": [],
     }
 
-    # Auto-enrich thin reports (e.g. short video blurbs like Al Jazeera /video/newsfeed/ or wire stubs < 240 words)
-    # or imageless primary pages by fetching verified corroborating reporting from peer outlets.
-    if allow_enrich and (len(readable_text.split()) < 240 or not hero_candidates):
-        details = enrich_story_with_corroboration(details, min_words=240, require_image=True)
+    # Always-on multi-source triangulation for real news articles: consult 1–2 independent peer outlets
+    # covering the exact same event to cross-verify facts, gather confirmed quotes, and guarantee rich media.
+    if allow_enrich and not _is_synthetic_test_url(article_url):
+        details = enrich_story_with_corroboration(
+            details,
+            min_words=240,
+            require_image=True,
+            always_corroborate=True,
+            peer_candidates=peer_candidates,
+        )
 
     return details
 
 
 _SYNTHETIC_TEST_HOSTS = ("example.org", "example.com", "example.net", "localhost", "127.0.0.1", "test.local")
+
+_AGGREGATOR_OR_MIRROR_HOSTS = (
+    "msn.com", "aol.com", "marketscreener.com", "newsbreak.com", "ground.news",
+    "headtopics.com", "flipboard.com", "smartnews.com", "msn.co.uk", "yahoo.com",
+)
+
+_AUTHORITATIVE_PEER_HOSTS = (
+    "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "theguardian.com", "aljazeera.com",
+    "cnn.com", "dw.com", "france24.com", "news.sky.com", "npr.org", "abcnews.go.com",
+    "nbcnews.com", "cbsnews.com", "forbes.com", "cnbc.com", "bloomberg.com", "ft.com",
+    "channelstv.com", "premiumtimesng.com", "punchng.com", "vanguardngr.com", "thisdaylive.com",
+    "businessday.ng", "arise.tv", "thecable.ng", "dailytrust.com", "guardian.ng",
+    "tribuneonlineng.com", "leadership.ng", "saharareporters.com", "nairametrics.com",
+    "africanews.com", "dailypost.ng", "independent.co.uk", "telegraph.co.uk", "cbc.ca",
+)
 
 _WIKIMEDIA_BAD_TITLE_RE = re.compile(
     r"(?:logo|flag[_ ]of|coat[_ ]of[_ ]arms|emblem|seal[_ ]of|crest|map[_ ]of|location[_ ]map|"
@@ -1562,8 +1647,10 @@ def _clean_search_query_from_title(title: str, max_words: int = 9) -> str:
 
 def _discover_corroborating_reports(title: str, primary_url: str, max_items: int = 3) -> list[dict]:
     """
-    Search Bing News RSS (zero API key) for peer news outlets reporting the EXACT same event.
-    Requires strong headline token overlap so unrelated stories are never merged.
+    Search Bing News RSS (zero API key, ~350ms) for independent peer newsrooms reporting
+    the EXACT same event. Prefers original Nigerian & international newsrooms over syndication
+    mirrors, excludes the primary host, and enforces strong headline token overlap so
+    unrelated stories are never merged.
     """
     if not title or _is_synthetic_test_url(primary_url):
         return []
@@ -1578,14 +1665,14 @@ def _discover_corroborating_reports(title: str, primary_url: str, max_items: int
 
     rss_url = "https://www.bing.com/news/search?" + urllib.parse.urlencode({"q": query, "format": "rss"})
     try:
-        raw, _ = _http_get(rss_url, timeout=6, max_bytes=400_000)
+        raw, _ = _http_get(rss_url, timeout=6, max_bytes=450_000)
         root = ET.fromstring(raw)
     except Exception:
         return []
 
-    scored: list[tuple[float, int, dict]] = []
+    scored: list[tuple[int, float, int, dict]] = []
     seen_hosts: set[str] = {primary_host}
-    for it in root.findall(".//item")[:14]:
+    for it in root.findall(".//item")[:18]:
         cand_title = unescape((it.findtext("title") or "").strip())
         raw_link = (it.findtext("link") or "").strip()
         if not cand_title or not raw_link:
@@ -1600,6 +1687,10 @@ def _discover_corroborating_reports(title: str, primary_url: str, max_items: int
         cand_host = (urllib.parse.urlsplit(real_url).netloc or "").lower().replace("www.", "")
         if not cand_host or cand_host in seen_hosts:
             continue
+        # Skip low-value syndication aggregators unless no original newsrooms exist
+        is_mirror = any(cand_host == m or cand_host.endswith("." + m) for m in _AGGREGATOR_OR_MIRROR_HOSTS)
+        if is_mirror and cand_host != "yahoo.com" and not cand_host.endswith(".yahoo.com"):
+            continue
 
         cand_tokens = _title_tokens(cand_title)
         if not cand_tokens:
@@ -1608,7 +1699,6 @@ def _discover_corroborating_reports(title: str, primary_url: str, max_items: int
         denom = max(1, min(len(primary_tokens), len(cand_tokens)))
         overlap = shared / denom
         if shared >= 3 or (shared >= 2 and overlap >= 0.45):
-            # Extract clean publisher label from Bing <news:source> or hostname
             pub = ""
             for child in it:
                 if child.tag.lower().endswith("source") and (child.text or "").strip():
@@ -1617,10 +1707,36 @@ def _discover_corroborating_reports(title: str, primary_url: str, max_items: int
             if not pub:
                 pub = cand_host.split(".")[0].replace("-", " ").title()
             seen_hosts.add(cand_host)
-            scored.append((overlap, shared, {"title": cand_title, "url": real_url, "source_name": pub}))
+            is_auth = any(cand_host == a or cand_host.endswith("." + a) for a in _AUTHORITATIVE_PEER_HOSTS)
+            tier_rank = 2 if is_auth else (0 if is_mirror else 1)
+            scored.append((tier_rank, overlap, shared, {"title": cand_title, "url": real_url, "source_name": pub}))
 
-    scored.sort(key=lambda x: (x[1], x[0]), reverse=True)
-    return [row[2] for row in scored[:max_items]]
+    scored.sort(key=lambda x: (x[0], x[2], x[1]), reverse=True)
+    return [row[3] for row in scored[:max_items]]
+
+
+def _is_peer_topically_aligned(primary_title: str, primary_text: str, peer_title: str, peer_text: str) -> tuple[bool, float]:
+    """
+    Verify a peer report genuinely covers the same event (prevents off-topic contamination)
+    and compute its lexical similarity to the primary report so verbatim syndicated clones
+    are deprioritized in favor of independent multi-source perspectives.
+    """
+    p_kw = _video_keywords(f"{primary_title} {(primary_text or '')[:1200]}")
+    o_kw = _video_keywords(f"{peer_title} {(peer_text or '')[:1200]}")
+    if not p_kw or not o_kw:
+        return False, 0.0
+    shared = len(p_kw & o_kw)
+    denom = max(1, min(len(p_kw), len(o_kw)))
+    overlap = shared / float(denom)
+    aligned = shared >= 4 or (shared >= 3 and overlap >= 0.22)
+    # Also compute primary-body vs peer-body similarity to detect 100% verbatim syndicated copies
+    body_sim = 0.0
+    if primary_text and peer_text and len(primary_text.split()) >= 120 and len(peer_text.split()) >= 120:
+        bp = set(_video_keywords(primary_text[:2000]))
+        bo = set(_video_keywords(peer_text[:2000]))
+        if bp and bo:
+            body_sim = len(bp & bo) / float(max(1, min(len(bp), len(bo))))
+    return aligned, body_sim
 
 
 def enrich_story_with_corroboration(
@@ -1628,11 +1744,15 @@ def enrich_story_with_corroboration(
     *,
     min_words: int = 240,
     require_image: bool = True,
+    always_corroborate: bool = True,
+    peer_candidates: list[dict] | None = None,
 ) -> dict:
     """
-    When a primary report is too brief (e.g. a 40–150 word video blurb or wire note) OR lacks
-    verified hero photos, automatically consult peer news coverage of the exact same event and
-    merge verified additional reporting, quotes, and editorial photographs.
+    Multi-Source Triangulation Engine:
+    Consults 1–2 independent peer newsrooms covering the exact same event (using RSS cluster
+    peers first, then Bing News RSS discovery) to cross-verify facts, gather confirmed direct
+    quotes from multiple sources, recover clean hero/inline editorial photos, and attach
+    verified playable video when available.
     """
     if not isinstance(details, dict):
         return details
@@ -1640,65 +1760,197 @@ def enrich_story_with_corroboration(
         return details
     details["_corroboration_checked"] = True
 
-    primary_words = len((details.get("text") or "").split())
+    primary_url = (details.get("url") or "").strip()
+    primary_title = (details.get("title") or "").strip()
+    primary_text = (details.get("text") or "").strip()
+    primary_words = len(primary_text.split())
     needs_text = primary_words < min_words
     needs_img = require_image and not (details.get("hero_candidates") or [])
-    if not needs_text and not needs_img:
+    if not always_corroborate and not needs_text and not needs_img:
         return details
 
-    peers = _discover_corroborating_reports(details.get("title") or "", details.get("url") or "", max_items=3)
+    # Gather distinct-host peer outlets: RSS cluster peers FIRST, then live peer discovery
+    primary_host = (urllib.parse.urlsplit(primary_url).netloc or "").lower().replace("www.", "")
+    seen_peer_hosts: set[str] = {primary_host} if primary_host else set()
+    peers: list[dict] = []
+
+    for pc in (peer_candidates or []):
+        if not isinstance(pc, dict):
+            continue
+        pu = (pc.get("url") or "").strip()
+        ph = (urllib.parse.urlsplit(pu).netloc or "").lower().replace("www.", "")
+        if pu.startswith(("http://", "https://")) and ph and ph not in seen_peer_hosts:
+            seen_peer_hosts.add(ph)
+            peers.append(pc)
+
+    if len(peers) < 3:
+        discovered = _discover_corroborating_reports(primary_title, primary_url, max_items=4)
+        for dp in discovered:
+            pu = (dp.get("url") or "").strip()
+            ph = (urllib.parse.urlsplit(pu).netloc or "").lower().replace("www.", "")
+            if pu and ph and ph not in seen_peer_hosts:
+                seen_peer_hosts.add(ph)
+                peers.append(dp)
+            if len(peers) >= 4:
+                break
+
     if not peers:
         return details
 
     def _fetch_peer(peer: dict) -> tuple[dict, dict] | None:
         try:
-            d = extract_story_details(peer["url"], fallback_title=peer["title"], allow_enrich=False)
+            d = extract_story_details(
+                peer["url"],
+                fallback_title=peer.get("title", ""),
+                fallback_img=peer.get("image", ""),
+                fallback_video=peer.get("video", ""),
+                fallback_html=peer.get("feed_html", ""),
+                allow_enrich=False,
+                source_name=peer.get("source_name", ""),
+            )
             return peer, d
         except Exception:
             return None
 
     fetched: list[tuple[dict, dict]] = []
-    with ThreadPoolExecutor(max_workers=min(2, len(peers))) as ex:
-        futs = [ex.submit(_fetch_peer, p) for p in peers[:3]]
-        for fut in as_completed(futs, timeout=11):
-            try:
-                res = fut.result()
-                if res:
-                    fetched.append(res)
-            except Exception:
-                continue
+    target_peers = peers[:3]
+    with ThreadPoolExecutor(max_workers=min(3, len(target_peers))) as ex:
+        futs = [ex.submit(_fetch_peer, p) for p in target_peers]
+        try:
+            for fut in as_completed(futs, timeout=9.5):
+                try:
+                    res = fut.result()
+                    if res:
+                        fetched.append(res)
+                except Exception:
+                    continue
+        except Exception:
+            # Keep whichever peers completed within the fast time budget
+            for fut in futs:
+                if fut.done() and not fut.cancelled():
+                    try:
+                        res = fut.result()
+                        if res:
+                            fetched.append(res)
+                    except Exception:
+                        continue
 
     credit_map = details.setdefault("hero_credit_map", {})
     corrob_names = details.setdefault("corroborated_by", [])
+    sources_used = details.setdefault("sources_used", [])
+    peer_urls_used = details.setdefault("peer_urls_used", [])
+    primary_label = (details.get("source_name") or "").strip()
+    if primary_label and primary_label not in sources_used:
+        sources_used.append(primary_label)
+
     hero_cands = list(details.get("hero_candidates") or [])
     seen_cands = set(hero_cands)
-    quotes = list(details.get("quote_evidence") or [])
+    extra_imgs = list(details.get("extra_images") or [])
+    seen_extra_stems = {_normalize_image_stem(e.get("url") or "") for e in extra_imgs if isinstance(e, dict)}
+    if hero_cands:
+        seen_extra_stems.add(_normalize_image_stem(hero_cands[0]))
+
+    # Normalize & deduplicate confirmed direct quotes across primary + corroborating sources
+    raw_quotes: list = list(details.get("quote_evidence") or [])
     merged_sections: list[str] = []
 
     for peer, pdata in fetched:
-        pub_name = peer.get("source_name") or "Corroborating News Wire"
+        pub_name = (peer.get("source_name") or pdata.get("source_name") or "Corroborating News Wire").strip()
         p_text = (pdata.get("text") or "").strip()
+        p_title = (pdata.get("title") or peer.get("title") or "").strip()
         p_words = len(p_text.split())
 
-        if needs_text and p_words >= 100 and len(merged_sections) < 2:
-            merged_sections.append(f"--- Corroborating report from {pub_name} ---\n{p_text[:3200]}")
+        aligned, body_sim = _is_peer_topically_aligned(primary_title, primary_text, p_title, p_text)
+        # Keep peers that genuinely report the same story (or enrich a thin primary blurb)
+        if not aligned and not (needs_text and p_words >= 100):
+            continue
+
+        # Prefer independent reporting (skip >92% verbatim syndicated duplicates when primary is already rich)
+        is_verbatim_clone = (not needs_text) and body_sim >= 0.92
+        if p_words >= 85 and len(merged_sections) < 2 and not is_verbatim_clone:
+            src_num = len(merged_sections) + 2
+            merged_sections.append(
+                f"=== SOURCE {src_num} (CORROBORATING — {pub_name}) ===\n"
+                f"Headline: {p_title}\n{p_text[:2800]}"
+            )
             if pub_name not in corrob_names:
                 corrob_names.append(pub_name)
-            for q in (pdata.get("quote_evidence") or [])[:4]:
-                if q not in quotes:
-                    quotes.append(q)
+            if pub_name not in sources_used:
+                sources_used.append(pub_name)
+            if peer.get("url") and peer["url"] not in peer_urls_used:
+                peer_urls_used.append(peer["url"])
 
+            for q in (pdata.get("quote_evidence") or [])[:5]:
+                if isinstance(q, dict):
+                    q_copy = dict(q)
+                    q_copy.setdefault("source", pub_name)
+                    raw_quotes.append(q_copy)
+                elif q:
+                    raw_quotes.append(q)
+
+        # Merge verified peer hero candidates & distinct editorial inline photos
         for cand_u in list(pdata.get("hero_candidates") or [])[:3]:
             if cand_u and cand_u not in seen_cands and _is_valid_hero_image_url(cand_u):
                 seen_cands.add(cand_u)
                 hero_cands.append(cand_u)
                 credit_map[cand_u] = pub_name
 
+        for ei in list(pdata.get("extra_images") or [])[:2]:
+            if not isinstance(ei, dict) or not ei.get("url"):
+                continue
+            stem = _normalize_image_stem(ei["url"])
+            if len(extra_imgs) < 4 and stem and stem not in seen_extra_stems and _is_valid_hero_image_url(ei["url"]):
+                seen_extra_stems.add(stem)
+                ei_copy = dict(ei)
+                ei_copy.setdefault("credit", pub_name)
+                extra_imgs.append(ei_copy)
+
+        # If Primary had no playable video, check if this verified peer has a playable, relevant editorial video!
+        if not details.get("video_url") and pdata.get("video_url"):
+            ok_pv, _ = _verify_playable_editorial_video(
+                pdata["video_url"],
+                article_title=primary_title or p_title,
+                source_text=f"{primary_text} {p_text}",
+                check_network=True,
+            )
+            if ok_pv:
+                details["video_url"] = pdata["video_url"]
+                details["video_source_name"] = pub_name
+
+    # Re-index confirmed quote_evidence sequentially (quote_id: 1..N) while preserving any legacy string entries
+    dedup_quotes: list = []
+    seen_q_keys: set[str] = set()
+    next_qid = 1
+    for q in raw_quotes:
+        if isinstance(q, dict):
+            qt = (q.get("text") or "").strip()
+            qa = (q.get("attribution") or "").strip()
+            qkey = re.sub(r"\W+", " ", qt.lower()).strip()
+            if not qkey or qkey in seen_q_keys:
+                continue
+            seen_q_keys.add(qkey)
+            entry = {"quote_id": next_qid, "text": qt, "attribution": qa}
+            if q.get("source"):
+                entry["source"] = q["source"]
+            dedup_quotes.append(entry)
+            next_qid += 1
+        elif isinstance(q, str) and q.strip():
+            qkey = re.sub(r"\W+", " ", q.lower()).strip()
+            if qkey and qkey not in seen_q_keys:
+                seen_q_keys.add(qkey)
+                dedup_quotes.append(q.strip())
+
     if merged_sections:
-        base_text = (details.get("text") or "").strip()
+        primary_header = f"=== SOURCE 1 (PRIMARY — {primary_label or 'Primary Wire'}) ===\n"
+        base_text = primary_text
+        if base_text and not base_text.startswith("=== SOURCE 1"):
+            base_text = primary_header + base_text
         details["text"] = (base_text + "\n\n" + "\n\n".join(merged_sections)).strip()
         details["source_kind"] = "article"
-        details["quote_evidence"] = quotes[:12]
+
+    details["quote_evidence"] = dedup_quotes[:12]
+    details["extra_images"] = extra_imgs[:4]
+    details["source_count"] = max(1, len(sources_used))
 
     if hero_cands:
         details["hero_candidates"] = hero_cands[:12]
@@ -2440,6 +2692,19 @@ def _infer_desk_slug(text_blob: str, fallback_slug: str | None, valid_slugs: set
     return "news" if (not valid_slugs or "news" in valid_slugs) else next(iter(valid_slugs))
 
 
+_SOURCE_MARKER_LINE_RE = re.compile(r"^(?:===\s*SOURCE\s+\d+.*?===|---\s*Corroborating report.*?---|Headline:\s*.*)$", re.I)
+
+
+def _strip_internal_source_markers(text: str) -> str:
+    """Remove internal multi-source dossier delimiters so they never leak into fallback prose."""
+    lines = []
+    for ln in (text or "").splitlines():
+        if _SOURCE_MARKER_LINE_RE.match(ln.strip()):
+            continue
+        lines.append(ln)
+    return "\n".join(lines)
+
+
 def _build_verbatim_fallback_doc(
     story: dict,
     source_name: str,
@@ -2447,11 +2712,16 @@ def _build_verbatim_fallback_doc(
     site_ctx: dict,
 ) -> dict:
     """
-    Last-resort safety net: build a clean, scrubbed, publication-grade BBC-formatted PSG
-    article directly from the full source text ONLY if all AI fine-tuning models fail.
+    Last-resort safety net: build a clean, scrubbed, zero-repetition BBC-formatted PSG
+    article directly from the primary source text ONLY if all AI fine-tuning models fail.
     """
+    raw_full = story.get("text") or ""
+    # In verbatim fallback, keep only Source 1 prose so two raw unedited wires never collide awkwardly
+    primary_only = re.split(r"===\s*SOURCE\s+2\b|---\s*Corroborating report", raw_full, maxsplit=1, flags=re.I)[0]
+    primary_only = _strip_internal_source_markers(primary_only)
+
     raw_paras = []
-    for p in re.split(r"\n\s*\n+", story.get("text") or ""):
+    for p in re.split(r"\n\s*\n+", primary_only):
         cleaned = scrub_editorial_paragraph(p)
         if len(cleaned.split()) >= 7:
             raw_paras.append(cleaned)
@@ -2463,16 +2733,31 @@ def _build_verbatim_fallback_doc(
     quotes = list(story.get("quote_evidence") or [])
     inserted_quote = False
 
-    for idx, para in enumerate(raw_paras[:34]):
+    for idx, para in enumerate(raw_paras[:30]):
         blocks.append({"type": "paragraph", "content": para})
         if idx == 3 and quotes and not inserted_quote:
-            q = quotes[0]
-            blocks.append({"type": "quote", "text": q["text"], "attribution": q["attribution"]})
-            inserted_quote = True
+            for q in quotes:
+                if isinstance(q, dict):
+                    ok_q, vt, va = verify_confirmed_quote(
+                        q.get("text", ""), q.get("attribution", ""),
+                        source_text=raw_full, quote_evidence=quotes,
+                    )
+                    if ok_q:
+                        blocks.append({"type": "quote", "text": vt, "attribution": va})
+                        inserted_quote = True
+                        break
+
+    blocks = deduplicate_article_blocks(blocks, headline=headline)
 
     lead_para = raw_paras[0] if raw_paras else headline
+    second_para = raw_paras[1] if len(raw_paras) > 1 else ""
     lead_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", lead_para) if s.strip()]
-    subtitle = re.sub(r"^(?:\.{2,}|…)\s*", "", (lead_sents[0] if lead_sents else lead_para)).strip()[:240]
+    sub_cand = (
+        re.split(r"(?<=[.!?])\s+", second_para)[0].strip()
+        if second_para and len(second_para.split()) >= 10
+        else (lead_sents[0] if lead_sents else lead_para)
+    )
+    subtitle = re.sub(r"^(?:\.{2,}|…)\s*", "", sub_cand).strip()[:240]
 
     # Build distinct, zero-duplicate At a glance summary + 3 full-story takeaways
     glance = build_clean_at_a_glance(
@@ -2481,6 +2766,7 @@ def _build_verbatim_fallback_doc(
         raw_summary=" ".join(lead_sents[:2])[:340] if lead_sents else "",
         raw_bullets=[],
         blocks=blocks,
+        source_text=raw_full,
     )
 
     valid_slugs = {c["slug"].lower() for c in (site_ctx.get("categories") or []) if c.get("slug")}
@@ -2531,11 +2817,14 @@ def _fine_tune_story(
     fallback_cat_slug: str | None = None,
 ) -> tuple[dict, str]:
     """
-    Desk AI v4.0 Editorial Rewriter with Live Front-Page Comparison & Automatic Clean Fallback:
-    1) Compares incoming story against the live Center Hero Lead, the 2 Left Secondary Hero Cards,
-       the Breaking Ticker, and Only from PSG Global Media (with ages!) so the front page stays fresh.
-    2) Produces spotless, non-duplicate 'At a glance' executive summary + 3 distinct takeaways.
-    3) Rewrites richly in PSG Global Media's BBC voice with zero adverts/junk/dangling headings.
+    Desk AI v5.0 Multi-Source Editorial Chief & Senior Copy Editor:
+    1) Synthesizes verified facts, figures, timelines, and angles across MULTIPLE independent news sources
+       (Primary + Corroborating Peer Outlets) so PSG Global Media never depends on a single thin report.
+    2) Enforces ZERO REPETITION across paragraphs, subtitle, At a glance, and quote blocks.
+    3) Enforces CONFIRMED QUOTES ONLY — quotes must come strictly from verified direct quotes in the sources
+       with real named speakers (zero fabricated quotes, zero journalist-narration fake quotes).
+    4) Produces publication-grade BBC 'At a glance' executive summary + 3 distinct verified takeaways.
+    5) Compares actively against live front-page Hero Lead, Left Hero Pair, Breaking Ticker, and Only from PSG.
     """
     source_text = (story.get("text") or "").strip()
     source_words = len(source_text.split())
@@ -2563,11 +2852,38 @@ def _fine_tune_story(
     breaking_list = " | ".join(site_ctx.get("current_breaking") or []) or "EMPTY — nominate genuinely urgent breaking crises!"
     only_psg_list = " | ".join(site_ctx.get("only_from_psg") or []) or "None yet"
 
-    min_target_words = max(160, min(int(source_words * 0.72), 620))
+    # Cap effective word target so multi-source dossiers (1,200+ combined words) yield tight, zero-repetition 400-680w journalism
+    effective_src_words = min(source_words, 850)
+    min_target_words = max(180, min(int(effective_src_words * 0.72), 620))
+
+    corrob_outlets = list(story.get("corroborated_by") or [])
+    sources_line = (
+        f"Primary: {source_name} + Corroborating Sources: {', '.join(corrob_outlets)} ({1 + len(corrob_outlets)} independent sources)"
+        if corrob_outlets
+        else f"Primary: {source_name} ({source_region.upper()})"
+    )
+
+    # Filter confirmed direct quotes to present clean numbered quote evidence to the LLM
+    confirmed_quote_dossier = []
+    for q in (story.get("quote_evidence") or []):
+        if isinstance(q, dict) and q.get("text") and q.get("attribution"):
+            ok_q, vt, va = verify_confirmed_quote(
+                q["text"], q["attribution"],
+                source_text=source_text,
+                quote_evidence=story.get("quote_evidence"),
+            )
+            if ok_q:
+                confirmed_quote_dossier.append({
+                    "quote_id": q.get("quote_id") or (len(confirmed_quote_dossier) + 1),
+                    "text": vt,
+                    "attribution": va,
+                    "source": q.get("source") or source_name,
+                })
+
     system_prompt = (
         "You are the Chief Front-Page Editor and Senior Copy Editor at PSG Global Media (psgglobalmedia.com.ng), "
         "Nigeria's premier BBC-style international digital newsroom.\n\n"
-        f"VOICE & STYLE: {tone or 'Authoritative, vivid, deeply readable BBC broadcast journalism.'}\n\n"
+        f"VOICE & STYLE: {tone or 'Authoritative, vivid, crisp, impartial BBC broadcast journalism.'}\n\n"
         f"NEWSROOM PLAYBOOK:\n{playbook}\n\n"
         "LIVE FRONT-PAGE SNAPSHOT (COMPARE THIS INCOMING STORY AGAINST EVERY SLOT BELOW!):\n"
         f"- Active News Desks (category_slug): {desks_desc}\n"
@@ -2581,20 +2897,24 @@ def _fine_tune_story(
         "  3. 'only_from_psg' (content_type='feature' or 'article' or 'opinion', placement='spotlight' or 'standard'): In-depth features, explainers, investigations, policy analyses, or profiles (450+ words). Never tag brief routine updates as feature/opinion.\n"
         "  4. 'spotlight' (importance_score 64-73, content_type='news' or 'feature'): Dark Must Read & Spotlight showcase — compelling economy, diplomacy, tech, culture, or major sport reporting.\n"
         "  5. 'standard' (importance_score 1-63, content_type='news'): Timely beat coverage in the Right-Rail 'Latest' feed, 4-column 'Latest News' strip, and category desks.\n\n"
-        "MANDATORY 'AT A GLANCE' QUALITY RULES (ZERO MISTAKES, ZERO REPETITION):\n"
-        "- 'summary': Write 1–2 crisp, complete sentences (20–45 words) giving the full big-picture takeaway of the story. NEVER copy the headline, NEVER copy the subtitle word for word, NEVER start with '...' or a newspaper attribution fragment like '...commander advised – Onanuga'.\n"
-        "- 'bullets': Write EXACTLY 3 genuinely distinct, self-contained factual takeaways (10–25 words each) covering DIFFERENT angles: (1) core action/event, (2) key reaction/figure/impact, (3) context or what happens next. NEVER repeat 'summary' or repeat another bullet!\n\n"
-        "EDITORIAL CRAFT RULES (ORIGINAL, RICH PSG JOURNALISM):\n"
-        "- REWRITE the report in PSG Global Media's own authoritative, crisp, vivid BBC journalistic prose. Use fresh sentence structure, sharper transitions, and clear background context.\n"
-        "- Preserve EVERY verified fact, name, title, timeline, location, figure, and authentic speaker quote from the source. Never invent facts, quotes, or statistics.\n"
-        f"- DEPTH & RICHNESS: Write a complete, well-paced report of at least {min_target_words} words across clear paragraphs, with 2–3 descriptive subheadings (`heading` blocks) for stories over 350 words.\n"
-        "- STRICT ANTI-CONTAMINATION RULE: Completely IGNORE any scraped adverts, forex/crypto spam, 'Read also / Related stories' teasers, WhatsApp/app plugs, newsletter prompts, photo credits, or rival outlet promos.\n"
-        "- STRUCTURAL INTEGRITY: NEVER start with a heading, NEVER place two headings back-to-back, and NEVER end with a heading.\n"
-        "- Add a `quote` block (`{\"type\":\"quote\",\"text\":\"...\",\"attribution\":\"Speaker Name\"}`) ONLY for real speaker quotes in the source. NEVER add credit footers like 'Reporting compiled and adapted by...'.\n"
+        "MANDATORY MULTI-SOURCE ACCURACY, ZERO-REPETITION & CONFIRMED-QUOTE RULES:\n"
+        "1. MULTI-SOURCE SYNTHESIS: When SOURCE 1, SOURCE 2, and/or SOURCE 3 are provided, CROSS-CHECK facts across ALL sources and synthesize ONE cohesive, richer BBC-level dispatch combining complementary details, figures, timelines, and reactions from each source. If sources differ on an unconfirmed detail, report only what is verified or explicitly note differing accounts. Never invent facts, dates, or numbers.\n"
+        "2. ZERO REPETITION (CRITICAL): Every single paragraph MUST move the story forward with NEW verified facts. NEVER restate a fact, number, or accusation already covered in an earlier paragraph. Follow a tight progressive arc: (a) Opening Lead -> (b) Verified Details & Timeline -> (c) Official Reactions & Statements -> (d) Broader Context -> (e) What Happens Next.\n"
+        "   - 'subtitle' MUST add framing/significance and MUST NOT copy Paragraph 1 word-for-word.\n"
+        "   - NEVER echo a `quote` block's words inside the paragraph right before or after it.\n"
+        "3. CONFIRMED QUOTES ONLY (ZERO FAKE OR NARRATED QUOTES): You may include 1–2 `quote` blocks ONLY by picking from CONFIRMED DIRECT QUOTES (`{\"type\":\"quote\",\"quote_id\":<integer>}`) OR using an exact verbatim direct quotation inside quotation marks from the source text spoken by a real named speaker/spokesperson.\n"
+        "   - NEVER fabricate or paraphrase a direct quote.\n"
+        "   - NEVER put third-person journalist narration (e.g. 'His lawyer confirmed to ABC13 that...') inside a `quote` block.\n"
+        "   - NEVER attribute a quote to a newsroom, bureau, correspondent, or unnamed 'official'/'source'. If no confirmed direct speaker quote exists, omit `quote` blocks cleanly.\n"
+        "4. PUBLICATION-GRADE 'AT A GLANCE':\n"
+        "   - 'summary': 1–2 crisp, complete executive sentences (20–42 words) giving the full big-picture takeaway. MUST be distinct from both 'title' and 'subtitle' (never copy them), never start with '...' or quotation marks.\n"
+        "   - 'bullets': EXACTLY 3 genuinely distinct, source-verified factual takeaways (12–26 words each) covering 3 DIFFERENT angles: (1) core event/action, (2) key verified figure, decision, or official reaction, (3) wider context or next step. NEVER repeat 'summary', 'subtitle', or another bullet, and NEVER use raw quote fragments as bullets.\n"
+        "5. SINGLE-STORY FOCUS & ZERO CONTAMINATION: Stay 100% locked onto the main story subject. Completely IGNORE any unrelated secondary news items from live-blogs/roundups, scraped adverts, forex/crypto spam, 'Read also / Related stories' teasers, WhatsApp/app plugs, newsletter prompts, or credit footers.\n"
+        f"6. DEPTH & STRUCTURE: Write a tight, authoritative report of at least {min_target_words} words in original BBC prose across clear paragraphs, using 2–3 clear descriptive subheadings (`heading` blocks) for stories over 320 words. NEVER start with a heading, place two headings back-to-back, or end with a heading.\n"
         "- Return ONLY valid JSON (no markdown fences) with exact keys:\n"
         "{\n"
         '  "title": "Original, sharp BBC-style headline in sentence case (55-100 chars)",\n'
-        '  "subtitle": "1-2 crisp sentences capturing core significance (never starting with ...)",\n'
+        '  "subtitle": "1-2 crisp sentences capturing wider significance (distinct from Paragraph 1)",\n'
         '  "category_slug": "Exact matching slug from Active News Desks",\n'
         '  "content_type": "news | feature | article | opinion",\n'
         '  "importance_score": 78,\n'
@@ -2602,22 +2922,22 @@ def _fine_tune_story(
         '  "breaking_hours": 6,\n'
         '  "placement_reason": "1-sentence comparison explaining why this belongs in Breaking / Hero Lead / Left Hero Pair / Only from PSG / Spotlight / Desk",\n'
         '  "summary": "Crisp 1-2 sentence executive At-a-Glance summary (distinct from headline, subtitle & bullets)",\n'
-        '  "bullets": ["Distinct factual takeaway 1", "Distinct factual takeaway 2", "Distinct factual takeaway 3"],\n'
+        '  "bullets": ["Distinct verified takeaway 1", "Distinct verified takeaway 2", "Distinct verified takeaway 3"],\n'
         '  "tags": ["Tag1", "Tag2", "Tag3", "Tag4"],\n'
         '  "blocks": [\n'
         '    {"type": "paragraph", "content": "..."},\n'
         '    {"type": "heading", "content": "..."},\n'
-        '    {"type": "quote", "text": "Exact speaker quote from source", "attribution": "Speaker Name"}\n'
+        '    {"type": "quote", "quote_id": 1}\n'
         "  ]\n"
         "}"
     )
 
     lead_signal_lines = []
-    consensus_cnt = int(story.get("consensus_count") or 1)
-    consensus_outlets = story.get("consensus_outlets") or []
+    consensus_cnt = max(int(story.get("consensus_count") or 1), 1 + len(corrob_outlets))
+    consensus_outlets = story.get("consensus_outlets") or ([source_name] + corrob_outlets)
     if consensus_cnt >= 2:
         lead_signal_lines.append(
-            f"MULTI-OUTLET BREAKING CONSENSUS ({consensus_cnt} major wires leading with this event simultaneously: {', '.join(consensus_outlets[:4])}) — strongly consider 'breaking' or 'hero_lead' to take Center Stage!"
+            f"MULTI-OUTLET COVERAGE ({consensus_cnt} independent outlets reporting this event: {', '.join(consensus_outlets[:4])}) — cross-verify across all sources and strongly consider 'breaking' or 'hero_lead' if major!"
         )
     elif story.get("is_flagship_lead"):
         lead_signal_lines.append(
@@ -2625,12 +2945,21 @@ def _fine_tune_story(
         )
     lead_signal_block = ("\nWire Lead Radar: " + " ".join(lead_signal_lines)) if lead_signal_lines else ""
 
+    quotes_section = (
+        "\n\nCONFIRMED DIRECT QUOTES FROM SOURCES (use quote_id ONLY from this verified list):\n"
+        + json.dumps(confirmed_quote_dossier[:8], ensure_ascii=False)
+        if confirmed_quote_dossier
+        else "\n\nCONFIRMED DIRECT QUOTES FROM SOURCES: None extracted — omit `quote` blocks unless verbatim direct speech from a named speaker clearly appears in quotation marks in the sources below."
+    )
+
     user_prompt = (
-        f"Source Desk: {source_name} ({source_region.upper()})\n"
+        f"Sources Consulted: {sources_line}\n"
         f"Original Headline: {story.get('title', '')}\n"
-        f"Has Embedded Broadcast Video: {'YES' if story.get('video_url') else 'NO'}"
-        f"{lead_signal_block}\n\n"
-        f"CLEANED SOURCE REPORT (rewrite richly in PSG Global Media's own BBC voice):\n{source_text[:7800]}"
+        f"Has Verified Broadcast Video: {'YES' if story.get('video_url') else 'NO'}"
+        f"{lead_signal_block}"
+        f"{quotes_section}\n\n"
+        f"MULTI-SOURCE REPORTING DOSSIER (synthesize accurately in original PSG Global Media BBC prose with ZERO repetition):\n"
+        f"{source_text[:9600]}"
     )
 
     deadline = time.monotonic() + 38
@@ -2645,7 +2974,7 @@ def _fine_tune_story(
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                "temperature": 0.42,
+                "temperature": 0.36 if attempt == 0 else 0.42,
                 "max_tokens": 3600,
                 **_model_extra_kwargs(cand),
             }).encode("utf-8")
@@ -2681,7 +3010,11 @@ def _fine_tune_story(
                 for b in polished
                 if b.get("type") in ("paragraph", "quote")
             )
-            min_acceptable = max(100, int(source_words * 0.50)) if source_words >= 180 else max(35, int(source_words * 0.55))
+            min_acceptable = (
+                max(105, min(int(effective_src_words * 0.45), 320))
+                if effective_src_words >= 180
+                else max(35, int(effective_src_words * 0.55))
+            )
             if polished and polished_words >= min_acceptable:
                 parsed["blocks"] = polished
                 return parsed, cand
@@ -2700,6 +3033,64 @@ _BAD_HEADLINE_RE = re.compile(
 )
 
 
+def _verify_image_url_live(url: str) -> tuple[bool, str]:
+    """
+    Live-verify external (non-R2) image URLs via ranged GET so Desk AI NEVER publishes a broken
+    <img> link (404, 403 hotlink wall, HTML error page, SVG icon, or corrupted payload).
+    Already-mirrored R2 and local static/upload assets pass immediately without redundant traffic.
+    """
+    u = (url or "").strip()
+    if not u:
+        return False, "Empty image URL"
+    if u.startswith(("/uploads/", "/static/")):
+        return True, "local"
+    if not u.startswith(("http://", "https://")):
+        return False, "Non-HTTP image URL"
+    if _AD_IMAGE_URL_RE.search(u) or _PUBLISHER_LOGO_FILENAME_RE.search(u):
+        return False, "Blocked ad or logo image URL"
+
+    # Our own R2 mirror URLs were already downloaded and Pillow-verified before upload
+    r2_pub = (os.getenv("R2_PUBLIC_URL") or "").strip().rstrip("/")
+    if ".r2.dev/" in u.lower() or (r2_pub and u.startswith(r2_pub)):
+        return True, "r2-verified"
+    if _is_synthetic_test_url(u):
+        return True, "synthetic-test"
+
+    try:
+        req = urllib.request.Request(
+            u,
+            method="GET",
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                "Range": "bytes=0-4095",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            status = getattr(resp, "status", 200)
+            if status not in (200, 206):
+                return False, f"HTTP {status}"
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/html" in ctype or "svg" in ctype or "json" in ctype:
+                return False, f"Non-photo Content-Type ({ctype[:32]})"
+            head = resp.read(4096)
+            if len(head) < 32:
+                return False, "Empty image body"
+            is_img_magic = (
+                head[:2] == b"\xff\xd8"
+                or head[:8] == b"\x89PNG\r\n\x1a\n"
+                or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+                or head[:4] in (b"GIF8",)
+                or b"ftypavif" in head[:32]
+                or b"ftypmif1" in head[:32]
+            )
+            if not is_img_magic and "image/" not in ctype:
+                return False, "Invalid image container header"
+            return True, "verified-live"
+    except Exception as e:
+        return False, f"Unreachable image ({type(e).__name__})"
+
+
 def _verify_story_before_publish(
     headline: str,
     subtitle: str,
@@ -2710,22 +3101,25 @@ def _verify_story_before_publish(
     check_media_network: bool = True,
 ) -> dict:
     """
-    Strict pre-publish AI quality & media verification gate.
-    Ensures Desk AI is confident in every piece of content before marking an article live:
+    Strict pre-publish AI quality, quote, anti-repetition & media verification gate:
       1. Headline & subtitle integrity (no error pages, URLs, or stub titles).
-      2. Deduplicated, clean prose blocks with zero scrape/ad artifacts.
-      3. Headline-to-body coherence & source-text factual grounding (catches LLM drift/hallucination).
-      4. Inline image & hero image URL validity (drops broken/empty media blocks).
-      5. Live embedded video playability & topical relevance verification (drops any unplayable
+      2. Deduplicated, zero-repetition prose blocks with zero scrape/ad artifacts or roundup bleed.
+      3. Strict confirmed-quote verification (drops fabricated or third-person narration quotes).
+      4. Headline-to-body coherence & source-text factual grounding (catches LLM drift/hallucination).
+      5. Hero & inline image URL validity, deduplication, and live external-URL reachability.
+      6. Live embedded video playability & topical relevance verification (drops any unplayable
          or off-topic video so Desk AI NEVER publishes a broken player or claims video falsely!).
-    Returns `{approved, hold_reasons, warnings, blocks, hero_img, video_verified, video_dropped_reason}`.
+    Returns `{approved, hold_reasons, warnings, blocks, hero_img, video_verified, video_dropped_reason, verified_quotes_count}`.
     """
     hold_reasons: list[str] = []
     warnings: list[str] = []
     clean_out: list[dict] = []
     seen_para_keys: set[str] = set()
+    seen_img_urls: set[str] = set()
+    seen_img_stems: set[str] = set()
     video_verified = False
     video_dropped_reason = ""
+    verified_quotes_count = 0
 
     h_clean = (headline or "").strip()
     if len(h_clean) < 18 or _BAD_HEADLINE_RE.search(h_clean):
@@ -2734,6 +3128,24 @@ def _verify_story_before_publish(
     source_text_raw = (details.get("text") or "").strip()
     if not source_text_raw and isinstance(details.get("paragraphs"), list):
         source_text_raw = " ".join(str(p) for p in details["paragraphs"])
+    quote_ev = details.get("quote_evidence") or []
+
+    # Validate hero_img URL sanity + live reachability for non-R2 external links
+    safe_hero = (hero_img or "").strip()
+    if safe_hero:
+        if not safe_hero.startswith(("http://", "https://", "/uploads/", "/static/")):
+            safe_hero = ""
+            warnings.append("Cleared invalid non-HTTP hero image URL.")
+        elif check_media_network:
+            ok_h, h_why = _verify_image_url_live(safe_hero)
+            if not ok_h:
+                safe_hero = ""
+                warnings.append(f"Cleared unreachable/invalid hero image: {h_why}")
+    if safe_hero:
+        seen_img_urls.add(safe_hero)
+        h_stem = _normalize_image_stem(safe_hero)
+        if len(h_stem) >= 6:
+            seen_img_stems.add(h_stem)
 
     for blk in blocks or []:
         if not isinstance(blk, dict):
@@ -2753,15 +3165,45 @@ def _verify_story_before_publish(
             if hc and len(hc) >= 4:
                 clean_out.append({"type": "heading", "content": hc})
         elif btype == "quote":
-            qt = re.sub(r"<[^>]+>", "", str(blk.get("text") or "")).strip()
-            if qt and len(qt.split()) >= 4:
-                clean_out.append(blk)
+            qt = str(blk.get("text") or "").strip()
+            qa = str(blk.get("attribution") or "").strip()
+            if source_text_raw or quote_ev:
+                ok_q, v_text, v_attr = verify_confirmed_quote(
+                    qt, qa, source_text=source_text_raw, quote_evidence=quote_ev
+                )
+                if ok_q:
+                    clean_out.append({"type": "quote", "text": v_text, "attribution": v_attr})
+                    verified_quotes_count += 1
+                else:
+                    warnings.append("Dropped unconfirmed or narrated quote block.")
+            else:
+                qt_plain = re.sub(r"<[^>]+>", "", qt).strip()
+                if qt_plain and len(qt_plain.split()) >= 5:
+                    clean_out.append(blk)
+                    verified_quotes_count += 1
         elif btype == "image":
             iu = (blk.get("url") or "").strip()
-            if iu and (iu.startswith(("http://", "https://", "/uploads/", "/static/"))) and not _AD_IMAGE_URL_RE.search(iu):
+            istem = _normalize_image_stem(iu)
+            is_dup_img = bool(
+                iu in seen_img_urls or (len(istem) >= 6 and istem in seen_img_stems)
+            )
+            if (
+                iu
+                and not is_dup_img
+                and iu.startswith(("http://", "https://", "/uploads/", "/static/"))
+                and not _AD_IMAGE_URL_RE.search(iu)
+            ):
+                if check_media_network:
+                    ok_i, i_why = _verify_image_url_live(iu)
+                    if not ok_i:
+                        warnings.append(f"Dropped unreachable inline image: {i_why}")
+                        continue
+                seen_img_urls.add(iu)
+                if len(istem) >= 6:
+                    seen_img_stems.add(istem)
                 clean_out.append(blk)
             else:
-                warnings.append("Dropped invalid inline image block.")
+                warnings.append("Dropped invalid or duplicate inline image block.")
         elif btype == "video":
             vu = (blk.get("url") or "").strip()
             ok_vid, vid_why = _verify_playable_editorial_video(
@@ -2782,15 +3224,16 @@ def _verify_story_before_publish(
         else:
             clean_out.append(blk)
 
-    # Remove any dangling heading at the very end of blocks
-    while clean_out and clean_out[-1].get("type") == "heading":
-        clean_out.pop()
+    # Zero-repetition, quote-echo suppression & multi-story bleed cleanup pass
+    clean_out = deduplicate_article_blocks(clean_out, headline=h_clean, subtitle=subtitle or "")
 
-    # Validate hero_img URL sanity
-    safe_hero = (hero_img or "").strip()
-    if safe_hero and not safe_hero.startswith(("http://", "https://", "/uploads/", "/static/")):
-        safe_hero = ""
-        warnings.append("Cleared invalid non-HTTP hero image URL.")
+    # Promote first verified inline image to hero if hero failed live verification
+    if not safe_hero:
+        for idx_b, b in enumerate(clean_out):
+            if b.get("type") == "image" and b.get("url"):
+                safe_hero = b["url"]
+                clean_out.pop(idx_b)
+                break
 
     # Prose depth check
     para_blocks = [b for b in clean_out if b.get("type") == "paragraph"]
@@ -2808,7 +3251,6 @@ def _verify_story_before_publish(
     h_kw = _video_keywords(h_clean)
     b_kw = _video_keywords(body_text)
     if len(h_kw) >= 3 and len(h_kw & b_kw) == 0:
-        # Check 5-char stem overlap before flagging
         stem_hit = any(
             len(hw) >= 5 and any(bw.startswith(hw[:5]) for bw in b_kw)
             for hw in h_kw
@@ -2834,6 +3276,7 @@ def _verify_story_before_publish(
         "hero_img": safe_hero,
         "video_verified": video_verified,
         "video_dropped_reason": video_dropped_reason,
+        "verified_quotes_count": verified_quotes_count,
     }
 
 
@@ -2856,7 +3299,7 @@ def _persist_generated_story(
     site_ctx: dict | None = None,
     published_ts: float = 0.0,
 ) -> dict:
-    """Create Article + AIRunLog with R2 hero & verified multi-image mirroring, playable-verified video, pre-publish verification gate, clean At-a-Glance, and smart placement."""
+    """Create Article + AIRunLog with R2 hero & verified multi-image mirroring, playable-verified video, confirmed quotes, zero-repetition gate, clean At-a-Glance, and smart placement."""
     from flask import current_app
     from app.extensions import db
     from app.models.article import Article
@@ -2934,6 +3377,7 @@ def _persist_generated_story(
                     "url": mirrored,
                     "alt": (img_meta.get("alt") or headline)[:180],
                     "caption": (img_meta.get("caption") or "")[:200],
+                    "credit": (img_meta.get("credit") or "")[:80],
                 })
 
     if not hero_img and verified_extra_imgs:
@@ -2947,6 +3391,7 @@ def _persist_generated_story(
 
     # Insert candidate embedded video near the top; pre-publish gate verifies real playability & relevance!
     video_url = details.get("video_url") or ""
+    vid_credit_src = details.get("video_source_name") or source_name
     if include_video and video_url:
         video_inserted_idx = min(1, len(clean_blocks))
         clean_blocks.insert(
@@ -2954,7 +3399,7 @@ def _persist_generated_story(
             {
                 "type": "video",
                 "url": video_url,
-                "caption": f"Video report via {source_name}" if add_video_credit else "",
+                "caption": f"Video report via {vid_credit_src}" if add_video_credit else "",
             },
         )
 
@@ -2973,11 +3418,12 @@ def _persist_generated_story(
             # Never split a heading from its paragraph or place right next to video
             if pos > 0 and clean_blocks[pos - 1].get("type") in ("heading", "video"):
                 pos = min(len(clean_blocks), pos + 1)
+            img_credit_src = img_item.get("credit") or source_name
             img_block = {
                 "type": "image",
                 "url": img_item["url"],
                 "alt": img_item.get("alt") or headline[:180],
-                "credit": source_name if add_photo_credit else "",
+                "credit": img_credit_src if add_photo_credit else "",
             }
             if img_item.get("caption"):
                 img_block["caption"] = img_item["caption"]
@@ -2993,24 +3439,42 @@ def _persist_generated_story(
     if ctype not in ("news", "feature", "article", "opinion"):
         ctype = "news"
 
-    # Clean subtitle & guarantee mistake-free, zero-duplicate 'At a glance'
+    # Clean subtitle & prevent verbatim Subtitle <-> Paragraph 1 echo
     raw_sub = scrub_editorial_paragraph(ai_doc.get("subtitle") or "")
     raw_sub = re.sub(r"^(?:\.{2,}|…)\s*", "", raw_sub).strip()
-    if not raw_sub and clean_blocks:
-        first_p = next((b.get("content", "") for b in clean_blocks if b.get("type") == "paragraph"), "")
-        first_s = re.split(r"(?<=[.!?])\s+", unescape(re.sub(r"<[^>]+>", "", first_p)))[0].strip()
-        raw_sub = first_s
+    para_texts = [
+        unescape(re.sub(r"<[^>]+>", "", str(b.get("content") or ""))).strip()
+        for b in clean_blocks
+        if b.get("type") == "paragraph"
+    ]
+    if para_texts:
+        p1_s1 = re.split(r"(?<=[.!?])\s+", para_texts[0])[0].strip()
+        if not raw_sub:
+            raw_sub = (
+                re.split(r"(?<=[.!?])\s+", para_texts[1])[0].strip()
+                if len(para_texts) > 1 and len(para_texts[1].split()) >= 10
+                else p1_s1
+            )
+        else:
+            # If LLM echoed Paragraph 1's opening sentence inside subtitle, prefer a distinct framing sentence
+            sw = _video_keywords(raw_sub)
+            pw = _video_keywords(p1_s1)
+            if sw and pw and (len(sw & pw) / float(max(1, min(len(sw), len(pw))))) >= 0.72:
+                alt_sum = scrub_editorial_paragraph(str(ai_doc.get("summary") or ""))
+                alt_s1 = re.split(r"(?<=[.!?])\s+", alt_sum)[0].strip() if alt_sum else ""
+                aw = _video_keywords(alt_s1)
+                if alt_s1 and len(alt_s1.split()) >= 10 and aw and (len(aw & pw) / float(max(1, min(len(aw), len(pw))))) < 0.65:
+                    raw_sub = alt_s1
+                elif len(para_texts) > 1:
+                    p2_s1 = re.split(r"(?<=[.!?])\s+", para_texts[1])[0].strip()
+                    p2w = _video_keywords(p2_s1)
+                    if p2_s1 and 10 <= len(p2_s1.split()) <= 34 and p2w and (len(p2w & pw) / float(max(1, min(len(p2w), len(pw))))) < 0.65:
+                        raw_sub = p2_s1
     clean_subtitle = raw_sub[:300]
 
-    glance = build_clean_at_a_glance(
-        headline=headline,
-        subtitle=clean_subtitle,
-        raw_summary=str(ai_doc.get("summary") or "").strip(),
-        raw_bullets=ai_doc.get("bullets") or [],
-        blocks=clean_blocks,
-    )
+    source_text_for_glance = details.get("text") or ""
 
-    # Strict Pre-Publish Verification Gate: verify text, coherence, grounding, images & live playable video
+    # Strict Pre-Publish Verification Gate: verify prose, zero repetition, confirmed quotes, images & playable video
     try:
         is_testing = bool(current_app.config.get("TESTING"))
     except RuntimeError:
@@ -3021,17 +3485,31 @@ def _persist_generated_story(
         blocks=clean_blocks,
         hero_img=hero_img,
         details=details,
-        glance=glance,
+        glance={},
         check_media_network=not is_testing,
     )
     clean_blocks = verify_res["blocks"]
     hero_img = verify_res["hero_img"]
+    if hero_img and "image" not in media_tags:
+        media_tags.insert(0, "image")
+    elif not hero_img and "image" in media_tags:
+        media_tags = [m for m in media_tags if m != "image"]
     if verify_res["video_verified"]:
         media_tags.append("video")
     if not verify_res["approved"]:
         hold_msg = "; ".join(verify_res["hold_reasons"])
         review_note = f"{review_note} {hold_msg}".strip() if review_note else hold_msg
         auto_publish = False
+
+    # Build source-grounded, zero-duplicate BBC 'At a glance' from the final verified blocks
+    glance = build_clean_at_a_glance(
+        headline=headline,
+        subtitle=clean_subtitle,
+        raw_summary=str(ai_doc.get("summary") or "").strip(),
+        raw_bullets=ai_doc.get("bullets") or [],
+        blocks=clean_blocks,
+        source_text=source_text_for_glance,
+    )
 
     tier, score, is_featured, is_editors_pick, is_breaking, breaking_until = _resolve_placement(
         ai_doc,
@@ -3042,7 +3520,7 @@ def _persist_generated_story(
         published_ts=published_ts,
         has_image=bool(hero_img),
         is_flagship_lead=bool(details.get("is_flagship_lead")),
-        consensus_count=int(details.get("consensus_count") or 1),
+        consensus_count=max(int(details.get("consensus_count") or 1), int(details.get("source_count") or 1)),
     )
 
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
@@ -3091,10 +3569,15 @@ def _persist_generated_story(
         if b.get("type") in ("paragraph", "heading", "quote")
     )
 
+    corrob_list = list(details.get("corroborated_by") or [])
+    sources_used = list(details.get("sources_used") or ([source_name] + corrob_list))
+    sources_count = max(1, len(dict.fromkeys(s for s in sources_used if s)))
+    verified_badge = f"[Verified · {sources_count} sources]" if sources_count >= 2 else "[Verified]"
+
     log_msg = (
         f"For review: {review_note} {reason}"
         if review_note
-        else f"[Verified] {reason}"
+        else f"{verified_badge} {reason}"
     )[:500]
     db.session.add(AIRunLog(
         source_name=source_name,
@@ -3129,7 +3612,10 @@ def _persist_generated_story(
         "media": media_label,
         "word_count": word_count,
         "source": source_name,
+        "sources_count": sources_count,
+        "sources_used": sources_used[:4],
         "verified": verify_res["approved"],
+        "verified_quotes": verify_res.get("verified_quotes_count", 0),
     }
 
 
@@ -3194,6 +3680,8 @@ def generate_from_single_url(
     region = "nigeria" if any(k in host.lower() for k in (".ng", "channelstv", "punchng", "vanguardngr", "premiumtimes", "arise.tv", "nairametrics", "thisdaylive", "saharareporters", "completesports", "notjustok")) else "international"
 
     details = extract_story_details(article_url)
+    if isinstance(details, dict) and not details.get("source_name"):
+        details["source_name"] = src_label
     readable_ok = (
         len((details.get("text") or "").split()) >= 55
         if fine_tune
@@ -3900,7 +4388,7 @@ def _prepare_story_payload(
     mirror_r2: bool,
     flask_app=None,
 ) -> dict:
-    """Thread-safe worker: extract full source report, video & verified extra editorial photos, fine-tune with AI, and mirror images to R2."""
+    """Thread-safe worker: extract multi-source report, verified video & extra editorial photos, fine-tune with AI, and mirror images to R2."""
     details = extract_story_details(
         item["url"],
         fallback_title=item.get("title", ""),
@@ -3908,6 +4396,8 @@ def _prepare_story_payload(
         fallback_img=item.get("image", ""),
         fallback_video=item.get("video", ""),
         fallback_html=item.get("feed_html", ""),
+        peer_candidates=item.get("peer_candidates") or [],
+        source_name=item.get("source_name", ""),
     )
     extracted_words = len((details.get("text") or "").split())
     min_words_needed = 35 if details.get("video_url") else 55
@@ -3915,8 +4405,10 @@ def _prepare_story_payload(
         raise ValueError("Source page had no readable article text (likely a login wall or stub).")
 
     details["is_flagship_lead"] = bool(item.get("is_flagship_lead"))
-    details["consensus_count"] = int(item.get("consensus_count") or 1)
-    details["consensus_outlets"] = list(item.get("consensus_outlets") or [])
+    details["consensus_count"] = max(int(item.get("consensus_count") or 1), int(details.get("source_count") or 1))
+    details["consensus_outlets"] = list(dict.fromkeys(
+        list(item.get("consensus_outlets") or []) + list(details.get("sources_used") or [])
+    ))
     details["feed_rank"] = int(item.get("feed_rank", 4))
 
     ai_doc, used_model = _fine_tune_story(
@@ -3968,6 +4460,7 @@ def _prepare_story_payload(
                     "url": mirrored,
                     "alt": (img_meta.get("alt") or headline_hint)[:180],
                     "caption": (img_meta.get("caption") or "")[:200],
+                    "credit": (img_meta.get("credit") or "")[:80],
                 })
         if not hero_img and extra_images_verified:
             promoted = extra_images_verified.pop(0)
@@ -4190,6 +4683,12 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
                 seen_urls_live.add(item_url)
             if canon_url:
                 seen_urls_live.add(canon_url)
+            for pu in ((payload.get("details") or {}).get("peer_urls_used") or []):
+                if pu:
+                    seen_urls_live.add(pu)
+                    cpu = _canonical_story_url(pu)
+                    if cpu:
+                        seen_urls_live.add(cpu)
             recent_token_sets.append(_title_tokens(art_info["title"]))
             if it.get("title"):
                 recent_token_sets.append(_title_tokens(it["title"]))
@@ -4201,8 +4700,10 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
 
             pl_lbl = art_info["placement"].replace("_", " ").upper()
             st_lbl = "Published" if art_info["status"] == "published" else "Draft"
+            src_cnt = int(art_info.get("sources_count") or 1)
+            src_lbl = f" · {src_cnt} sources" if src_cnt >= 2 else ""
             job.append_event(
-                f"[{pl_lbl} · {art_info['category']}] {st_lbl} ({art_info['word_count']}w · {art_info.get('media', 'text')}): {art_info['title'][:72]}",
+                f"[{pl_lbl} · {art_info['category']}] {st_lbl} ({art_info['word_count']}w{src_lbl} · {art_info.get('media', 'text')}): {art_info['title'][:72]}",
                 "success",
             )
             db.session.commit()

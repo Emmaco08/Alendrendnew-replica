@@ -232,12 +232,155 @@ class _StoryReader(HTMLParser):
 
 # Inline quotations only qualify with explicit nearby attribution to a named
 # speaker. Avoid guessing an identity from a previous paragraph or from a label.
-_ATTRIBUTED_NAME = r"[A-Z][\w.'’\-]+(?:\s+(?:[A-Z][\w.'’\-]+|of|the|and|de|van)){1,6}"
-_REPORTED = r'(?:said|told|stated|added|wrote|explained|announced|warned|asked|recalled)'
+_ATTRIBUTED_NAME = r"[A-Z][\w.'’\-]+(?:\s+(?:[A-Z][\w.'’\-]+|of|the|and|de|van|for|in|at|on)){1,7}"
+_REPORTED = r'(?:said|told|stated|added|wrote|explained|announced|warned|asked|recalled|noted|insisted|declared|urged|stressed|argued|confirmed|revealed|remarked)'
 _DIRECT_QUOTED = re.compile(r'“[^”\n]+”|"[^"\n]+"')
-_INLINE_QUOTED = re.compile(r'“([^”]{12,450})”|"([^"]{12,450})"')
-_ATTR_AFTER = re.compile(rf'^\s*[,;—–-]*\s*(?:({_ATTRIBUTED_NAME})\s+{_REPORTED}\b|{_REPORTED}\s+({_ATTRIBUTED_NAME})(?=\s*[,.;:]|\s+(?:in|on|at|during|after)\b|$))')
-_ATTR_BEFORE = re.compile(rf'\b({_ATTRIBUTED_NAME})\s+{_REPORTED}\s*[,;:]?\s*$')
+_INLINE_QUOTED = re.compile(r'“([^”]{14,520})”|"([^"]{14,520})"')
+_ATTR_AFTER = re.compile(rf'^\s*[,;—–-]*\s*(?:({_ATTRIBUTED_NAME})\s+{_REPORTED}\b|{_REPORTED}\s+({_ATTRIBUTED_NAME})(?=\s*[,.;:]|\s+(?:in|on|at|during|after|to)\b|$))')
+_ATTR_BEFORE = re.compile(rf'\b({_ATTRIBUTED_NAME})\s+{_REPORTED}(?:\s+(?:reporters|journalists|the\s+press|a\s+briefing|the\s+crowd|the\s+court|parliament|lawmakers|audiences?|[A-Z][\w\s]{{1,25}}))?\s*(?:that\s*)?[,;:]?\s*$')
+
+# Reject journalist narration or third-person reporting mistakenly put inside a quote block
+_NON_QUOTE_NARRATION_RE = re.compile(
+    r'(?:'
+    r'\b(?:confirmed\s+to|told\s+(?:bbc|cnn|reuters|ap|afp|punch|vanguard|channels|arise|premium\s+times|guardian|abc\d*|nbc|cbs|fox|dw|al\s+jazeera|thisday|the\s+nation|reporters?|journalists?))\b'
+    r'|\b(?:according\s+to\s+(?:the\s+)?(?:indictment|statement|report|police|officials|prosecutors|court\s+documents?))\b'
+    r'|^(?:the\s+(?:spokesperson|attorney|lawyer|minister|governor|president|agency|police|court)\s+(?:said|confirmed|stated|noted|added|announced)\s+that\b)'
+    r'|^(?:he|she|they)\s+(?:said|told|confirmed|stated|added)\s+that\b'
+    r')',
+    re.I,
+)
+
+# Reject rival newsrooms, unnamed bureaus, or vague labels as speaker attributions
+_BAD_QUOTE_ATTR_RE = re.compile(
+    r'(?:'
+    r'\b(?:bureau|correspondent|reporter|staff\s+writer|editorial\s+board|newsroom|news\s+desk|agency\s+report|wire\s+report)\b'
+    r'|^(?:bbc|cnn|dw|reuters|afp|ap|nan|punch|vanguard|thisday|guardian|channels\s*tv|arise\s*news|premium\s+times|al\s+jazeera|daily\s+post|source|a\s+source|an\s+official|officials?|unnamed|anonymous|author|editor)$'
+    r')',
+    re.I,
+)
+
+_GLANCE_STOPWORDS = frozenset({
+    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'been', 'will', 'were', 'was',
+    'are', 'has', 'had', 'not', 'but', 'into', 'over', 'after', 'before', 'about', 'their',
+    'they', 'them', 'there', 'which', 'while', 'where', 'when', 'what', 'also', 'more', 'most',
+    'some', 'many', 'such', 'than', 'then', 'only', 'very', 'just', 'said', 'says', 'told',
+    'noted', 'added', 'stated', 'explained', 'reported', 'according', 'would', 'could', 'should',
+    'being', 'during', 'under', 'between', 'through', 'against', 'within', 'without', 'other',
+    'another', 'these', 'those', 'including', 'following', 'however', 'meanwhile', 'further',
+})
+
+
+def _content_words(value: str) -> list[str]:
+    return [w for w in _words(_plain(value)) if len(w) >= 4 and w not in _GLANCE_STOPWORDS]
+
+
+def _is_valid_quote_attribution(attr: str) -> bool:
+    clean = _plain(attr).strip('—–- ,.;:')
+    if not clean or len(clean) < 3 or len(clean) > 120:
+        return False
+    if is_quote_placeholder(clean) or _BAD_QUOTE_ATTR_RE.search(clean):
+        return False
+    # Must contain at least one letter-bearing word
+    if len(_words(clean)) < 1:
+        return False
+    return True
+
+
+def _extract_direct_quoted_spans(corpus: str) -> list[list[str]]:
+    """Return tokenized spans of EVERY direct quotation ('...' / “...”) found inside the source corpus."""
+    spans: list[list[str]] = []
+    if not corpus:
+        return spans
+    for m in re.finditer(r'“([^”\n]{12,700})”|"([^"\n]{12,700})"', corpus):
+        seg = _plain(m.group(1) or m.group(2) or '')
+        toks = _words(seg)
+        if len(toks) >= 4:
+            spans.append(toks)
+    return spans
+
+
+def _clean_quote_punctuation(text: str) -> str:
+    """Strip quote wrappers and convert journalistic trailing commas ('...,') to clean terminal punctuation."""
+    t = _plain(text).strip('“”"\' ')
+    if not t:
+        return ''
+    if t.endswith((',', ';')):
+        t = t.rstrip(',; ').strip() + '.'
+    return t
+
+
+def verify_confirmed_quote(
+    quote_text: str,
+    attribution: str,
+    source_text: str = '',
+    quote_evidence=None,
+) -> tuple[bool, str, str]:
+    """
+    Strictly verify that a quote block is a GENUINE, CONFIRMED direct quotation from the source corpus:
+      1. Rejects placeholders, short fragments (< 5 words), and third-person journalist narration.
+      2. Requires a real named speaker / spokesperson attribution (never a bureau, wire, or vague label).
+      3. Ground-truth check: MUST match an extracted verified `quote_evidence` entry OR appear verbatim/near-verbatim
+         inside actual quotation marks in `source_text` (>= 80% token match), with all figures grounded!
+    """
+    qtext = _clean_quote_punctuation(scrub_editorial_paragraph(quote_text))
+    attr = _plain(attribution).strip('—–- ,.;:')
+    q_toks = _words(qtext)
+    if not qtext or is_quote_placeholder(qtext) or not (5 <= len(q_toks) <= 70):
+        return False, '', ''
+    if _NON_QUOTE_NARRATION_RE.search(qtext):
+        return False, '', ''
+    if not _is_valid_quote_attribution(attr):
+        return False, '', ''
+
+    # Ground-truth numbers check
+    if source_text:
+        src_nums = _numbers(source_text, include_words=True)
+        q_nums = _numbers(qtext)
+        if q_nums and (q_nums - src_nums):
+            return False, '', ''
+
+    q_set = set(q_toks)
+    # 1. Check against pre-extracted confirmed quote_evidence list
+    ev_list = quote_evidence if isinstance(quote_evidence, (list, tuple)) else []
+    for ev in ev_list:
+        ev_text = ev.get('text', '') if isinstance(ev, dict) else str(ev or '')
+        ev_attr = ev.get('attribution', '') if isinstance(ev, dict) else ''
+        ev_toks = _words(_plain(ev_text))
+        if not ev_toks:
+            continue
+        ev_set = set(ev_toks)
+        ov = len(q_set & ev_set) / float(max(1, min(len(q_set), len(ev_set))))
+        seq = SequenceMatcher(None, q_toks, ev_toks, autojunk=False).ratio()
+        if ov >= 0.80 or seq >= 0.78:
+            # Prefer canonical verbatim evidence text & attribution when available
+            best_text = _clean_quote_punctuation(ev_text) if seq >= 0.82 else qtext
+            best_attr = _plain(ev_attr).strip('—–- ,.;:') if _is_valid_quote_attribution(ev_attr) else attr
+            if not _NON_QUOTE_NARRATION_RE.search(best_text):
+                return True, best_text, best_attr
+
+    # 2. Check against actual direct quotation spans ("..." / “...”) in the combined source corpus
+    if source_text:
+        quoted_spans = _extract_direct_quoted_spans(source_text)
+        for sp_toks in quoted_spans:
+            sp_set = set(sp_toks)
+            inter = len(q_set & sp_set)
+            # Quote may be a clean subset of a longer verbatim quote in source, or full match
+            cov_q = inter / float(max(1, len(q_set)))
+            if cov_q >= 0.82 and inter >= 5:
+                return True, qtext, attr
+            # Handle multi-sentence quote assembled from adjacent quoted spans in source
+        all_quoted_words = set()
+        for sp_toks in quoted_spans:
+            all_quoted_words.update(sp_toks)
+        if all_quoted_words and (len(q_set & all_quoted_words) / float(max(1, len(q_set)))) >= 0.88 and len(q_toks) >= 8:
+            # Verify at least one 5-word verbatim shingle exists inside the source text
+            src_toks = _words(source_text)
+            if _shingles(q_toks, 5) & _shingles(src_toks, 5):
+                return True, qtext, attr
+        return False, '', ''
+
+    # If no source_text or quote_evidence was supplied (e.g. direct unit call), reject unless already clean
+    return False, '', ''
 
 
 def _quote_evidence(paragraphs):
@@ -247,13 +390,15 @@ def _quote_evidence(paragraphs):
 
     def add(text, attribution):
         nonlocal total_quote_words
-        text = _plain(text).strip('“”"')
-        attribution = _plain(attribution).strip('—–- ')
+        text = _plain(text).strip('“”"\' ')
+        attribution = _plain(attribution).strip('—–- ,.;:')
         key = ' '.join(_words(text))
         words = len(key.split())
-        if not (5 <= words <= 22) or total_quote_words + words > 24 or len(attribution) not in range(3, 121):
+        if not (5 <= words <= 48) or total_quote_words + words > 130 or len(quotes) >= 6:
             return
-        if not key or key in seen or is_quote_placeholder(text) or is_quote_placeholder(attribution):
+        if not _is_valid_quote_attribution(attribution):
+            return
+        if not key or key in seen or is_quote_placeholder(text) or _NON_QUOTE_NARRATION_RE.search(text):
             return
         seen.add(key)
         quotes.append({'quote_id': len(quotes) + 1, 'text': text, 'attribution': attribution})
@@ -532,16 +677,274 @@ _PROMO_HEADING_RE = re.compile(
 )
 
 
+_GENERIC_EDITORIAL_HEADING_RE = re.compile(
+    r'\b(?:background|context|reaction|reactions|response|responses|timeline|overview|'
+    r'analysis|impact|implications|history|earlier|next\s+steps?|what\s+happens?\s+next|'
+    r'what\s+we\s+know|key\s+(?:details|points|facts)|official\s+statements?|legal|'
+    r'broader|wider|outlook|developments|summary|details|update|updates)\b',
+    re.I,
+)
+
+
+def _content_overlap_ratio(words_a: list[str], words_b: list[str]) -> float:
+    sa, sb = set(words_a), set(words_b)
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / float(max(1, min(len(sa), len(sb))))
+
+
+def _strip_unverified_inline_quotes(text: str, source_text: str, quote_evidence=None) -> str:
+    """
+    Keep confirmed verbatim inline quotes intact; unwrap quotation marks around
+    unverified multi-word paraphrases so Desk AI never prints an unconfirmed direct quote.
+    """
+    if not text or not source_text or not _DIRECT_QUOTED.search(text):
+        return text
+    quoted_spans = _extract_direct_quoted_spans(source_text)
+    ev_spans: list[list[str]] = []
+    for ev in (quote_evidence or []):
+        ev_t = ev.get('text', '') if isinstance(ev, dict) else str(ev or '')
+        toks = _words(_plain(ev_t))
+        if len(toks) >= 4:
+            ev_spans.append(toks)
+    all_spans = quoted_spans + ev_spans
+
+    def _check_match(m: re.Match) -> str:
+        inner = m.group(0)[1:-1].strip()
+        toks = _words(inner)
+        if len(toks) < 4:
+            return m.group(0)
+        qset = set(toks)
+        for sp in all_spans:
+            inter = len(qset & set(sp))
+            if inter >= 4 and (inter / float(len(qset))) >= 0.78:
+                return m.group(0)
+        # Unconfirmed direct speech — unwrap quotation marks safely
+        return inner
+
+    return _DIRECT_QUOTED.sub(_check_match, text)
+
+
+def deduplicate_article_blocks(blocks: list[dict], headline: str = '', subtitle: str = '') -> list[dict]:
+    """
+    Zero-Repetition & Anti-Contamination Engine:
+      1. Eliminates repeated facts/sentences across paragraphs (lexical + bigram + sequence overlap).
+      2. Eliminates verbatim quote-block echoes repeated inside surrounding prose paragraphs.
+      3. Strips unrelated multi-story live-blog / roundup sections that bleed onto the end of a story.
+      4. Guarantees clean structural rhythm (no leading, back-to-back, or dangling headings).
+    """
+    if not blocks:
+        return []
+
+    # Collect confirmed quote blocks first so we can suppress verbatim echoes in body paragraphs
+    quote_word_sets: list[set[str]] = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get('type') == 'quote':
+            cw = set(_content_words(b.get('text') or ''))
+            if len(cw) >= 4:
+                quote_word_sets.append(cw)
+
+    # First pass: drop off-topic trailing roundup/live-blog sections (e.g. unrelated second story)
+    filtered_sections: list[dict] = []
+    opening_paras: list[str] = [
+        _plain(b.get('content') or '')
+        for b in blocks
+        if isinstance(b, dict) and b.get('type') == 'paragraph'
+    ][:2]
+    anchor_kw = set(_content_words(f"{headline} {subtitle} {' '.join(opening_paras)}"))
+
+    idx = 0
+    paras_seen_so_far = 0
+    while idx < len(blocks):
+        blk = blocks[idx]
+        if not isinstance(blk, dict):
+            idx += 1
+            continue
+        btype = blk.get('type')
+        if btype == 'heading' and paras_seen_so_far >= 3 and len(anchor_kw) >= 10:
+            h_txt = _plain(blk.get('content') or '')
+            # Gather all blocks in this section until next heading
+            sec_end = idx + 1
+            while sec_end < len(blocks) and blocks[sec_end].get('type') != 'heading':
+                sec_end += 1
+            sec_blocks = blocks[idx + 1:sec_end]
+            sec_text = ' '.join(
+                _plain(sb.get('content') or sb.get('text') or '')
+                for sb in sec_blocks
+                if isinstance(sb, dict) and sb.get('type') in ('paragraph', 'quote')
+            )
+            h_kw = set(_content_words(h_txt))
+            sec_kw = set(_content_words(sec_text))
+            if (
+                len(h_kw) >= 2
+                and not _GENERIC_EDITORIAL_HEADING_RE.search(h_txt)
+                and len(h_kw & anchor_kw) == 0
+                and len(sec_kw) >= 14
+                and len(sec_kw & anchor_kw) <= 1
+            ):
+                # Off-topic unrelated second news story leaked from a roundup/live-blog — drop section
+                idx = sec_end
+                continue
+        filtered_sections.append(blk)
+        if btype == 'paragraph':
+            paras_seen_so_far += 1
+        idx += 1
+
+    # Second pass: sentence-level & paragraph-level anti-repetition + quote-echo pruning
+    out: list[dict] = []
+    prior_para_cwords: list[set[str]] = []
+    prior_para_tokens: list[list[str]] = []
+    prior_sent_cwords: list[set[str]] = []
+    prior_sent_bigrams: list[set[tuple[str, str]]] = []
+    prior_sent_tokens: list[list[str]] = []
+    seen_headings: set[str] = set()
+
+    for blk in filtered_sections:
+        btype = blk.get('type')
+        if btype == 'heading':
+            h_plain = _plain(blk.get('content') or '')
+            h_key = ' '.join(_words(h_plain))
+            if not h_key or h_key in seen_headings:
+                continue
+            if not out or out[-1].get('type') == 'heading':
+                continue
+            seen_headings.add(h_key)
+            out.append(blk)
+            continue
+
+        if btype != 'paragraph':
+            out.append(blk)
+            continue
+
+        raw_html = blk.get('content') or ''
+        plain = _plain(raw_html)
+        if not plain:
+            continue
+        p_tokens = _words(plain)
+        p_cwords_list = _content_words(plain)
+        p_cwords = set(p_cwords_list)
+
+        # Always keep paragraph 1 intact (unless it's a verbatim duplicate of a quote block)
+        if not prior_para_tokens:
+            prior_para_tokens.append(p_tokens)
+            prior_para_cwords.append(p_cwords)
+            for s in re.split(r'(?<=[.!?])\s+', plain):
+                scw = _content_words(s)
+                if len(scw) >= 4:
+                    prior_sent_cwords.append(set(scw))
+                    prior_sent_bigrams.append({(scw[k], scw[k + 1]) for k in range(len(scw) - 1)})
+                    prior_sent_tokens.append(_words(s))
+            out.append(blk)
+            continue
+
+        # Whole-paragraph near-duplicate check against every prior paragraph
+        is_dup_para = False
+        for old_toks, old_cw in zip(prior_para_tokens, prior_para_cwords):
+            if p_tokens == old_toks:
+                is_dup_para = True
+                break
+            if len(p_tokens) >= 8 and len(old_toks) >= 8:
+                if SequenceMatcher(None, old_toks, p_tokens, autojunk=False).ratio() >= 0.72:
+                    is_dup_para = True
+                    break
+            if len(p_cwords) >= 6 and len(old_cw) >= 6:
+                shared = len(p_cwords & old_cw)
+                new_unique = len(p_cwords - old_cw)
+                if (shared / float(len(p_cwords))) >= 0.56 and new_unique < 7:
+                    is_dup_para = True
+                    break
+        if is_dup_para:
+            continue
+
+        # Sentence-level pruning: drop individual repeated sentences or verbatim quote-block echoes
+        sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', plain) if s.strip()]
+        kept_sents: list[str] = []
+        pruned_any = False
+        for s in sents:
+            s_toks = _words(s)
+            scw_list = _content_words(s)
+            scw = set(scw_list)
+            s_bi = {(scw_list[k], scw_list[k + 1]) for k in range(len(scw_list) - 1)}
+
+            # Suppress verbatim echo of a standalone verified quote block
+            if len(scw) >= 5 and any(
+                (len(scw & qcw) / float(max(1, min(len(scw), len(qcw))))) >= 0.68
+                for qcw in quote_word_sets
+            ):
+                pruned_any = True
+                continue
+
+            # Suppress near-duplicate restatement of an earlier sentence
+            dup_sent = False
+            if len(scw) >= 5:
+                for p_scw, p_sbi, p_stoks in zip(prior_sent_cwords, prior_sent_bigrams, prior_sent_tokens):
+                    ov_cw = len(scw & p_scw) / float(len(scw))
+                    new_cw = len(scw - p_scw)
+                    if ov_cw >= 0.65 and new_cw <= 4:
+                        dup_sent = True
+                        break
+                    if s_bi and p_sbi and len(s_bi) >= 3:
+                        bi_ov = len(s_bi & p_sbi) / float(len(s_bi))
+                        if bi_ov >= 0.55 and new_cw <= 4:
+                            dup_sent = True
+                            break
+                    if len(s_toks) >= 8 and len(p_stoks) >= 8:
+                        if SequenceMatcher(None, p_stoks, s_toks, autojunk=False).ratio() >= 0.74:
+                            dup_sent = True
+                            break
+            if dup_sent:
+                pruned_any = True
+                continue
+            kept_sents.append(s)
+
+        if not kept_sents:
+            continue
+
+        final_plain = ' '.join(kept_sents).strip()
+        final_toks = _words(final_plain)
+        if len(final_toks) < 6:
+            continue
+
+        # Preserve original escaped HTML if nothing was pruned; escape freshly if sentences were pruned
+        final_content = escape(final_plain, quote=False) if pruned_any else raw_html
+        final_cw_list = _content_words(final_plain)
+        prior_para_tokens.append(final_toks)
+        prior_para_cwords.append(set(final_cw_list))
+        for ks in kept_sents:
+            k_cw = _content_words(ks)
+            if len(k_cw) >= 4:
+                prior_sent_cwords.append(set(k_cw))
+                prior_sent_bigrams.append({(k_cw[k], k_cw[k + 1]) for k in range(len(k_cw) - 1)})
+                prior_sent_tokens.append(_words(ks))
+
+        out.append({'type': 'paragraph', 'content': final_content})
+
+    # Clean up any empty, back-to-back, or dangling headings left after deduplication
+    cleaned_struct: list[dict] = []
+    for blk in out:
+        if blk.get('type') == 'heading':
+            if not cleaned_struct or cleaned_struct[-1].get('type') == 'heading':
+                continue
+        cleaned_struct.append(blk)
+    while cleaned_struct and cleaned_struct[-1].get('type') == 'heading':
+        cleaned_struct.pop()
+    return cleaned_struct
+
+
 def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
     """
     Sanitize AI-fine-tuned or verbatim source blocks without discarding valid reporting.
     Removes editorial quote placeholders, adverts, rival-outlet related links, boilerplate
-    credits, dangling trailing headings, duplicates, and raw HTML tags, while preserving
-    rich paragraphs, subheadings, and genuine source quotations.
+    credits, unconfirmed/fabricated quotes, journalist-narration fake quotes, dangling
+    trailing headings, duplicates/repetitions, and raw HTML tags, while preserving rich
+    paragraphs, subheadings, and confirmed verbatim source quotations.
     """
+    detail_dict = detail if isinstance(detail, dict) else {}
+    source_text = detail_dict.get('text') or ''
+    raw_ev = detail_dict.get('quote_evidence') or []
     authentic = {
         q['quote_id']: q
-        for q in (detail.get('quote_evidence') or [])
+        for q in raw_ev
         if isinstance(q, dict) and q.get('quote_id') is not None
     }
     raw_blocks = ai_doc.get('blocks') if isinstance(ai_doc, dict) else []
@@ -558,25 +961,48 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
             ident = b.get('quote_id')
             if type(ident) is int and ident in authentic:
                 ev = authentic[ident]
-                qkey = ' '.join(_words(ev['text']))
-                if qkey and qkey not in seen_quotes:
-                    seen_quotes.add(qkey)
-                    clean.append({'type': 'quote', 'text': ev['text'], 'attribution': ev['attribution']})
+                ok_q, v_text, v_attr = verify_confirmed_quote(
+                    ev.get('text', ''),
+                    ev.get('attribution', ''),
+                    source_text=source_text,
+                    quote_evidence=raw_ev,
+                )
+                if ok_q:
+                    qkey = ' '.join(_words(v_text))
+                    if qkey and qkey not in seen_quotes:
+                        seen_quotes.add(qkey)
+                        clean.append({'type': 'quote', 'text': v_text, 'attribution': v_attr})
                 continue
-            qtext = scrub_editorial_paragraph(b.get('text') or b.get('content')).strip('“”" ')
-            attr = _plain(b.get('attribution')).strip('—–- ')
-            if not qtext or is_quote_placeholder(qtext) or len(_words(qtext)) < 4:
-                continue
-            if is_quote_placeholder(attr):
-                attr = ''
-            qkey = ' '.join(_words(qtext))
-            if qkey in seen_quotes:
-                continue
-            seen_quotes.add(qkey)
-            entry = {'type': 'quote', 'text': qtext}
-            if attr:
-                entry['attribution'] = attr
-            clean.append(entry)
+
+            raw_qt = b.get('text') or b.get('content') or ''
+            raw_at = b.get('attribution') or ''
+            if source_text or raw_ev:
+                ok_q, v_text, v_attr = verify_confirmed_quote(
+                    raw_qt,
+                    raw_at,
+                    source_text=source_text,
+                    quote_evidence=raw_ev,
+                )
+                if not ok_q:
+                    continue
+                qkey = ' '.join(_words(v_text))
+                if qkey in seen_quotes:
+                    continue
+                seen_quotes.add(qkey)
+                clean.append({'type': 'quote', 'text': v_text, 'attribution': v_attr})
+            else:
+                # Direct unit calls with no source corpus: still reject narration & invalid attributions
+                qtext = scrub_editorial_paragraph(raw_qt).strip('“”"\' ')
+                attr = _plain(raw_at).strip('—–- ,.;:')
+                if not qtext or is_quote_placeholder(qtext) or len(_words(qtext)) < 5 or _NON_QUOTE_NARRATION_RE.search(qtext):
+                    continue
+                if not _is_valid_quote_attribution(attr):
+                    continue
+                qkey = ' '.join(_words(qtext))
+                if qkey in seen_quotes:
+                    continue
+                seen_quotes.add(qkey)
+                clean.append({'type': 'quote', 'text': qtext, 'attribution': attr})
             continue
 
         if kind not in ('paragraph', 'heading'):
@@ -585,6 +1011,8 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
         text = scrub_editorial_paragraph(b.get('content'))
         if not text or is_quote_placeholder(text):
             continue
+        if kind == 'paragraph' and source_text:
+            text = _strip_unverified_inline_quotes(text, source_text, raw_ev)
         tokens = _words(text)
         if kind == 'heading':
             if len(tokens) < 2 or len(text) > 120 or _PROMO_HEADING_RE.search(text):
@@ -598,7 +1026,7 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
         if len(tokens) < 6:
             continue
         if any(tokens == old or (min(len(tokens), len(old)) >= 8 and
-                SequenceMatcher(None, old, tokens, autojunk=False).ratio() >= 0.88) for old in seen_paras):
+                SequenceMatcher(None, old, tokens, autojunk=False).ratio() >= 0.84) for old in seen_paras):
             continue
         seen_paras.append(tokens)
         clean.append({'type': 'paragraph', 'content': escape(text, quote=False)})
@@ -607,11 +1035,13 @@ def sanitize_polished_blocks(detail: dict, ai_doc: dict) -> list[dict]:
     while clean and clean[-1]['type'] == 'heading':
         clean.pop()
 
-    return clean
+    headline_ref = (ai_doc.get('title') if isinstance(ai_doc, dict) else '') or detail_dict.get('title') or ''
+    subtitle_ref = (ai_doc.get('subtitle') if isinstance(ai_doc, dict) else '') or ''
+    return deduplicate_article_blocks(clean, headline=headline_ref, subtitle=subtitle_ref)
 
 
 def _clean_glance_line(text: str | None) -> str:
-    """Clean one At-a-Glance summary or bullet line: no leading ellipses/bullets/kicker prefixes."""
+    """Clean one At-a-Glance summary or bullet line: no leading ellipses/bullets/kicker prefixes or raw quote wraps."""
     if not text or not isinstance(text, str):
         return ''
     line = scrub_editorial_paragraph(text)
@@ -619,7 +1049,17 @@ def _clean_glance_line(text: str | None) -> str:
         return ''
     line = re.sub(r'^(?:[•\-\*–—]+\s*|(?:BREAKING|JUST\s*IN|JUSTIN|UPDATE|WATCH|VIDEO)\s*:\s*)+', '', line, flags=re.I).strip()
     line = _KICKER_ELLIPSIS_RE.sub('', line).strip()
+    # Unwrap raw outer quotation marks so At-a-Glance bullets read as crisp factual summaries, never half-quotes
+    if len(line) >= 2 and line[0] in '“"\'' and line[-1] in '”"\'':
+        line = line[1:-1].strip()
+    elif line.startswith(('“', '"')):
+        # Drop truncated unclosed quote snippets (e.g. '“At the last count, about 124 cases...')
+        if line.count('“') != line.count('”') or line.count('"') % 2 == 1:
+            return ''
     if not line:
+        return ''
+    # Reject first-person raw speech fragments as bullets (e.g. 'We will not accept...')
+    if re.match(r'^(?:I|We|My|Our|You)\s+(?:will|have|had|are|were|am|think|believe|want|must|cannot|can\'t)\b', line):
         return ''
     # Reject newspaper attribution fragments like 'Something happened – Onanuga'
     if re.search(r'\s+[—–-]\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s*$', line) and len(_words(line)) < 16:
@@ -636,9 +1076,17 @@ def _text_similar(a: str, b: str, threshold: float = 0.64) -> bool:
     if wa == wb:
         return True
     sa, sb = set(wa), set(wb)
-    overlap = len(sa & sb) / max(1, min(len(sa), len(sb)))
-    if overlap >= 0.72:
+    jaccard_all = len(sa & sb) / float(max(1, len(sa | sb)))
+    if jaccard_all >= 0.62:
         return True
+    cwa, cwb = set(_content_words(a)), set(_content_words(b))
+    if len(cwa) >= 4 and len(cwb) >= 4:
+        jaccard_cw = len(cwa & cwb) / float(len(cwa | cwb))
+        if jaccard_cw >= 0.50:
+            return True
+        min_ov = len(cwa & cwb) / float(min(len(cwa), len(cwb)))
+        if min_ov >= 0.72 and min(len(cwa - cwb), len(cwb - cwa)) <= 3:
+            return True
     return SequenceMatcher(None, wa, wb, autojunk=False).ratio() >= threshold
 
 
@@ -648,85 +1096,168 @@ def build_clean_at_a_glance(
     raw_summary: str | None = '',
     raw_bullets=None,
     blocks=None,
+    source_text: str = '',
 ) -> dict:
     """
     Produce a publication-grade BBC 'At a glance' package:
-    - `summary`: 1–2 crisp complete sentences capturing the whole story (never a broken fragment)
-    - `bullets`: 2–3 distinct, factual takeaways that NEVER repeat `summary`, `headline`, or each other
+    - `summary`: 1–2 crisp complete sentences capturing the wider takeaway (never empty when body prose exists,
+      never echoing headline or subtitle verbatim, never containing hallucinated figures)
+    - `bullets`: 3 distinct, source-grounded factual takeaways covering different angles that NEVER repeat
+      `summary`, `headline`, `subtitle`, or each other
     """
     head_clean = _plain(headline or '')
     sub_clean = _plain(subtitle or '')
 
     # Collect clean candidate sentences across the article body (lead, middle, conclusion)
     body_paras: list[str] = []
+    quote_texts: list[str] = []
     for b in (blocks or ()):
-        if isinstance(b, dict) and b.get('type') == 'paragraph':
+        if not isinstance(b, dict):
+            continue
+        if b.get('type') == 'paragraph':
             p = scrub_editorial_paragraph(b.get('content'))
-            if p and len(_words(p)) >= 10:
+            if p and len(_words(p)) >= 6:
                 body_paras.append(p)
+        elif b.get('type') == 'quote':
+            qt = _plain(b.get('text') or '')
+            if qt:
+                quote_texts.append(qt)
+
+    full_grounding_corpus = f"{head_clean} {sub_clean} {' '.join(body_paras)} {' '.join(quote_texts)} {source_text or ''}".strip()
+    valid_numbers = _numbers(full_grounding_corpus, include_words=True) if full_grounding_corpus else set()
+    body_cwords = set(_content_words(full_grounding_corpus))
 
     body_sents: list[str] = []
     for p in body_paras:
         for s in re.split(r'(?<=[.!?])\s+', p):
             sc = _clean_glance_line(s)
             wc = len(_words(sc))
-            if 9 <= wc <= 38:
+            if 8 <= wc <= 36:
                 body_sents.append(sc)
 
-    # 1. Build clean executive summary
+    def _is_grounded_line(line: str) -> bool:
+        if not line:
+            return False
+        if valid_numbers:
+            line_nums = _numbers(line)
+            if line_nums and (line_nums - valid_numbers):
+                return False
+        if len(body_cwords) >= 8:
+            lcw = set(_content_words(line))
+            if len(lcw) >= 4 and (len(lcw & body_cwords) / float(len(lcw))) < 0.30:
+                return False
+        return True
+
+    # 1. Build clean, non-echoing executive summary
     summary = _clean_glance_line(raw_summary)
-    if (
+    bad_summary = (
         not summary
         or len(_words(summary)) < 11
-        or (head_clean and _text_similar(summary, head_clean, threshold=0.82))
-    ):
-        # Synthesize clean executive lead from subtitle or first strong body sentence
-        cand_sum = _clean_glance_line(sub_clean) if len(_words(sub_clean)) >= 11 else ''
+        or not _is_grounded_line(summary)
+        or (head_clean and _text_similar(summary, head_clean, threshold=0.72))
+        or (sub_clean and _text_similar(summary, sub_clean, threshold=0.74))
+    )
+    if bad_summary:
+        # Synthesize a crisp executive overview from the strongest non-echoing body sentence
+        cand_sum = ''
+        for s in body_sents:
+            if head_clean and _text_similar(s, head_clean, threshold=0.72):
+                continue
+            if sub_clean and _text_similar(s, sub_clean, threshold=0.74):
+                continue
+            cand_sum = s
+            break
+        if not cand_sum and len(_words(sub_clean)) >= 11:
+            cand_sum = _clean_glance_line(sub_clean)
         if not cand_sum and body_sents:
             cand_sum = body_sents[0]
-            if len(body_sents) > 1 and len(_words(cand_sum)) < 18 and not _text_similar(cand_sum, body_sents[1]):
-                cand_sum = f"{cand_sum} {body_sents[1]}"
-        summary = cand_sum[:340]
+        if cand_sum and len(_words(cand_sum)) < 17 and len(body_sents) >= 6:
+            for s in body_sents:
+                if (
+                    not _text_similar(cand_sum, s, threshold=0.55)
+                    and (not sub_clean or not _text_similar(s, sub_clean, threshold=0.72))
+                ):
+                    cand_sum = f"{cand_sum} {s}"
+                    break
+        summary = cand_sum[:360]
 
-    # 2. Build 3 genuinely distinct bullet takeaways
+    # 2. Build 3 genuinely distinct, source-verified bullet takeaways
     bullets: list[str] = []
-    anchors = [x for x in (head_clean, summary) if x]
+    head_cw = set(_content_words(head_clean))
+    sum_cw = set(_content_words(summary))
 
-    def _try_add_bullet(raw_item: str) -> bool:
+    def _echoes_headline(b: str) -> bool:
+        if not head_clean:
+            return False
+        bcw = set(_content_words(b))
+        if len(bcw - head_cw) >= 4 and SequenceMatcher(None, _words(b), _words(head_clean), autojunk=False).ratio() < 0.78:
+            return False
+        return _text_similar(b, head_clean, threshold=0.74)
+
+    def _try_add_bullet(raw_item: str, relaxed: bool = False) -> bool:
         b = _clean_glance_line(raw_item)
         wc = len(_words(b))
-        if not (8 <= wc <= 34) or len(b) > 210:
+        if not (8 <= wc <= 34) or len(b) > 220:
             return False
-        if any(_text_similar(b, ref, threshold=0.62) for ref in anchors):
+        if not _is_grounded_line(b):
             return False
-        if any(_text_similar(b, prev, threshold=0.60) for prev in bullets):
+        if _echoes_headline(b):
             return False
+        ref_thresh = 0.70 if relaxed else 0.60
+        prev_thresh = 0.66 if relaxed else 0.56
+        check_refs = [summary] if relaxed else [sub_clean, summary]
+        if any(ref and _text_similar(b, ref, threshold=ref_thresh) for ref in check_refs):
+            return False
+        if any(_text_similar(b, prev, threshold=prev_thresh) for prev in bullets):
+            return False
+        bcw = set(_content_words(b))
+        if len(bcw) >= 4:
+            max_jacc_prev = 0.48 if relaxed else 0.40
+            for prev in bullets:
+                pcw = set(_content_words(prev))
+                if pcw and (len(bcw & pcw) / float(len(bcw | pcw))) >= max_jacc_prev:
+                    return False
+            if sum_cw:
+                sum_jacc = len(bcw & sum_cw) / float(len(bcw | sum_cw))
+                new_beyond_sum = len(bcw - sum_cw)
+                if sum_jacc >= (0.52 if relaxed else 0.44) and new_beyond_sum <= (2 if relaxed else 3):
+                    return False
         bullets.append(b)
         return True
 
     if isinstance(raw_bullets, (list, tuple)):
-        for item in raw_bullets:
-            if len(bullets) >= 3:
-                break
-            _try_add_bullet(str(item))
+        for relaxed_raw in (False, True):
+            for item in raw_bullets:
+                if len(bullets) >= 3:
+                    break
+                _try_add_bullet(str(item), relaxed=relaxed_raw)
 
-    # Backfill distinct factual bullets spread across the article body (not just line 1!)
+    # Backfill distinct factual bullets spread across the article body (lead, middle, conclusion)
     if len(bullets) < 3 and body_sents:
-        # Spread picks across start, middle, and later paragraphs for full-story coverage
         n = len(body_sents)
         ordered_idx = list(range(1, n)) + [0]
         if n >= 6:
-            ordered_idx = [1, n // 3, (2 * n) // 3, 2, n - 2, n - 1] + [i for i in range(n) if i not in (1, n // 3, (2 * n) // 3, 2, n - 2, n - 1)]
-        for idx in ordered_idx:
-            if len(bullets) >= 3:
-                break
-            if 0 <= idx < n:
-                _try_add_bullet(body_sents[idx])
+            spread = [1, n // 3, (2 * n) // 3, 2, n - 2, n - 1]
+            ordered_idx = spread + [i for i in range(n) if i not in spread]
+        for relaxed_pass in (False, True):
+            for idx in ordered_idx:
+                if len(bullets) >= 3:
+                    break
+                if 0 <= idx < n:
+                    _try_add_bullet(body_sents[idx], relaxed=relaxed_pass)
 
-    # Never display a box where summary is identical to subtitle and there are zero distinct bullets
-    if summary and sub_clean and _text_similar(summary, sub_clean, threshold=0.86) and bullets:
-        # If summary just echoes the standfirst directly above, let the 3 crisp bullets lead cleanly!
-        summary = ''
+    # Final guard: if summary STILL almost verbatim equals subtitle and we have 3 strong bullets, try one distinct body line first
+    if summary and sub_clean and _text_similar(summary, sub_clean, threshold=0.84) and bullets:
+        alt_sum = ''
+        for s in body_sents:
+            if (
+                not _text_similar(s, sub_clean, threshold=0.72)
+                and not _text_similar(s, head_clean, threshold=0.72)
+                and not any(_text_similar(s, b, threshold=0.60) for b in bullets)
+            ):
+                alt_sum = s
+                break
+        summary = alt_sum[:360] if alt_sum else ''
 
     return {
         'summary': summary[:380] if summary else '',
