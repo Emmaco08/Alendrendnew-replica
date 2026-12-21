@@ -45,33 +45,7 @@
     </div>
 </div>
 
-<!-- Slot Coverage Matrix -->
-<div class="nr-card" style="margin-bottom: 1.25rem;">
-    <div class="nr-card-head">
-        <h2>Advertisement Slot Coverage</h2>
-        <span class="nr-muted-note">Empty slots stay cleanly hidden on the public site</span>
-    </div>
-    <div class="nr-card-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:0.7rem;">
-        {% for pos_key, pos_label in [
-            ('header', 'Top Leaderboard'),
-            ('between_sections', 'Homepage Mid-Page'),
-            ('article_inline', 'Article Inline'),
-            ('popup', 'Pop-up'),
-            ('audio', 'Podcast page'),
-            ('footer', 'Above footer'),
-            ('article_bottom', 'Article Bottom'),
-            ('sidebar', 'Sidebar Slot')
-        ] %}
-        {% set pos_live = live_ads | selectattr('position', 'equalto', pos_key) | list | length %}
-        <div style="padding:0.8rem 0.95rem;border-radius:8px;border:1px solid {% if pos_live %}var(--nr-green-border){% else %}var(--nr-border){% endif %};background:{% if pos_live %}var(--nr-green-soft){% else %}var(--nr-surface-alt){% endif %};">
-            <div style="font-size:0.72rem;font-weight:600;color:{% if pos_live %}var(--nr-green-ink){% else %}var(--nr-ink-muted){% endif %};">{{ pos_label }}</div>
-            <div style="font-size:0.96rem;font-weight:700;margin-top:0.2rem;color:{% if pos_live %}var(--nr-ink){% else %}var(--nr-ink-muted){% endif %};">
-                {% if pos_live %}{{ pos_live }} Live{% else %}Empty Slot{% endif %}
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-</div>
+{% include 'admin/_flyer_studio.html' %}
 
 <div class="nr-split-grid">
 
@@ -81,7 +55,7 @@
             <h2>New Ad Campaign</h2>
         </div>
         <div class="nr-card-body">
-            <form method="POST" action="{{ url_for('admin.add_ad') }}" style="display:flex;flex-direction:column;gap:0.9rem;">
+            <form id="campaign-create" method="POST" action="{{ url_for('admin.add_ad') }}" style="display:flex;flex-direction:column;gap:0.9rem;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <div>
@@ -109,10 +83,10 @@
 
                 <div id="ad-image-fields" style="display:flex;flex-direction:column;gap:0.8rem;">
                     <div>
-                        <label class="nr-label">Desktop Banner Image (R2 Upload or URL) *</label>
+                        <label class="nr-label">Main artwork · upload or paste a link</label>
                         <div style="display:flex;gap:0.45rem;margin-bottom:0.45rem;align-items:center;">
                             <label class="nr-btn nr-btn--sm" style="cursor:pointer;">
-                                Upload Desktop Banner
+                                Upload banner or flyer
                                 <input type="file" id="ad-banner-file" accept="image/*" style="display:none;">
                             </label>
                             <span id="ad-upload-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);"></span>
@@ -128,7 +102,7 @@
                         <label class="nr-label">Mobile Banner Image (Optional — 320&times;100 / 300&times;250)</label>
                         <div style="display:flex;gap:0.45rem;margin-bottom:0.45rem;align-items:center;">
                             <label class="nr-btn nr-btn--sm" style="cursor:pointer;">
-                                Upload Mobile Banner
+                                Upload mobile artwork
                                 <input type="file" id="ad-mobile-file" accept="image/*" style="display:none;">
                             </label>
                             <span id="ad-mobile-msg" style="font-size:0.74rem;color:var(--nr-ink-muted);"></span>
@@ -152,14 +126,9 @@
                     <div style="min-width:0;">
                         <label class="nr-label">Slot Position</label>
                         <select name="position" aria-label="Slot position" class="nr-select" style="width:100%;">
-                            <option value="header">Top Leaderboard (Header)</option>
-                            <option value="between_sections">Homepage Mid-Page</option>
-                            <option value="audio">Podcast page</option>
-                            <option value="footer">Above footer</option>
-                            <option value="popup">Pop-up · once per session</option>
-                            <option value="article_inline">Article Inline</option>
-                            <option value="article_bottom">Article Bottom</option>
-                            <option value="sidebar">Sidebar Slot</option>
+                            {% for key, (label, width, height) in slots.items() %}
+                            <option value="{{ key }}">{{ label }} · {{ width }} × {{ height }}</option>
+                            {% endfor %}
                         </select>
                     </div>
                     <div style="min-width:0;">
@@ -209,7 +178,7 @@
                                 {% if ad.ad_type == 'html' %}
                                 <span style="width:76px;height:44px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:#14171D;color:#FFFFFF;font-size:0.66rem;font-weight:700;letter-spacing:0.06em;flex-shrink:0;">HTML/AD</span>
                                 {% else %}
-                                <img src="{{ ad.image_url }}" alt="" style="width:76px;height:44px;object-fit:cover;border-radius:6px;background:#14171D;border:1px solid var(--nr-border);flex-shrink:0;" loading="lazy">
+                                <img src="{{ ad.image_url }}" alt="" style="width:76px;height:44px;object-fit:contain;border-radius:6px;background:#14171D;border:1px solid var(--nr-border);flex-shrink:0;" loading="lazy">
                                 {% endif %}
                                 <div style="min-width:0;">
                                     <div style="font-weight:600;color:var(--nr-ink);">{{ ad.title }}</div>
@@ -225,7 +194,7 @@
                             </div>
                         </td>
                         <td data-label="Slot" style="white-space:nowrap;">
-                            <span class="nr-badge nr-badge--draft">{{ ad.position }}</span>
+                            <span class="nr-badge nr-badge--draft">{{ slots[ad.position][0] if ad.position in slots else ad.position }}</span>
                             <div style="font-size:0.71rem;color:var(--nr-ink-muted);margin-top:0.2rem;">Priority {{ ad.priority or 0 }} &middot; {{ (ad.ad_type or 'image')|upper }}</div>
                         </td>
                         <td data-label="Performance" style="font-variant-numeric:tabular-nums;font-size:0.78rem;white-space:nowrap;">
@@ -297,14 +266,9 @@
                     <div>
                         <label class="nr-label">Slot Position</label>
                         <select name="position" id="edit-ad-position" class="nr-select" style="width:100%;">
-                            <option value="header">Top Leaderboard</option>
-                            <option value="between_sections">Homepage Mid-Page</option>
-                            <option value="audio">Podcast page</option>
-                            <option value="footer">Above footer</option>
-                            <option value="popup">Pop-up · once per session</option>
-                            <option value="article_inline">Article Inline</option>
-                            <option value="article_bottom">Article Bottom</option>
-                            <option value="sidebar">Sidebar Slot</option>
+                            {% for key, (label, width, height) in slots.items() %}
+                            <option value="{{ key }}">{{ label }} · {{ width }} × {{ height }}</option>
+                            {% endfor %}
                         </select>
                     </div>
                 </div>
@@ -390,7 +354,10 @@ async function bindR2Upload(fileId, inputId, msgId, showPreview) {
             if (res.ok && data.success) {
                 document.getElementById(inputId).value = data.media.url;
                 m.textContent = 'Uploaded ✓';
-                if (showPreview) previewAdImg(data.media.url);
+                if (showPreview) {
+                    previewAdImg(data.media.url);
+                    window.prepareFlyer(f.files[0]);
+                }
             } else {
                 m.textContent = data.error || 'Upload failed';
             }

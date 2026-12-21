@@ -1152,3 +1152,43 @@ def test_extended_writer_tour_replaces_short_guide_and_can_reopen(client, app):
     assert b'data-tour="yes"' in client.get('/admin/articles/1/edit').data
     assert client.post('/admin/tours/reset').json['ok']
     assert b'data-tour="yes"' in client.get(writer).data
+
+
+def test_flyer_preview_and_motion_link(client, app):
+    from app.models.media import Media
+    from app.utils.ad_artwork import SIZES
+    path = '/admin/ads/artwork'
+    assert client.post(path).status_code != 200
+    sign_in(client)
+    assert client.post(path, data={'size':'970x250', 'layout':'fit',
+                                   'file': (io.BytesIO(b'broken'), 'invalid.jpg')}).status_code == 400
+    source = io.BytesIO()
+    flyer = Image.new('RGB', (540, 960), 'navy')
+    flyer.paste('white', (0, 0, 540, 80))
+    flyer.paste('orange', (0, 880, 540, 960))
+    flyer.save(source, 'PNG')
+    for size, dimensions in SIZES.items():
+        animated = size == '970x250'
+        response = client.post(path, data={
+            'size': size, 'layout': 'poster' if animated else 'fit',
+            'headline': 'A day at the waterfront', 'cta': 'Visit',
+            'output': 'gif' if animated else 'webp',
+            'file': (io.BytesIO(source.getvalue()), 'flyer.png')
+        })
+        assert response.status_code == 200 and response.cache_control.no_store
+        with Image.open(io.BytesIO(response.data)) as result:
+            assert result.size == dimensions
+            if animated:
+                assert result.format == 'GIF' and result.n_frames > 1
+            else:
+                assert result.format == 'WEBP'
+                margin = max(0, (result.height - round(result.width * 16 / 9)) // 2)
+                assert result.getpixel((result.width//2, margin + 2))[0] > 225
+                assert result.getpixel((result.width//2, result.height - margin - 3))[1] > 120
+    with app.app_context():
+        assert Media.query.count() == 0
+    client.post('/admin/ads/add', data=dict(title='Test', position='home_lead', ad_type='motion',
+                image_url='https://example.org/banner.gif', link_url='https://example.org/visit'))
+    guest = app.test_client()
+    assert b'example.org/banner.gif' in guest.get('/').data
+    assert guest.get('/admin/ads/1/click').location == 'https://example.org/visit'

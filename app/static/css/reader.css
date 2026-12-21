@@ -152,24 +152,42 @@ html[data-theme=dark] .bbc-article .story-font-btn.is-active {color:#111!importa
 @keyframes arrive {from {opacity:0;transform:translateY(12px)}}
 .bbc-footer-bottom {justify-content:flex-start;padding-block:20px}
 .bbc-footer-legal {row-gap:14px}
-#sponsor-dialog[open] {animation:sheet-in .38s cubic-bezier(.2,.8,.2,1)}
-@keyframes sheet-in {from {opacity:0;translate:0 24px;scale:.985}}
-#sponsor-dialog {border:0;padding:0;max-height:90dvh;width:min(92vw,640px);background:var(--bbc-white);color:var(--bbc-black);border-radius:0}
-#sponsor-dialog::backdrop {background:rgb(0 0 0 / .68);backdrop-filter:blur(4px)}
-#sponsor-dialog form {display:flex;align-items:center;justify-content:space-between;padding:2px 5px 2px 16px;font:700 11px/1 var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--bbc-ink-body)}
-#sponsor-dialog form button {background:transparent;color:var(--bbc-black);padding:0;display:grid;place-items:center;width:42px;height:42px;border:0;cursor:pointer;border-radius:50%;outline:none}
-#sponsor-dialog form button:hover {background:var(--bbc-tint)}
-#sponsor-dialog form button:focus-visible {outline:2px solid currentColor;outline-offset:-6px}
+@media (prefers-reduced-motion:no-preference) {
+    #sponsor-dialog[open] {animation:sheet-in .35s cubic-bezier(.2,.8,.2,1)}
+    #sponsor-dialog[open]::backdrop {animation:shade-in .25s ease-out}
+}
+@keyframes sheet-in {from {opacity:0;translate:0 18px;scale:.985}}
+@keyframes shade-in {from {opacity:0}}
+#sponsor-dialog {
+    --poster-height:min(68dvh,calc(94dvh - 182px));
+    width:min(92vw,640px);max-height:94dvh;margin:auto;padding:0;border:0;
+    background:var(--bbc-white);color:var(--bbc-black);border-radius:16px;box-shadow:0 22px 80px #0005
+}
+#sponsor-dialog:has(.active.portrait-creative) {width:min(92vw,clamp(290px,calc(var(--poster-height) * .6),490px))}
+#sponsor-dialog::backdrop {background:rgb(0 0 0 / .72);backdrop-filter:blur(6px)}
+#sponsor-dialog form {display:flex;align-items:center;justify-content:space-between;margin:0;padding:5px 10px 5px 18px;font:700 11px/1 var(--font-sans);letter-spacing:.12em;text-transform:uppercase}
+#sponsor-dialog form button {background:var(--bbc-tint);color:inherit;padding:0;display:grid;place-items:center;width:40px;height:40px;border:0;cursor:pointer;border-radius:50%;outline:none}
+#sponsor-dialog form button:hover {background:var(--bbc-black);color:var(--bbc-white)}
+#sponsor-dialog :is(button,a):focus-visible {outline:2px solid currentColor;outline-offset:-5px}
 #sponsor-dialog .bbc-ad-label-row {display:none}
 #sponsor-dialog :is(.bbc-ad-band,.bbc-ad-inner) {padding:0;border:0;background:none}
-.bbc-ad-slides.ad-slides-container {max-height:none}
+#sponsor-dialog a.bbc-ad-slide {flex-direction:column}
+#sponsor-dialog .sponsor-visit {display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:var(--bbc-black);color:var(--bbc-white);font:700 15px/1.2 var(--font-sans)}
+#sponsor-dialog .sponsor-dismiss {padding:0}
+#sponsor-dialog .sponsor-dismiss button {width:100%;height:48px;border-radius:0;background:transparent;color:inherit;font:600 14px/1 var(--font-sans)}
+#sponsor-dialog .sponsor-dismiss button:hover {background:var(--bbc-tint);text-decoration:underline}
 #sponsor-dialog .bbc-ad-slide picture {max-width:100%}
+#sponsor-dialog .bbc-ad-slide.ad-slide-link img {max-height:max(100px,var(--poster-height))!important}
+#sponsor-dialog .bbc-ad-dot {padding:0;margin:0}
+.bbc-ad-slides.ad-slides-container {max-height:none}
+.bbc-ad-band:is(.bbc-ad-band--article_end,.bbc-ad-band--article_inline,.bbc-ad-band--article_bottom) .bbc-ad-slide img {max-height:min(338px,50vh)!important}
+.bbc-ad-band .bbc-ad-slide.ad-slide-link.portrait-creative img {max-height:min(52vh,600px)!important}
 
 .bbc-ad-slide.ad-slide-link.portrait-creative {position:relative!important;isolation:isolate;overflow:hidden}
 .portrait-creative::before {content:"";position:absolute;inset:-25px;background:var(--creative) center/cover;filter:blur(20px) brightness(.45);z-index:-1}
 .bbc-ad-slide img {object-fit:contain!important}
 .bbc-ad-slide.portrait-creative img {display:block;width:auto!important;max-width:100%;margin:auto;max-height:min(52vh,480px)!important}
-#sponsor-dialog .bbc-ad-slide.portrait-creative img {max-height:68dvh!important}
+
 .bbc-ad-slide.active img {animation:arrive .44s ease-out}
 .bbc-ad-slide.active:hover img {transform:none}
 .voice,.bbc-audio-deck-wrap .voice--hub,html[data-theme=dark] .voice {border:1px solid #323232;box-shadow:none;background:#141414;border-radius:6px;gap:12px;overflow:hidden}

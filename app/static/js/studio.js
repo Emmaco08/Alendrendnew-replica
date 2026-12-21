@@ -16,23 +16,6 @@
             jump.append(link);
         });
     }
-    const banner = document.querySelector('#ad-live-preview-img');
-    if (banner) {
-        const pick = document.getElementById('recommend-slot');
-        banner.onload = () => {
-            const ratio = banner.naturalWidth / banner.naturalHeight;
-            const [position, hint] = ratio < .85 ? ['popup','portrait popup'] :
-                ratio < 1.35 ? ['sidebar','sidebar'] : ratio < 3 ? ['article_inline','in-story slot'] : ['header','leaderboard'];
-            pick.hidden = false;
-            pick.textContent = banner.naturalWidth + ' × ' + banner.naturalHeight + ' · Use recommended ' + hint;
-            pick.onclick = () => {
-                pick.closest('form').querySelector('[name=position]').value = position;
-                pick.textContent = 'Selected ' + hint;
-            };
-        };
-        banner.onerror = () => pick.hidden = true;
-    }
-
     // Only include tools that are present for this role, screen size and page state.
     // A fourth value opens the named Inspector or AI Desk pane during that step.
     const editor = [
@@ -149,6 +132,9 @@
             [".nr-content a[href*=\"/article/\"]", "Read a leading story", "Open a top performer to review its headline, placement and reporting before planning follow-up coverage."]
         ],
         manage_ads: [
+            ['#flyer-source', 'Start with one flyer', 'Choose the original image here. The studio checks its shape and compares the available advertising spaces.'],
+            ['#flyer-size', 'Create a second size', 'Keep the full image or pair it with a short headline. Choose a still or a GIF and preview it before saving.'],
+            ['#flyer-build', 'Prepare both versions', 'Apply a wide version as the main artwork and a smaller one for phones. Only saving the campaign schedules publication.'],
             ['.nr-content [name=title]', 'Name the campaign', 'Use the advertiser and campaign dates so the team can find this placement later.'],
             ['#ad-image-url', 'Add the artwork', 'Upload an image or paste its URL. Check the recommended placement and preview the mobile version.'],
             ['.nr-content [name=position]', 'Choose where it appears', 'Match the placement to the artwork. Check the destination link and campaign dates before activation.'],

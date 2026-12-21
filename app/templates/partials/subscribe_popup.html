@@ -101,7 +101,7 @@
     const STORAGE_KEY = 'psg_sub_popup_v1';
     const CSRF_TOKEN = {{ (csrf_token() if (current_user.is_authenticated or config.get('WTF_CSRF_ENABLED')) else '') | tojson }};
     const SUB_URL = {{ url_for('api.subscribe_newsletter') | tojson }};
-    const AUTO_ENABLED = {{ (subscribe_popup_enabled and not current_user.is_authenticated) | tojson }};
+    const AUTO_ENABLED = {{ (subscribe_popup_enabled and newsletter_prompt_allowed()) | tojson }};
     const BASE_DELAY_SEC = Math.max(8, Number({{ _pop_delay | tojson }}) || 18);
 
     const form = document.getElementById('psg-sub-popup-form');
@@ -132,12 +132,13 @@
     }
 
     function openPopup(force) {
-        if (document.querySelector('dialog[open]') || (!force && (window.sponsorShown || document.body.classList.contains('reading') || document.activeElement.matches('input, textarea')))) return;
+        if (document.querySelector('dialog[open]') || (!force && (Date.now() < window.newsletterResumeAt || document.body.classList.contains('reading') || document.activeElement.matches('input, textarea')))) return;
         if (!force && (openedOnce || document.hidden)) return;
         // Do not collide with open command search or mobile drawer
         if (!force && document.querySelector('.bbc-cmd-overlay.is-open, .bbc-drawer.is-open')) return;
         previousFocus = document.activeElement;
         openedOnce = true;
+        window.newsletterShown = true;
         MODAL.inert = false;
         MODAL.classList.add('is-open');
         MODAL.setAttribute('aria-hidden', 'false');
@@ -145,6 +146,7 @@
         document.body.style.overflow = 'hidden';
         sheet.scrollTop = 0;
         sheet.focus({preventScroll:true});
+        return true;
     }
 
     function closePopup(markDismissed) {
@@ -164,7 +166,7 @@
         formView.hidden = false;
         doneView.hidden = true;
         errEl.hidden = true;
-        openPopup(true);
+        return openPopup(true);
     };
 
     MODAL.querySelectorAll('[data-sub-close]').forEach(btn => {
@@ -232,36 +234,19 @@
         });
     }
 
-    // BBC Randomized Auto-Trigger (Respects 7-day dismiss cooldown & subscribed state)
-    if (AUTO_ENABLED) {
-        const st = getState();
-        const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-        const recentlyDismissed = st.dismissedAt && (Date.now() - st.dismissedAt) < SEVEN_DAYS_MS;
+    document.querySelectorAll('[data-open-newsletter]').forEach(link => {
+        link.addEventListener('click', event => {
+            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
+                window.openPsgSubscribePopup()) event.preventDefault();
+        });
+    });
 
-        if (!st.subscribed && !recentlyDismissed) {
-            // Randomize delay between [BASE_DELAY_SEC, BASE_DELAY_SEC + 18s]
-            const jitterSec = Math.floor(Math.random() * 19);
-            const delayMs = (BASE_DELAY_SEC + jitterSec) * 1000;
-
-            // Randomize scroll depth between 36% and 58% of page
-            const targetScrollPct = 0.36 + Math.random() * 0.22;
-
-            const timer = setTimeout(() => openPopup(false), delayMs);
-
-            const onScroll = () => {
-                if (openedOnce) {
-                    window.removeEventListener('scroll', onScroll);
-                    return;
-                }
-                const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-                if (docH > 400 && (window.scrollY / docH) >= targetScrollPct) {
-                    clearTimeout(timer);
-                    window.removeEventListener('scroll', onScroll);
-                    openPopup(false);
-                }
-            };
-            window.addEventListener('scroll', onScroll, { passive: true });
-        }
+    function invite() {
+        const state = getState() || {};
+        if (openedOnce || state.subscribed || Date.now() - state.dismissedAt < 7 * 86400000) return;
+        // A sponsor, keyboard or open drawer can temporarily occupy the screen.
+        if (!openPopup(false)) setTimeout(invite, 2500);
     }
+    if (AUTO_ENABLED) setTimeout(invite, BASE_DELAY_SEC * 1000);
 })();
 </script>

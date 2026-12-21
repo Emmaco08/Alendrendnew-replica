@@ -3,6 +3,7 @@
 {% block title %}Search{% if query %}: {{ query }}{% endif %}{% endblock %}
 
 {% block content %}
+{% from 'partials/ad_slot.html' import bbc_ad_slot with context %}
 <div class="bbc-sr-page">
     <div class="bbc-sr-shell">
         <h1 class="sr-only">Search {{ site_name }}{% if query %}: {{ query }}{% endif %}</h1>
@@ -36,6 +37,7 @@
 
         {% if articles %}
         <!-- Exact BBC Single-Column Left-Thumbnail Search Results (Auto-loading seamless feed) -->
+        {{ bbc_ad_slot('search_results', 'ad-search-results') }}
         <div class="bbc-sr-list" id="search-results-feed" role="region" aria-label="{% if query %}Search results for {{ query }}{% else %}Latest stories{% endif %}">
             {% set is_initial = true %}
             {% include 'partials/search_result_items.html' with context %}

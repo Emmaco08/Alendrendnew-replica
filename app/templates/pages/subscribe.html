@@ -7,6 +7,7 @@
         <p>PSG Global Media newsletters</p>
         {% if subscribed_success %}
         <h1>You’re subscribed</h1>
+        <script>try { localStorage.setItem('psg_sub_popup_v1', JSON.stringify({subscribed:true, subscribedAt:Date.now()})) } catch {}</script>
         <p>Briefings for your selected topics will go to <strong>{{ submitted_email }}</strong>.</p>
         <a class="briefing-submit" href="{{ url_for('main.index') }}">Back to the front page</a>
         {% else %}

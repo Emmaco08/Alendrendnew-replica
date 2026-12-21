@@ -280,7 +280,15 @@ def create_app(config_name=None):
             grouped = ttl_get_or_set('active_ads', 60.0, _load_ads)
             return grouped.get(position, [])[:3]
 
-        return {'get_active_ads': get_active_ads}
+        def newsletter_prompt_allowed():
+            from flask_login import current_user
+            from app.models.auth_otp import NewsletterSubscriber
+            if not current_user.is_authenticated:
+                return True
+            # Honour explicit opt-outs as well as current subscriptions.
+            return NewsletterSubscriber.query.filter_by(email=current_user.email.strip().lower()).first() is None
+
+        return {'get_active_ads': get_active_ads, 'newsletter_prompt_allowed': newsletter_prompt_allowed}
 
     @app.context_processor
     def inject_globals():

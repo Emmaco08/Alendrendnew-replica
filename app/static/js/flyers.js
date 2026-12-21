@@ -1,0 +1,158 @@
+(() => {
+    const get = id => document.getElementById(id);
+    const studio = get('flyer-studio'), form = get('campaign-create');
+    const slots = [...studio.querySelectorAll('[data-slot]')];
+    const matches = get('flyer-matches'), size = get('flyer-size'), layout = get('flyer-layout');
+    const preview = get('flyer-result'), status = get('flyer-status'), actions = get('flyer-actions');
+    const build = get('flyer-build'), save = get('flyer-save'), output = get('flyer-output');
+    const position = form.elements.position;
+    let placementChosen = false;
+    let source, result, objectURL, revision = 0;
+
+    function clearPreview() {
+        revision++;
+        actions.hidden = true;
+        result = null;
+        build.disabled = false;
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        preview.hidden = true;
+        get('flyer-empty').hidden = false;
+        status.textContent = 'Generate a preview to see the new design.';
+    }
+    function show(blob) {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        objectURL = URL.createObjectURL(blob);
+        preview.src = objectURL;
+        preview.hidden = false;
+        get('flyer-empty').hidden = true;
+    }
+    function recommend(image, updateList = true) {
+        const ratio = image.naturalWidth / image.naturalHeight;
+        const score = button => {
+            const [w,h] = button.dataset.size.split('x').map(Number);
+            // Only three creatives fit in the rotation. Prefer available slots.
+            const live = Number(button.dataset.count);
+            return Math.abs(Math.log(ratio*h/w)) + (live >= 3 ? 5 : live*.05);
+        };
+        const best = [...slots].sort((a,b) => score(a)-score(b)).slice(0,3);
+        if (!updateList) return best[0];
+        matches.querySelector('p').textContent = image.naturalWidth + ' × ' + image.naturalHeight +
+            ' · Ranked by shape and live campaigns. Choose a placement to set the ad size.';
+        matches.querySelector('div').replaceChildren(...best.map(node => node.cloneNode(true)));
+        matches.hidden = false;
+        return best[0];
+    }
+    function choose(button, automatic = false) {
+        if (!button) return;
+        if (!automatic) placementChosen = true;
+        position.value = button.dataset.slot;
+        size.value = button.dataset.size;
+        studio.querySelectorAll('[data-slot]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.slot === position.value)));
+        clearPreview();
+        if (source) show(source);
+        status.textContent = 'Selected ' + button.querySelector('b').textContent + '. Generate a preview, then apply it below.';
+    }
+    studio.addEventListener('click', e => choose(e.target.closest('[data-slot]')));
+    position.onchange = () => choose(slots.find(b => b.dataset.slot === position.value));
+    window.prepareFlyer = file => {
+        if (!file) return;
+        clearPreview();
+        source = file;
+        matches.hidden = true;
+        if (file.size > 4000000) {
+            status.textContent = 'Choose a file smaller than 4 MB.';
+            source = null;
+            return;
+        }
+        preview.onload = () => {
+            preview.onload = null;
+            const best = recommend(preview);
+            const selected = placementChosen ? slots.find(b => b.dataset.slot === position.value) : best;
+            choose(selected, true);
+        };
+        preview.onerror = () => { status.textContent = 'This file could not be displayed.'; };
+        show(file);
+    };
+    get('flyer-source').onchange = e => window.prepareFlyer(e.target.files[0]);
+    const raw = get('ad-live-preview-img'), pick = get('recommend-slot');
+    raw.onload = () => {
+        const best = recommend(raw, !source);
+        pick.textContent = 'Use recommended placement · ' + best.querySelector('b').textContent;
+        pick.hidden = false;
+        pick.onclick = () => choose(best);
+    };
+    raw.onerror = () => pick.hidden = true;
+    studio.querySelectorAll('select,input:not([type=file])').forEach(el => el.addEventListener('input', () => {
+        get('flyer-copy').hidden = layout.value !== 'poster';
+        clearPreview();
+        if (source) show(source);
+        const [w,h] = size.value.split('x').map(Number);
+        if (layout.value === 'fit' && w/h > 2) {
+            status.textContent = 'For a tall flyer, choose “Add headline” to make the offer readable in a wide banner.';
+        }
+    }));
+    async function send(url, data) {
+        data.append('csrf_token', form.elements.csrf_token.value);
+        const response = await fetch(url, {method:'POST',body:data});
+        if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            throw Error(body.error || 'Could not process this flyer. Check its size and try again.');
+        }
+        return response;
+    }
+    build.onclick = async () => {
+        if (!source) {
+            status.textContent = 'Choose an original flyer first.';
+            get('flyer-source').focus();
+            return;
+        }
+        clearPreview();
+        const token = revision;
+        build.disabled = true;
+        status.textContent = 'Preparing artwork…';
+        const data = new FormData();
+        data.append('file', source);
+        for (const key of ['size','layout','headline','cta','output']) data.append(key,get('flyer-'+key).value);
+        try {
+            const response = await send(studio.dataset.render, data);
+            const blob = await response.blob();
+            if (token !== revision) return;
+            if (!blob.type.startsWith('image/')) throw Error('Sign in again to create artwork.');
+            result = blob;
+            show(result);
+            actions.hidden = false;
+            get('flyer-replay').hidden = output.value !== 'gif';
+            save.href = objectURL;
+            save.download = 'campaign-' + size.value + '.' + output.value;
+            status.textContent = size.value.replace('x',' × ') + ' · ' + output.value.toUpperCase() +
+                ' · ' + Math.ceil(blob.size/1024) + ' KB. Download or add to your campaign.';
+        } catch (err) {
+            if (token === revision) status.textContent = err.message;
+        } finally {
+            if (token === revision) build.disabled = false;
+        }
+    };
+    get('flyer-replay').onclick = () => { show(result); save.href = objectURL; };
+    actions.querySelectorAll('[data-apply]').forEach(btn => btn.onclick = async () => {
+        const token = revision;
+        const mobile = btn.dataset.apply === 'mobile';
+        const data = new FormData();
+        data.append('file',result,save.download);
+        data.append('purpose','advertisement');
+        status.textContent = 'Saving artwork…';
+        actions.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+            const saved = await (await send(studio.dataset.upload,data)).json();
+            if (token !== revision) return;
+            if (!saved.success || !saved.media?.url) throw Error(saved.error || 'Could not save the artwork.');
+            get(mobile ? 'ad-mobile-url' : 'ad-image-url').value = saved.media.url;
+            if (form.elements.ad_type.value === 'html') form.querySelector('[value=image]').click();
+            if (!mobile) window.previewAdImg(saved.media.url);
+            status.textContent = (mobile ? 'Mobile' : 'Main') + ' artwork applied. Complete the campaign below to publish.';
+        } catch (err) {
+            status.textContent = err.message;
+        } finally {
+            actions.querySelectorAll('button').forEach(b => b.disabled = false);
+        }
+    });
+})();

@@ -311,8 +311,8 @@
             <div class="nr-switch-grid" style="margin-bottom:1.1rem;">
                 <label class="nr-switch-card">
                     <div>
-                        <div class="nr-switch-title">Enable Randomized Subscribe Popup</div>
-                        <div class="nr-switch-desc">Automatically invites non-signed-in readers after a randomized reading delay or scroll depth (remembers dismiss for 7 days).</div>
+                        <div class="nr-switch-title">Show the subscribe popup</div>
+                        <div class="nr-switch-desc">Invite readers who haven’t subscribed. Dismissing the card pauses automatic reminders for seven days.</div>
                     </div>
                     <input type="checkbox" name="subscribe_popup_enabled" {% if settings.subscribe_popup_enabled == '1' %}checked{% endif %}>
                 </label>
@@ -323,9 +323,9 @@
                     <input type="text" id="subscribe_popup_headline" name="subscribe_popup_headline" class="nr-input" value="{{ settings.subscribe_popup_headline }}" placeholder="Get the day's biggest stories first">
                 </div>
                 <div class="nr-field">
-                    <label class="nr-label" for="subscribe_popup_delay_sec">Minimum Delay Before Randomized Trigger (seconds)</label>
+                    <label class="nr-label" for="subscribe_popup_delay_sec">Delay before invitation (seconds)</label>
                     <input type="number" min="8" max="180" id="subscribe_popup_delay_sec" name="subscribe_popup_delay_sec" class="nr-input" value="{{ settings.subscribe_popup_delay_sec or '18' }}">
-                    <span class="nr-help">Popup fires randomly between this value and +18s later, or mid-article scroll.</span>
+                    <span class="nr-help">The invitation waits for other dialogs to close. Readers can also open it from the footer.</span>
                 </div>
                 <div class="nr-field nr-field--full">
                     <label class="nr-label" for="subscribe_popup_subtext">Popup Description</label>

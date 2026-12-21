@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 from werkzeug.utils import secure_filename
 from app.extensions import db
 from app.models.article import Article
+from app.utils.ad_artwork import SLOTS, SIZES
 from app.models.category import Category
 from app.models.media import Media
 from app.models.user import User
@@ -1273,7 +1274,34 @@ def delete_category(category_id):
 @admin_required
 def manage_ads():
     ads = Advertisement.query.order_by(Advertisement.created_at.desc()).all()
-    return render_template('admin/ads.html', ads=ads, live_ads=[ad for ad in ads if ad.is_live_now()])
+    return render_template('admin/ads.html', ads=ads, live_ads=[ad for ad in ads if ad.is_live_now()],
+                           slots=SLOTS, sizes=SIZES)
+
+
+@admin_bp.post('/ads/artwork')
+@login_required
+@admin_required
+def ad_artwork():
+    # Preview only. Applying a design saves it to the media library.
+    from flask import Response
+    from app.utils.ad_artwork import render_flyer
+    flyer = request.files.get('file')
+    if not flyer:
+        return jsonify(error='Select your original flyer.'), 400
+    animated = request.form.get('output') == 'gif'
+    size = request.form.get('size', '')
+    try:
+        data = render_flyer(flyer.stream, size, request.form.get('layout'),
+                            request.form.get('headline', '').strip(), request.form.get('cta', '').strip(), animated)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    ext = 'gif' if animated else 'webp'
+    if len(data) > 4_000_000:
+        return jsonify(error='Use a smaller format or a still image for this flyer.'), 413
+    return Response(data, mimetype='image/' + ext, headers={
+        'Cache-Control': 'private, no-store',
+        'Content-Disposition': f'inline; filename="campaign-{size}.{ext}"',
+    })
 
 
 def _parse_optional_dt(val: str):
@@ -1305,7 +1333,7 @@ def _campaign_fields(ad):
     ad.html_code = form.get('html_code', '').strip() or None
     if not ad.title or len(ad.title) > 255:
         raise ValueError('Enter a title up to 255 characters.')
-    if ad.position not in ('header', 'between_sections', 'sidebar', 'article_inline', 'article_bottom', 'popup', 'audio', 'footer'):
+    if ad.position not in SLOTS:
         raise ValueError('Select an available placement.')
     if ad.ad_type not in ('image', 'motion', 'html') or (ad.ad_type == 'html' and not ad.html_code):
         raise ValueError('Enter the ad code or choose an image.')
@@ -1418,7 +1446,7 @@ def delete_ad(ad_id):
 def ad_click(ad_id):
     """Track ad click and redirect."""
     ad = Advertisement.query.get_or_404(ad_id)
-    if not ad.is_live_now() or ad.ad_type != 'image' or not _web_url(ad.link_url):
+    if not ad.is_live_now() or ad.ad_type not in ('image', 'motion') or not _web_url(ad.link_url):
         abort(404)
     ad.increment_clicks()
     db.session.commit()

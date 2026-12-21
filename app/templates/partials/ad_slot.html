@@ -20,7 +20,7 @@
                     </div>
                     {% else %}
                     <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
-                       target="_blank" rel="nofollow sponsored"
+                       target="_blank" rel="nofollow sponsored noopener"
                        class="ad-slide-link bbc-ad-slide {% if ad.ad_type == 'motion' %}creative-motion{% endif %} {% if loop.first %}active{% endif %}"
                        data-index="{{ loop.index0 }}"
                        data-ad-id="{{ ad.id }}">
@@ -31,6 +31,11 @@
                         </picture>
                         {% else %}
                         <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
+                        {% endif %}
+                        {% if position == 'popup' %}
+                        <span class="sponsor-visit">Visit advertiser
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg>
+                        </span>
                         {% endif %}
                     </a>
                     {% endif %}

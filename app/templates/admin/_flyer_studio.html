@@ -1,0 +1,46 @@
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=1) }}">
+<section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
+    <header><h2>Flyer studio</h2><p>Turn one image into desktop and mobile ads. Preview a design before adding it to a campaign.</p></header>
+    <div class="flyer-work">
+        <div class="flyer-settings">
+            <label>Original flyer<input id="flyer-source" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+            <small>JPG, PNG, WebP or GIF · up to 4 MB. Resizing a GIF uses its first frame.</small>
+            <div id="flyer-matches" hidden><strong>Recommended placements</strong><p></p><div></div></div>
+            <label>Ad size<select id="flyer-size" class="nr-select">
+                {% for size, (w,h) in sizes.items() %}
+                    <option value="{{ size }}">{{ w }} × {{ h }} · {{ {'970x250':'Billboard','728x90':'Leaderboard','300x600':'Half page','600x338':'In story','300x250':'Rectangle','320x100':'Mobile banner','600x600':'Square','540x960':'Portrait'}[size] }}</option>
+                {% endfor %}
+            </select></label>
+            <div class="flyer-pair">
+                <label>Design<select id="flyer-layout" class="nr-select"><option value="fit">Full artwork</option><option value="poster">Add headline</option></select></label>
+                <label>Output<select id="flyer-output" class="nr-select"><option value="webp">Still · WebP</option><option value="gif">Animated GIF</option></select></label>
+            </div>
+            <div id="flyer-copy" hidden>
+                <label>Public headline<input class="nr-input" id="flyer-headline" maxlength="80" placeholder="Write a short offer"></label>
+                <label>Button text<input class="nr-input" id="flyer-cta" maxlength="22" value="Learn more"></label>
+            </div>
+            <button id="flyer-build" type="button" class="nr-btn nr-btn--primary">Generate preview</button>
+        </div>
+        <div class="flyer-proof">
+            <div class="flyer-stage">
+                <div id="flyer-empty"><svg viewBox="0 0 64 50" width="60" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="46" height="32" rx="3"/><path d="m4 31 13-13 10 10 6-6 8 8"/><circle cx="32" cy="14" r="3"/><rect x="41" y="16" width="19" height="31" rx="3" fill="#eee"/><path d="M48 43h5"/></svg><p>Choose an image to see it here</p></div>
+                <img id="flyer-result" hidden alt="Campaign artwork preview">
+            </div>
+            <p id="flyer-status" role="status">The original flyer stays intact.</p>
+            <div id="flyer-actions" hidden>
+                <button class="nr-btn nr-btn--primary" type="button" data-apply="main">Use as main</button>
+                <button class="nr-btn" type="button" data-apply="mobile">Use on mobile</button>
+                <a class="nr-btn" id="flyer-save" download>Download</a>
+                <button class="nr-btn" id="flyer-replay" type="button" hidden>Replay</button>
+            </div>
+            <a href="#campaign-create" class="flyer-continue">Continue to campaign ↓</a>
+        </div>
+    </div>
+    <details><summary>All {{ slots|length }} placements</summary><div id="flyer-slots">
+        {% for key, (label,w,h) in slots.items() %}
+        {% set count = live_ads | selectattr('position','equalto',key)|list|length %}
+        <button type="button" data-slot="{{key}}" data-count="{{count}}" data-size="{{w}}x{{h}}"><b>{{label}}</b><span>{{w}} × {{h}} · {{count}} live</span></button>
+        {% endfor %}
+    </div></details>
+</section>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=1) }}"></script>

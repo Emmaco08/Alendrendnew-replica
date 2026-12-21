@@ -125,8 +125,8 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v10') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v11') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='7') }}">
     <script defer src="{{ url_for('static', filename='js/reader.js', v='3') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
@@ -206,6 +206,7 @@
                 </button>
             </form>
             {{ sponsor }}
+            <form method="dialog" class="sponsor-dismiss"><button type="submit">Continue reading</button></form>
         </dialog>
         {% endif %}
     {% endif %}
@@ -220,7 +221,7 @@
 
     <!-- Core Scripts -->
     <script src="{{ url_for('static', filename='js/main.js', v='reader-2') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v10') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v11') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
     <script defer src="{{ url_for('static', filename='js/player.js', v='studio-14') }}"></script>
     {% endif %}
@@ -249,7 +250,7 @@
             }
 
             function startRotation() {
-                if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                if (wrapper.closest('#sponsor-dialog') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
                 if (adTimer) clearInterval(adTimer);
                 adTimer = setInterval(() => {
                     if (!isPaused && !wrapper.matches(":focus-within") && !document.hidden) goToSlide((currentIndex + 1) % total);
