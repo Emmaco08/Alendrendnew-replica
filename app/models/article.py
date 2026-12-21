@@ -127,6 +127,12 @@ class Article(db.Model):
         return strip_wire_headline_prefix(self.title)
 
     @property
+    def display_subtitle(self) -> str:
+        from app.utils.story_quality import scrub_editorial_paragraph
+
+        return scrub_editorial_paragraph(self.subtitle or '')
+
+    @property
     def public_tags(self) -> list[str]:
         from app.utils.story_quality import sanitize_article_tags
 
@@ -288,9 +294,13 @@ class Article(db.Model):
         return revision
     
     def get_excerpt(self, length=160):
-        """Get plain text excerpt from content blocks, stripped of HTML."""
+        """Get plain text excerpt from content blocks, stripped of HTML and boilerplate."""
+        from app.utils.story_quality import scrub_editorial_paragraph
+
         if self.ai_summary:
-            return self.ai_summary[:length]
+            clean_sum = scrub_editorial_paragraph(self.ai_summary)
+            if clean_sum:
+                return clean_sum[:length]
         text = ''
         if self.content_blocks:
             for block in self.public_content_blocks:
@@ -304,7 +314,7 @@ class Article(db.Model):
         
         if len(text) > length:
             return text[:length].rsplit(' ', 1)[0] + '...'
-        return text.strip() or self.subtitle or ''
+        return text.strip() or self.display_subtitle or ''
     
     def get_reading_time(self):
         """Calculate reading time."""

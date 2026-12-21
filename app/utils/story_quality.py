@@ -139,6 +139,11 @@ _DROP_PARAGRAPH_RE = re.compile(
     r'|kindly\s+share\s+this\s+(?:story|article|post)\b'
     r'|(?:leave\s+a\s+(?:reply|comment)|comments?\s+(?:are|is)\s+closed|drop\s+your\s+(?:thoughts|comments?)\s+(?:below|in\s+the\s+comment))'
     r'|\bthe\s+post\s+.{4,140}\s+appeared\s+first\s+on\b'
+    # International translation / editing footers & rival journalist author bios
+    r'|^\s*this\s+(?:article|story|report)\s+was\s+(?:originally\s+)?(?:written|published|translated)\s+(?:in|from)\s+[a-z]+\b'
+    r'|^\s*(?:edited\s+by|additional\s+reporting\s+by|reporting\s+by)\s*:'
+    r'|\bbefore\s+joining\s+[a-z0-9\s.&\'’-]{2,40}\s+as\s+a\s+(?:sports?\s+|senior\s+|staff\s+|news\s+|political\s+|business\s+|investigative\s+)?(?:writer|reporter|journalist|editor|correspondent)\b'
+    r'|\bis\s+a\s+(?:senior\s+|staff\s+|sports?\s+)?(?:writer|reporter|journalist|correspondent|editor)\s+(?:at|with|for)\s+(?:naija\s+news|punch|vanguard|leadership|premium\s+times|daily\s+post|daily\s+trust|thisday|channels(?:\s*tv)?|arise(?:\s*news)?|the\s+nation|guardian|nairametrics|businessday|tribune|bbc|cnn|dw|al\s+jazeera)\b'
     r')',
     re.I,
 )

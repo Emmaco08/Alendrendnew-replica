@@ -27,6 +27,8 @@ def test_scrub_drops_leadership_premium_times_videojs_and_casino_junk():
         "The post Senate passes 2027 Appropriation Bill appeared first on Daily Post Nigeria.",
         "Follow Vanguard Newspaper on WhatsApp channel for latest updates",
         "Please enable JavaScript to view the comments powered by Disqus.",
+        "This article was originally written in German.",
+        "Before joining Naija News as a sports writer in 2021, Ernest worked with several digital and mainstream media organisations.",
     ]
     for sample in bad_samples:
         assert is_boilerplate_paragraph(sample), f"Failed to flag boilerplate: {sample}"
