@@ -856,6 +856,9 @@ def redact_media_image():
                     articles_updated += 1
 
         db.session.commit()
+        if articles_updated:
+            from app.utils.ttl_cache import ttl_invalidate
+            ttl_invalidate()
         modes_used = ', '.join(sorted({str(r.get('mode') or 'inpaint') for r in regions if isinstance(r, dict)}))
         log_activity(
             current_user.id,
@@ -884,6 +887,147 @@ def redact_media_image():
     except Exception as exc:
         db.session.rollback()
         return jsonify({'success': False, 'error': f'Failed to save cleaned image: {exc}'}), 500
+
+
+@admin_bp.route('/media/auto-clean-existing', methods=['POST'])
+@login_required
+@editor_required
+def auto_clean_existing_media():
+    """
+    Scan a small batch of recent live articles' featured photos, detect rival outlet
+    corner logos / Guardian plates / branded bars / agency watermarks, upload cleaned
+    WebP replacements to Cloudflare R2, and update Article + Media references cleanly.
+    """
+    payload = request.get_json(silent=True) or {}
+    try:
+        offset = max(0, int(payload.get('offset', 0)))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = max(1, min(15, int(payload.get('limit', 8))))
+    except (TypeError, ValueError):
+        limit = 8
+
+    import io as _io
+    from werkzeug.datastructures import FileStorage
+    from app.utils.image_redactor import auto_clean_corner_logos, fetch_safe_image_bytes
+    from app.utils.r2_helper import cover_image_badge, upload_to_r2
+    from app.utils.ttl_cache import ttl_invalidate
+
+    rows = (
+        Article.query
+        .filter(Article.featured_image.isnot(None), Article.featured_image != '')
+        .order_by(Article.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+        .all()
+    )
+    has_more = len(rows) > limit
+    batch = rows[:limit]
+
+    upload_folder = current_app.config.get('UPLOAD_FOLDER')
+    static_folder = current_app.static_folder
+
+    scanned = 0
+    cleaned_count = 0
+    failed = 0
+    details = []
+    # Cache cleaned URL replacements within this batch so shared images aren't re-fetched
+    url_replacements: dict[str, str] = {}
+    scanned_clean_urls: set[str] = set()
+
+    for art in batch:
+        old_url = (art.featured_image or '').strip()
+        if not old_url:
+            continue
+        scanned += 1
+
+        if old_url in url_replacements:
+            new_url = url_replacements[old_url]
+            art.featured_image = new_url
+            cleaned_count += 1
+            details.append({
+                'article_id': art.id,
+                'title': art.title,
+                'slug': art.slug,
+                'new_url': new_url,
+                'regions': 1,
+                'reused': True,
+            })
+            continue
+        if old_url in scanned_clean_urls:
+            continue
+
+        try:
+            raw, _mime = fetch_safe_image_bytes(
+                old_url,
+                upload_folder=upload_folder,
+                static_folder=static_folder,
+                timeout=8,
+            )
+            ignore_only = frozenset({'bottom_left'}) if cover_image_badge(old_url) == 'embedded' else None
+            cleaned_bytes, regions = auto_clean_corner_logos(raw, ignore_only_corners=ignore_only)
+            if not regions or not cleaned_bytes:
+                scanned_clean_urls.add(old_url)
+                continue
+
+            slug_hint = (art.slug or f'article-{art.id}')[:40]
+            fs = FileStorage(
+                stream=_io.BytesIO(cleaned_bytes),
+                filename=f'logo-clean-{slug_hint}.webp',
+                content_type='image/webp',
+            )
+            res = upload_to_r2(fs, folder='ai-news', max_width=1400, watermark=False)
+            new_url = res['url']
+            url_replacements[old_url] = new_url
+
+            # Update this article + any other articles or Media entries referencing old_url
+            for matched_art in Article.query.filter_by(featured_image=old_url).all():
+                matched_art.featured_image = new_url
+            for matched_media in Media.query.filter_by(filename=old_url).all():
+                matched_media.filename = new_url
+                matched_media.mime_type = res.get('mime_type', 'image/webp')
+                matched_media.file_size = res.get('size', len(cleaned_bytes))
+                matched_media.width = res.get('width')
+                matched_media.height = res.get('height')
+
+            cleaned_count += 1
+            details.append({
+                'article_id': art.id,
+                'title': art.title,
+                'slug': art.slug,
+                'new_url': new_url,
+                'regions': len(regions),
+                'kinds': sorted({str(r.get('kind') or 'bug') for r in regions}),
+            })
+        except Exception:
+            failed += 1
+
+    if cleaned_count > 0:
+        try:
+            db.session.commit()
+            ttl_invalidate()
+            log_activity(
+                current_user.id,
+                'auto_cleaned_logos',
+                'media',
+                None,
+                f'Bulk-cleaned rival logos on {cleaned_count} live story photo(s) (batch offset {offset})',
+            )
+        except Exception as exc:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': f'Database update failed: {exc}'}), 500
+
+    return jsonify({
+        'success': True,
+        'scanned': scanned,
+        'cleaned': cleaned_count,
+        'failed': failed,
+        'offset': offset,
+        'next_offset': offset + len(batch),
+        'has_more': has_more,
+        'details': details,
+    })
 
 
 @admin_bp.route('/media/<int:media_id>/delete', methods=['POST'])

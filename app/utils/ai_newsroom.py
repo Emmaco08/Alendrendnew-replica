@@ -1294,6 +1294,63 @@ def _is_publisher_logo_or_bad_hero_bytes(raw_bytes: bytes, enforce_editorial_dim
         return True
 
 
+_BRANDED_SOCIAL_IMAGE_RE = re.compile(
+    r'(?:overlay-base64|overlay-align|overlay-width|overlay-pad|/branded_news/|/branded_sport/|/branded_bbc/|'
+    r'social[-_]?card|og[-_]?card|share[-_]?card|share[-_]?image|watermarked|'
+    r'(?:^|[/._-])breaking[-_]?news(?:$|[/._-]))',
+    re.I,
+)
+
+
+def _is_branded_social_image_url(url: str) -> bool:
+    """Return True when an image URL is a known publisher-branded social-card / overlay variant."""
+    return bool(url and _BRANDED_SOCIAL_IMAGE_RE.search(url))
+
+
+def _unbrand_image_url(url: str) -> str:
+    """
+    When a publisher CDN exposes an unbranded counterpart to a branded social-card URL
+    (e.g. BBC `ichef.bbci.co.uk/news/.../branded_news/...` -> `/cpsprodpb/...`), return the clean URL.
+    Otherwise return the original URL unchanged.
+    """
+    u = (url or "").strip()
+    if not u:
+        return u
+    if "ichef.bbci.co.uk" in u.lower():
+        unbranded = re.sub(r"/branded_(?:news|sport|bbc)/", "/cpsprodpb/", u, flags=re.I)
+        if unbranded != u:
+            return unbranded
+    return u
+
+
+def _is_square_crop_query(url: str) -> bool:
+    """Detect explicit 1:1 square CDN crop params (e.g. JSON-LD Google News 1:1 entry width=1200&height=1200)."""
+    try:
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        w = int((qs.get("width") or qs.get("w") or ["0"])[0])
+        h = int((qs.get("height") or qs.get("h") or ["0"])[0])
+        return w > 0 and h > 0 and abs(w - h) <= 4
+    except Exception:
+        return False
+
+
+def _rank_hero_candidates(urls: list[str]) -> list[str]:
+    """Stable priority order: 1) clean natural/landscape photos, 2) clean 1:1 crops, 3) branded social cards."""
+    clean_wide: list[str] = []
+    clean_square: list[str] = []
+    branded: list[str] = []
+    for u in urls:
+        if not u:
+            continue
+        if _is_branded_social_image_url(u):
+            branded.append(u)
+        elif _is_square_crop_query(u):
+            clean_square.append(u)
+        else:
+            clean_wide.append(u)
+    return clean_wide + clean_square + branded
+
+
 def _normalize_hero_url(url: str) -> str:
     u = (url or "").strip()
     if u and "ichef.bbci.co.uk" in u:
@@ -1442,7 +1499,13 @@ def extract_story_details(
 
     def _add_hero_candidate(raw_u: str) -> None:
         c = _normalize_hero_url(raw_u)
-        if c and c not in seen_hero_urls and _is_valid_hero_image_url(c):
+        if not c or not _is_valid_hero_image_url(c):
+            return
+        unbranded = _unbrand_image_url(c)
+        if unbranded and unbranded != c and unbranded not in seen_hero_urls and _is_valid_hero_image_url(unbranded):
+            seen_hero_urls.add(unbranded)
+            hero_candidates.append(unbranded)
+        if c not in seen_hero_urls:
             seen_hero_urls.add(c)
             hero_candidates.append(c)
 
@@ -1497,8 +1560,10 @@ def extract_story_details(
             html, scope, article_url, fallback_video=video_url, article_title=title, verify_playable=True
         )
 
-        # 4. Main <article> / <main> editorial photos (add to hero waterfall AND keep distinct extras)
-        primary_hero = hero_candidates[0] if hero_candidates else ""
+        # 4. Main <article> / <main> editorial photos (add to hero waterfall AND keep distinct extras).
+        # Only deduplicate against an already-clean hero so branded og:image overlays (e.g. Guardian overlay-base64)
+        # never suppress the unbranded <article><img> sharing the same image path stem!
+        primary_hero = next((u for u in hero_candidates if not _is_branded_social_image_url(u)), "")
         body_imgs = _extract_editorial_images(scope, article_url, hero_url=primary_hero, limit=4)
         for bi in body_imgs:
             _add_hero_candidate(bi["url"])
@@ -1535,7 +1600,7 @@ def extract_story_details(
                 video_url = _extract_editorial_video(
                     fallback_html, fallback_html, article_url, article_title=title, verify_playable=True
                 )
-            primary_now = hero_candidates[0] if hero_candidates else ""
+            primary_now = next((u for u in hero_candidates if not _is_branded_social_image_url(u)), "")
             feed_imgs = _extract_editorial_images(fallback_html, article_url, hero_url=primary_now, limit=3)
             for fi in feed_imgs:
                 _add_hero_candidate(fi["url"])
@@ -1546,7 +1611,15 @@ def extract_story_details(
 
     source_kind = "article" if paragraphs else ("excerpt" if fallback_desc else "unavailable")
     readable_text = "\n\n".join(text for text, _ in paragraphs) if paragraphs else fallback_desc
+    # Strictly prioritize clean natural/landscape editorial photos over 1:1 crops and branded social-card overlays
+    hero_candidates = _rank_hero_candidates(hero_candidates)
     image_url = hero_candidates[0] if hero_candidates else ""
+    if image_url and extra_images:
+        hero_stem = _normalize_image_stem(image_url)
+        extra_images = [
+            ei for ei in extra_images
+            if isinstance(ei, dict) and ei.get("url") and _normalize_image_stem(ei["url"]) != hero_stem
+        ]
 
     primary_label = (source_name or "").strip()
     if not primary_label and article_url:
@@ -2140,10 +2213,27 @@ def _mirror_image_to_r2(
             except Exception:
                 ref = ""
 
-        raw, ctype = _http_get(image_url, timeout=11, max_bytes=6_000_000, referer=ref)
-        if not raw or "text/html" in (ctype or "").lower() or "svg" in (ctype or "").lower():
-            return ""
-        if _is_publisher_logo_or_bad_hero_bytes(raw, enforce_editorial_dims=enforce_editorial_dims):
+        raw, ctype = b"", ""
+        fetch_urls = []
+        unbranded_url = _unbrand_image_url(image_url)
+        if unbranded_url and unbranded_url != image_url:
+            fetch_urls.append(unbranded_url)
+        fetch_urls.append(image_url)
+
+        for cand_fetch_url in fetch_urls:
+            try:
+                cand_raw, cand_ctype = _http_get(cand_fetch_url, timeout=11, max_bytes=6_000_000, referer=ref)
+            except Exception:
+                continue
+            if not cand_raw or "text/html" in (cand_ctype or "").lower() or "svg" in (cand_ctype or "").lower():
+                continue
+            if _is_publisher_logo_or_bad_hero_bytes(cand_raw, enforce_editorial_dims=enforce_editorial_dims):
+                continue
+            raw, ctype = cand_raw, cand_ctype
+            image_url = cand_fetch_url
+            break
+
+        if not raw:
             return ""
 
         should_clean = auto_clean_logos
@@ -2199,7 +2289,7 @@ def _resolve_and_mirror_hero_image(
     ref = referer_url or details.get("url") or ""
 
     def _try_pool(urls: list[str], credit_label: str = "") -> tuple[str, str]:
-        for raw_u in urls:
+        for raw_u in _rank_hero_candidates(urls):
             u = (raw_u or "").strip()
             if not u or u in tried or not _is_valid_hero_image_url(u):
                 continue

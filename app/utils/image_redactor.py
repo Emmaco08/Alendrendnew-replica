@@ -366,13 +366,13 @@ def _apply_inpaint_region(img_rgba: Image.Image, x0: int, y0: int, x1: int, y1: 
     rgb = img_rgba.convert("RGB")
     rw = max(1, x1 - x0)
     rh = max(1, y1 - y0)
-    feather = max(3, min(10, min(rw, rh) // 8))
+    feather = max(3, min(14, min(rw, rh) // 8))
     mask, (ex0, ey0, ex1, ey1) = _make_feathered_mask(W, H, x0, y0, x1, y1, feather=feather)
     ew = max(1, ex1 - ex0)
     eh = max(1, ey1 - ey0)
 
-    # Sample strips just OUTSIDE the expanded box (or fallback to original box boundary)
-    strip = max(4, min(14, int(min(rw, rh) * 0.25)))
+    # Sample strips strictly OUTSIDE the expanded box so zero compressed logo-edge ringing bleeds in
+    strip = max(5, min(20, int(min(rw, rh) * 0.22)))
     sx0, sy0, sx1, sy1 = ex0, ey0, ex1, ey1
 
     top_strip = rgb.crop((sx0, max(0, sy0 - strip), sx1, sy0)) if sy0 > 2 else None
@@ -380,18 +380,17 @@ def _apply_inpaint_region(img_rgba: Image.Image, x0: int, y0: int, x1: int, y1: 
     left_strip = rgb.crop((max(0, sx0 - strip), sy0, sx0, sy1)) if sx0 > 2 else None
     right_strip = rgb.crop((sx1, sy0, min(W, sx1 + strip), sy1)) if sx1 < W - 2 else None
 
-    # Gently smooth boundary strips before stretching so dust/text edges never streak
     def _prep_strip(st_img: Image.Image | None, horizontal_axis: bool) -> Image.Image | None:
         if st_img is None or st_img.width <= 0 or st_img.height <= 0:
             return None
-        # Collapse along the thin axis to 1px average, smooth along the long axis, then stretch!
+        clean_st = st_img
+        if clean_st.width >= 3 and clean_st.height >= 3:
+            clean_st = clean_st.filter(ImageFilter.MedianFilter(size=3))
         if horizontal_axis:
-            # Top or bottom strip: collapse height -> 1px, then stretch to (ew, eh)
-            line = st_img.resize((ew, 1), Image.Resampling.BILINEAR)
+            line = clean_st.resize((ew, 1), Image.Resampling.BILINEAR)
             stretched = line.resize((ew, eh), Image.Resampling.BILINEAR)
         else:
-            # Left or right strip: collapse width -> 1px, then stretch to (ew, eh)
-            line = st_img.resize((1, eh), Image.Resampling.BILINEAR)
+            line = clean_st.resize((1, eh), Image.Resampling.BILINEAR)
             stretched = line.resize((ew, eh), Image.Resampling.BILINEAR)
         return stretched
 
@@ -433,8 +432,8 @@ def _apply_inpaint_region(img_rgba: Image.Image, x0: int, y0: int, x1: int, y1: 
         mean_rgb = _sample_surrounding_mean_rgb(rgb, x0, y0, x1, y1)
         patch = Image.new("RGB", (ew, eh), mean_rgb)
 
-    # Smooth any faint gradient inflection lines
-    soft_r = max(1.5, min(8.0, min(rw, rh) * 0.08))
+    # Smooth any faint gradient inflection lines proportionally to patch size
+    soft_r = max(1.8, min(14.0, min(rw, rh) * 0.09))
     patch = patch.filter(ImageFilter.GaussianBlur(radius=soft_r)).convert("RGBA")
 
     out = img_rgba.copy()
@@ -727,10 +726,308 @@ def _tighten_corner_bbox(
     return (tx0, ty0, tx1, ty1)
 
 
+def _rgb_dist(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+def _luma(rgb: tuple[int, int, int]) -> float:
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+
+def _is_skin_rgb(rgb: tuple[int, int, int]) -> bool:
+    r, g, b = rgb
+    return r > 95 and g > 40 and b > 20 and r > g and r > b and (r - g) > 15 and (max(r, g, b) - min(r, g, b)) > 15
+
+
+def _median_rgb(samples: list[tuple[int, int, int]]) -> tuple[int, int, int]:
+    if not samples:
+        return (0, 0, 0)
+    rs = sorted(c[0] for c in samples)
+    gs = sorted(c[1] for c in samples)
+    bs = sorted(c[2] for c in samples)
+    mid = len(samples) // 2
+    return (rs[mid], gs[mid], bs[mid])
+
+
+def _detect_flush_corner_plates(rgb: Image.Image) -> list[dict[str, Any]]:
+    """
+    Detect large or medium solid-background rectangular news brand plates anchored flush
+    into any corner — e.g. The Guardian (36%x26.5% navy/teal/red/burgundy plate),
+    BBC/Sky/CNN/Al Jazeera/Channels/Vanguard/Punch rectangular corner overlays.
+    Requires ALL three invariants:
+      1. Uniform solid plate fill + crisp straight horizontal & vertical step boundaries
+      2. High-contrast typography/wordmark inside (rejects plain walls, skies, curtains)
+      3. Reasonable corner plate proportions (7%..45% width, 4%..34% height)
+    """
+    W, H = rgb.size
+    sw = 320
+    sh = max(120, int(round(H * sw / float(W))))
+    small = rgb.resize((sw, sh), Image.Resampling.BILINEAR)
+    s_gray = small.convert("L")
+    s_edges = s_gray.filter(ImageFilter.FIND_EDGES)
+    px = small.load()
+    epx = s_edges.load()
+
+    max_pw = int(sw * 0.45)
+    min_pw = max(22, int(sw * 0.07))
+    max_ph = int(sh * 0.35)
+    min_ph = max(11, int(sh * 0.045))
+
+    results: list[dict[str, Any]] = []
+    # (name, x_anchor, x_dir, y_anchor, y_dir)
+    specs = [
+        ("bottom_right", sw - 1, -1, sh - 1, -1),
+        ("bottom_left", 0, 1, sh - 1, -1),
+        ("top_right", sw - 1, -1, 0, 1),
+        ("top_left", 0, 1, 0, 1),
+    ]
+
+    for name, xa, xd, ya, yd in specs:
+        # Sample corner seed color from 4x4 patch inset 1px from image edge
+        corner_samples = [
+            px[xa + xd * dx, ya + yd * dy]
+            for dy in range(1, 5)
+            for dx in range(1, 5)
+        ]
+        seed = _median_rgb(corner_samples)
+        if _is_skin_rgb(seed):
+            continue
+        # Ensure corner itself is actually a flat uniform fill (not noisy photo detail)
+        if sum(1 for c in corner_samples if _rgb_dist(c, seed) <= 28.0) < 12:
+            continue
+
+        # Walk horizontally along outer 3px strip to locate horizontal span of plate
+        pw = 0
+        misses = 0
+        for step in range(1, max_pw + 1):
+            x = xa + xd * step
+            strip_match = sum(
+                1 for dy in range(1, 4) if _rgb_dist(px[x, ya + yd * dy], seed) <= 36.0
+            )
+            if strip_match >= 2:
+                pw = step + 1
+                misses = 0
+            else:
+                misses += 1
+                if misses >= 3:
+                    break
+
+        # Walk vertically along outer 3px strip to locate vertical span of plate
+        ph = 0
+        misses = 0
+        for step in range(1, max_ph + 1):
+            y = ya + yd * step
+            strip_match = sum(
+                1 for dx in range(1, 4) if _rgb_dist(px[xa + xd * dx, y], seed) <= 36.0
+            )
+            if strip_match >= 2:
+                ph = step + 1
+                misses = 0
+            else:
+                misses += 1
+                if misses >= 3:
+                    break
+
+        if not (min_pw <= pw <= max_pw and min_ph <= ph <= max_ph):
+            continue
+
+        rx0, rx1 = (xa, xa + pw) if xd == 1 else (xa - pw + 1, xa + 1)
+        ry0, ry1 = (ya, ya + ph) if yd == 1 else (ya - ph + 1, ya + 1)
+        rx0, rx1 = max(0, rx0), min(sw, rx1)
+        ry0, ry1 = max(0, ry0), min(sh, ry1)
+        rw, rh = rx1 - rx0, ry1 - ry0
+        if rw < min_pw or rh < min_ph:
+            continue
+
+        # Verify sharp straight axis-aligned step edges facing the photograph!
+        # Horizontal interior edge (top of bottom_* plate, or bottom of top_* plate)
+        y_in = ry0 + 2 if yd == -1 else ry1 - 3
+        y_out = ry0 - 3 if yd == -1 else ry1 + 2
+        if not (0 <= y_in < sh and 0 <= y_out < sh):
+            continue
+
+        h_in_match = sum(1 for x in range(rx0 + 2, rx1 - 2) if _rgb_dist(px[x, y_in], seed) <= 38.0) / max(1, rw - 4)
+        h_out_diff = sum(1 for x in range(rx0 + 2, rx1 - 2) if _rgb_dist(px[x, y_out], seed) >= 28.0) / max(1, rw - 4)
+
+        # Vertical interior edge (left of *_right plate, or right of *_left plate)
+        x_in = rx0 + 2 if xd == -1 else rx1 - 3
+        x_out = rx0 - 3 if xd == -1 else rx1 + 2
+        if not (0 <= x_in < sw and 0 <= x_out < sw):
+            continue
+
+        v_in_match = sum(1 for y in range(ry0 + 2, ry1 - 2) if _rgb_dist(px[x_in, y], seed) <= 38.0) / max(1, rh - 4)
+        v_out_diff = sum(1 for y in range(ry0 + 2, ry1 - 2) if _rgb_dist(px[x_out, y], seed) >= 28.0) / max(1, rh - 4)
+
+        # Both inside border edges must cleanly hold the flat brand color,
+        # and outside pixels must step cleanly into the real photo.
+        if h_in_match < 0.72 or v_in_match < 0.72:
+            continue
+        if not (
+            (h_out_diff >= 0.68 and v_out_diff >= 0.68)
+            or (max(h_out_diff, v_out_diff) >= 0.88 and min(h_out_diff, v_out_diff) >= 0.45 and min(h_in_match, v_in_match) >= 0.80)
+        ):
+            continue
+
+        # Verify crisp wordmark / typography inside the plate (rejects plain walls, skies, suits!)
+        seed_luma = _luma(seed)
+        total = 0
+        fill_cnt = 0
+        glyph_cnt = 0
+        edge_sum = 0.0
+        luma_vals: list[float] = []
+        for y in range(ry0 + 1, ry1 - 1):
+            for x in range(rx0 + 1, rx1 - 1):
+                c = px[x, y]
+                total += 1
+                dist = _rgb_dist(c, seed)
+                lum = _luma(c)
+                luma_vals.append(lum)
+                edge_sum += epx[x, y]
+                if dist <= 36.0:
+                    fill_cnt += 1
+                elif abs(lum - seed_luma) >= 62.0 or dist >= 92.0:
+                    glyph_cnt += 1
+
+        if total < 80:
+            continue
+        fill_ratio = fill_cnt / total
+        glyph_ratio = glyph_cnt / total
+        edge_mean = edge_sum / total
+        mean_l = sum(luma_vals) / total
+        luma_std = math.sqrt(sum((v - mean_l) ** 2 for v in luma_vals) / total)
+
+        if not (0.26 <= fill_ratio <= 0.89 and 0.055 <= glyph_ratio <= 0.64):
+            continue
+        if edge_mean < 9.5 or luma_std < 26.0:
+            continue
+
+        # Pad interior edges slightly in full-res space so zero JPEG/WebP color ringing survives
+        pad_x = max(5, int(W * 0.008))
+        pad_y = max(5, int(H * 0.012))
+        fx0 = int(round(rx0 * W / sw))
+        fy0 = int(round(ry0 * H / sh))
+        fx1 = int(round(rx1 * W / sw))
+        fy1 = int(round(ry1 * H / sh))
+        if xd == -1:
+            fx0 = max(0, fx0 - pad_x)
+            fx1 = W
+        else:
+            fx0 = 0
+            fx1 = min(W, fx1 + pad_x)
+        if yd == -1:
+            fy0 = max(0, fy0 - pad_y)
+            fy1 = H
+        else:
+            fy0 = 0
+            fy1 = min(H, fy1 + pad_y)
+
+        results.append({
+            "corner": name,
+            "kind": "plate",
+            "x": round(fx0 / W, 4),
+            "y": round(fy0 / H, 4),
+            "w": round((fx1 - fx0) / W, 4),
+            "h": round((fy1 - fy0) / H, 4),
+            "mode": "inpaint",
+        })
+
+    return results
+
+
+def _detect_branded_edge_bars(rgb: Image.Image) -> list[dict[str, Any]]:
+    """
+    Detect full-width stamped publisher social-card bars along the bottom or top edge
+    (e.g. BBC `branded_news` bottom red bar, Sky News / Channels TV / Al Jazeera bars).
+    """
+    W, H = rgb.size
+    sw = 320
+    sh = max(120, int(round(H * sw / float(W))))
+    small = rgb.resize((sw, sh), Image.Resampling.BILINEAR)
+    s_edges = small.convert("L").filter(ImageFilter.FIND_EDGES)
+    px = small.load()
+    epx = s_edges.load()
+
+    bars: list[dict[str, Any]] = []
+    min_h = max(10, int(sh * 0.06))
+    max_h = int(sh * 0.19)
+
+    for edge_name, from_bottom in (("bottom_bar", True), ("top_bar", False)):
+        y_edge = sh - 2 if from_bottom else 1
+        row_samples = [px[x, y_edge] for x in range(6, sw - 6, 4)]
+        seed = _median_rgb(row_samples)
+        if _is_skin_rgb(seed):
+            continue
+        # Outer edge row must be digitally flat (rejects natural grass/water/roads with organic shading)
+        if sum(1 for c in row_samples if _rgb_dist(c, seed) <= 16.0) / max(1, len(row_samples)) < 0.88:
+            continue
+
+        # Walk inward until the bar ends cleanly across >=80% of width
+        bh = 0
+        for step in range(2, max_h + 1):
+            y = (sh - 1 - step) if from_bottom else step
+            match_frac = sum(1 for x in range(4, sw - 4, 2) if _rgb_dist(px[x, y], seed) <= 22.0) / max(1, (sw - 8) // 2)
+            if match_frac >= 0.65:
+                bh = step + 1
+            else:
+                break
+
+        if not (min_h <= bh <= max_h):
+            continue
+
+        ry0, ry1 = (sh - bh, sh) if from_bottom else (0, bh)
+        y_in = ry0 + 2 if from_bottom else ry1 - 3
+        y_out = ry0 - 3 if from_bottom else ry1 + 2
+        if not (0 <= y_in < sh and 0 <= y_out < sh):
+            continue
+
+        in_match = sum(1 for x in range(4, sw - 4, 2) if _rgb_dist(px[x, y_in], seed) <= 20.0) / max(1, (sw - 8) // 2)
+        out_diff = sum(1 for x in range(4, sw - 4, 2) if _rgb_dist(px[x, y_out], seed) >= 32.0) / max(1, (sw - 8) // 2)
+        if in_match < 0.82 or out_diff < 0.86:
+            continue
+
+        # Confirm high-contrast brand lettering/logo exists inside the bar (not a plain letterbox strip!)
+        seed_luma = _luma(seed)
+        total = fill_cnt = glyph_cnt = 0
+        edge_sum = 0.0
+        for y in range(ry0 + 1, ry1 - 1):
+            for x in range(2, sw - 2, 2):
+                c = px[x, y]
+                total += 1
+                dist = _rgb_dist(c, seed)
+                edge_sum += epx[x, y]
+                if dist <= 22.0:
+                    fill_cnt += 1
+                elif abs(_luma(c) - seed_luma) >= 72.0 or dist >= 100.0:
+                    glyph_cnt += 1
+
+        if total < 60:
+            continue
+        if fill_cnt / total < 0.58 or not (0.025 <= glyph_cnt / total <= 0.42):
+            continue
+        if edge_sum / total < 6.5:
+            continue
+
+        pad_y = max(4, int(H * 0.01))
+        fy0 = max(0, int(round(ry0 * H / sh)) - pad_y) if from_bottom else 0
+        fy1 = H if from_bottom else min(H, int(round(ry1 * H / sh)) + pad_y)
+        bars.append({
+            "corner": edge_name,
+            "kind": "edge_bar",
+            "x": 0.0,
+            "y": round(fy0 / H, 4),
+            "w": 1.0,
+            "h": round((fy1 - fy0) / H, 4),
+            "mode": "inpaint",
+        })
+
+    return bars
+
+
 def detect_corner_logos(img: Image.Image) -> list[dict[str, Any]]:
     """
-    Conservative, pure-Pillow detector for rival news outlet corner logos/watermarks.
-    Designed for high precision (avoids false positives on faces, crowds, or busy scenes).
+    Multi-layer pure-Pillow detector for rival news outlet logos, corner plates,
+    branded social-card bars, inset corner badges, and photo-credit watermarks.
+    Designed for high precision (avoids false positives on faces, crowds, or plain walls).
     Returns normalized region dicts ready for `redact_image_regions`.
     """
     rgb = img.convert("RGB")
@@ -738,131 +1035,187 @@ def detect_corner_logos(img: Image.Image) -> list[dict[str, Any]]:
     if W < 400 or H < 250:
         return []
 
+    found: list[dict[str, Any]] = []
+    covered_corners: set[str] = set()
+
+    # Layer 1: Full-width branded publisher bottom/top bars (BBC branded_news, Sky, Channels)
+    bars = _detect_branded_edge_bars(rgb)
+    for bar in bars:
+        found.append(bar)
+        if bar["corner"] == "bottom_bar":
+            covered_corners.update({"bottom_left", "bottom_right"})
+        elif bar["corner"] == "top_bar":
+            covered_corners.update({"top_left", "top_right"})
+
+    # Layer 2: Large/medium flush rectangular corner brand plates (The Guardian 36%x26.5%, BBC, CNN, Sky)
+    plates = _detect_flush_corner_plates(rgb)
+    if len(plates) <= 2:
+        for plate in plates:
+            if plate["corner"] not in covered_corners:
+                found.append(plate)
+                covered_corners.add(plate["corner"])
+
+    # Layer 3: Multi-scale corner TV bugs, inset horizontal badges (Nairametrics, Channels),
+    # and sharp corner credit watermarks (e.g. "© Name/REUTERS")
     gray = rgb.convert("L")
     edge_map = gray.filter(ImageFilter.FIND_EDGES)
     hsv = rgb.convert("HSV")
 
-    cw = max(64, int(W * 0.16))
-    ch = max(36, int(H * 0.12))
-    band_x = max(24, int(W * 0.07))
-    band_y = max(18, int(H * 0.06))
-
-    corners = [
-        (
-            "top_left",
-            (0, 0, cw, ch),
-            [(cw, 0, min(W, cw + band_x), ch), (0, ch, cw, min(H, ch + band_y))],
-        ),
-        (
-            "top_right",
-            (W - cw, 0, W, ch),
-            [(max(0, W - cw - band_x), 0, W - cw, ch), (W - cw, ch, W, min(H, ch + band_y))],
-        ),
-        (
-            "bottom_left",
-            (0, H - ch, cw, H),
-            [(cw, H - ch, min(W, cw + band_x), H), (0, max(0, H - ch - band_y), cw, H - ch)],
-        ),
-        (
-            "bottom_right",
-            (W - cw, H - ch, W, H),
-            [(max(0, W - cw - band_x), H - ch, W - cw, H), (W - cw, max(0, H - ch - band_y), W, H - ch)],
-        ),
+    # (scale_name, width_frac, height_frac, band_x_frac, band_y_frac)
+    scales = [
+        ("bug", 0.16, 0.12, 0.07, 0.06),
+        ("wide_badge", 0.24, 0.095, 0.08, 0.06),
+        ("credit_strip", 0.21, 0.055, 0.07, 0.055),
     ]
 
-    found: list[dict[str, Any]] = []
-    for name, cbox, sboxes in corners:
-        c_rgb = rgb.crop(cbox)
-        if _skin_fraction(c_rgb) > 0.22:
+    for name in ("top_left", "top_right", "bottom_left", "bottom_right"):
+        if name in covered_corners:
             continue
 
-        c_gray = gray.crop(cbox)
-        c_edge = edge_map.crop(cbox)
-        c_hsv = hsv.crop(cbox)
+        matched_region = None
+        for scale_name, wf, hf, bxf, byf in scales:
+            cw = max(64, int(W * wf))
+            ch = max(24 if scale_name == "credit_strip" else 36, int(H * hf))
+            band_x = max(24, int(W * bxf))
+            band_y = max(16, int(H * byf))
 
-        e_corner = ImageStat.Stat(c_edge).mean[0]
-        luma_std_corner = ImageStat.Stat(c_gray).stddev[0]
-        sat_corner = ImageStat.Stat(c_hsv).mean[1]
-        hi_sat_corner = _high_sat_fraction(c_hsv)
-        bw_corner = _extreme_bw_fraction(c_gray)
+            if name == "top_left":
+                cbox = (0, 0, cw, ch)
+                sboxes = [(cw, 0, min(W, cw + band_x), ch), (0, ch, cw, min(H, ch + band_y))]
+            elif name == "top_right":
+                cbox = (W - cw, 0, W, ch)
+                sboxes = [(max(0, W - cw - band_x), 0, W - cw, ch), (W - cw, ch, W, min(H, ch + band_y))]
+            elif name == "bottom_left":
+                cbox = (0, H - ch, cw, H)
+                sboxes = [(cw, H - ch, min(W, cw + band_x), H), (0, max(0, H - ch - band_y), cw, H - ch)]
+            else:
+                cbox = (W - cw, H - ch, W, H)
+                sboxes = [(max(0, W - cw - band_x), H - ch, W - cw, H), (W - cw, max(0, H - ch - band_y), W, H - ch)]
 
-        # Measure immediate surrounding background bands
-        e_s_list = []
-        luma_std_s_list = []
-        sat_s_list = []
-        hi_sat_s_list = []
-        bw_s_list = []
-        rgb_s_means = []
-        for sb in sboxes:
-            if sb[2] <= sb[0] or sb[3] <= sb[1]:
+            c_rgb = rgb.crop(cbox)
+            skin_frac = _skin_fraction(c_rgb)
+            if scale_name != "credit_strip" and skin_frac > 0.22:
                 continue
-            e_s_list.append(ImageStat.Stat(edge_map.crop(sb)).mean[0])
-            luma_std_s_list.append(ImageStat.Stat(gray.crop(sb)).stddev[0])
-            sb_hsv = hsv.crop(sb)
-            sat_s_list.append(ImageStat.Stat(sb_hsv).mean[1])
-            hi_sat_s_list.append(_high_sat_fraction(sb_hsv))
-            bw_s_list.append(_extreme_bw_fraction(gray.crop(sb)))
-            rgb_s_means.append(ImageStat.Stat(rgb.crop(sb)).mean)
 
-        if not e_s_list:
-            continue
+            c_gray = gray.crop(cbox)
+            c_edge = edge_map.crop(cbox)
+            c_hsv = hsv.crop(cbox)
 
-        e_surround = sum(e_s_list) / len(e_s_list)
-        luma_std_surround = sum(luma_std_s_list) / len(luma_std_s_list)
-        sat_surround = sum(sat_s_list) / len(sat_s_list)
-        hi_sat_surround = sum(hi_sat_s_list) / len(hi_sat_s_list)
-        bw_surround = sum(bw_s_list) / len(bw_s_list)
-        mean_rgb_surround = (
-            sum(m[0] for m in rgb_s_means) / len(rgb_s_means),
-            sum(m[1] for m in rgb_s_means) / len(rgb_s_means),
-            sum(m[2] for m in rgb_s_means) / len(rgb_s_means),
-        )
+            e_corner = ImageStat.Stat(c_edge).mean[0]
+            luma_std_corner = ImageStat.Stat(c_gray).stddev[0]
+            sat_corner = ImageStat.Stat(c_hsv).mean[1]
+            hi_sat_corner = _high_sat_fraction(c_hsv)
+            bw_corner = _extreme_bw_fraction(c_gray)
 
-        # Signal A: Crisp localized text/graphic bug over calm corner background
-        sig_edge_spike = (
-            e_surround < 14.0
-            and e_corner >= max(9.5, e_surround * 2.5)
-            and luma_std_corner >= max(22.0, luma_std_surround * 2.1)
-        )
-        # Signal B: Bright brand-colored broadcast box (CNN red, Channels yellow/blue, Vanguard red, etc.)
-        sig_brand_box = (
-            e_surround < 20.0
-            and sat_corner >= sat_surround + 35.0
-            and (hi_sat_corner - hi_sat_surround) >= 0.20
-            and hi_sat_corner <= 0.90
-            and e_corner >= max(8.0, e_surround * 2.2)
-        )
-        # Signal C: High-contrast monochrome corner badge (black/white tile box with lettering)
-        sig_mono_badge = (
-            e_surround < 16.0
-            and bw_surround < 0.08
-            and bw_corner >= 0.16
-            and e_corner >= max(10.0, e_surround * 2.4)
-            and luma_std_corner >= max(28.0, luma_std_surround * 1.9)
-        )
+            e_s_list = []
+            luma_std_s_list = []
+            sat_s_list = []
+            hi_sat_s_list = []
+            bw_s_list = []
+            rgb_s_means = []
+            for sb in sboxes:
+                if sb[2] <= sb[0] or sb[3] <= sb[1]:
+                    continue
+                e_s_list.append(ImageStat.Stat(edge_map.crop(sb)).mean[0])
+                luma_std_s_list.append(ImageStat.Stat(gray.crop(sb)).stddev[0])
+                sb_hsv = hsv.crop(sb)
+                sat_s_list.append(ImageStat.Stat(sb_hsv).mean[1])
+                hi_sat_s_list.append(_high_sat_fraction(sb_hsv))
+                bw_s_list.append(_extreme_bw_fraction(gray.crop(sb)))
+                rgb_s_means.append(ImageStat.Stat(rgb.crop(sb)).mean)
 
-        if sig_edge_spike or sig_brand_box or sig_mono_badge:
-            tx0, ty0, tx1, ty1 = _tighten_corner_bbox(c_rgb, mean_rgb_surround, cbox, W, H)
-            found.append({
-                "corner": name,
-                "x": round(tx0 / W, 4),
-                "y": round(ty0 / H, 4),
-                "w": round((tx1 - tx0) / W, 4),
-                "h": round((ty1 - ty0) / H, 4),
-                "mode": "inpaint",
-            })
+            if not e_s_list:
+                continue
 
-    # Safety guard: if 3+ corners triggered, it's likely a decorative border or collage — leave untouched
-    if len(found) > 2:
+            e_surround = sum(e_s_list) / len(e_s_list)
+            luma_std_surround = sum(luma_std_s_list) / len(luma_std_s_list)
+            sat_surround = sum(sat_s_list) / len(sat_s_list)
+            hi_sat_surround = sum(hi_sat_s_list) / len(hi_sat_s_list)
+            bw_surround = sum(bw_s_list) / len(bw_s_list)
+            mean_rgb_surround = (
+                sum(m[0] for m in rgb_s_means) / len(rgb_s_means),
+                sum(m[1] for m in rgb_s_means) / len(rgb_s_means),
+                sum(m[2] for m in rgb_s_means) / len(rgb_s_means),
+            )
+
+            if scale_name == "credit_strip":
+                # Thin crisp copyright/agency text strip along bottom corners (e.g. "© Christian Mang/REUTERS")
+                if not name.startswith("bottom_"):
+                    continue
+                if skin_frac > 0.22:
+                    # Over warm/blurred foreground bokeh, require an unmistakable ultra-sharp white text spike
+                    sig_credit = (
+                        e_surround < 10.0
+                        and e_corner >= max(18.0, e_surround * 3.0)
+                        and luma_std_corner >= 32.0
+                    )
+                else:
+                    sig_credit = (
+                        e_surround < 14.0
+                        and e_corner >= max(16.0, e_surround * 2.5)
+                        and luma_std_corner >= max(30.0, luma_std_surround * 1.55)
+                    )
+                hit = sig_credit
+            else:
+                # Signal A: Crisp localized text/graphic bug over calm corner background
+                sig_edge_spike = (
+                    e_surround < 14.0
+                    and e_corner >= max(9.5, e_surround * 2.5)
+                    and luma_std_corner >= max(22.0, luma_std_surround * 2.1)
+                )
+                # Signal B: Bright brand-colored broadcast box (CNN red, Channels yellow/blue, Vanguard red, etc.)
+                sig_brand_box = (
+                    e_surround < 20.0
+                    and sat_corner >= sat_surround + 35.0
+                    and (hi_sat_corner - hi_sat_surround) >= 0.20
+                    and hi_sat_corner <= 0.90
+                    and e_corner >= max(8.0, e_surround * 2.2)
+                )
+                # Signal C: High-contrast monochrome corner badge (black/white tile box with lettering)
+                sig_mono_badge = (
+                    e_surround < 16.0
+                    and bw_surround < 0.08
+                    and bw_corner >= 0.16
+                    and e_corner >= max(10.0, e_surround * 2.4)
+                    and luma_std_corner >= max(28.0, luma_std_surround * 1.9)
+                )
+                hit = sig_edge_spike or sig_brand_box or sig_mono_badge
+
+            if hit:
+                tx0, ty0, tx1, ty1 = _tighten_corner_bbox(c_rgb, mean_rgb_surround, cbox, W, H)
+                matched_region = {
+                    "corner": name,
+                    "kind": scale_name,
+                    "x": round(tx0 / W, 4),
+                    "y": round(ty0 / H, 4),
+                    "w": round((tx1 - tx0) / W, 4),
+                    "h": round((ty1 - ty0) / H, 4),
+                    "mode": "inpaint",
+                }
+                break
+
+        if matched_region:
+            found.append(matched_region)
+            covered_corners.add(name)
+
+    # Safety guard: if 3+ independent corner bugs triggered (without an edge bar), leave untouched
+    corner_only = [r for r in found if r.get("kind") != "edge_bar"]
+    if len(corner_only) > 2:
         return []
     return found
 
 
-def auto_clean_corner_logos(image_bytes: bytes) -> tuple[bytes, list[dict[str, Any]]]:
+def auto_clean_corner_logos(
+    image_bytes: bytes,
+    ignore_only_corners: set[str] | frozenset[str] | None = None,
+) -> tuple[bytes, list[dict[str, Any]]]:
     """
-    Inspect `image_bytes` for rival outlet corner watermarks/bugs and seamlessly
-    remove them when confidently detected. Returns `(output_bytes, cleaned_regions)`.
-    When no corner bug is detected, returns the original `image_bytes` untouched.
+    Inspect `image_bytes` for rival outlet corner plates, branded social-card bars,
+    corner TV bugs, and photo-credit watermarks, and seamlessly clean them when
+    confidently detected. Returns `(output_bytes, cleaned_regions)`.
+    When no rival logo is detected, returns the original `image_bytes` untouched.
+    If `ignore_only_corners` is given and EVERY detected region belongs to those
+    corners, the image is left untouched (avoids re-processing legacy PSG-stamped photos).
     """
     if not image_bytes:
         return image_bytes, []
@@ -874,7 +1227,49 @@ def auto_clean_corner_logos(image_bytes: bytes) -> tuple[bytes, list[dict[str, A
         regions = detect_corner_logos(img)
         if not regions:
             return image_bytes, []
-        cleaned = redact_image_regions(image_bytes, regions, output_format="WEBP")
+        if ignore_only_corners:
+            if not any(r.get("corner") not in ignore_only_corners for r in regions):
+                return image_bytes, []
+
+        # If a full-width stamped publisher bar (e.g. BBC branded_news bottom bar) was detected
+        # cleanly, crop it off directly so the resulting photo stays 100% razor-sharp!
+        edge_bars = [r for r in regions if r.get("kind") == "edge_bar"]
+        other_regions = [r for r in regions if r.get("kind") != "edge_bar"]
+        work_bytes = image_bytes
+        if edge_bars:
+            W, H = img.size
+            crop_top = 0
+            crop_bot = H
+            for bar in edge_bars:
+                if bar["corner"] == "bottom_bar":
+                    crop_bot = min(crop_bot, max(int(H * 0.78), int(round(bar["y"] * H))))
+                elif bar["corner"] == "top_bar":
+                    crop_top = max(crop_top, min(int(H * 0.22), int(round((bar["y"] + bar["h"]) * H))))
+            if crop_bot - crop_top >= max(200, int(H * 0.72)):
+                cropped = img.convert("RGB").crop((0, crop_top, W, crop_bot))
+                buf = io.BytesIO()
+                cropped.save(buf, format="WEBP", quality=88, method=4)
+                work_bytes = buf.getvalue()
+                if other_regions:
+                    # Remap remaining corner regions to cropped coordinates
+                    new_h = crop_bot - crop_top
+                    remapped = []
+                    for r in other_regions:
+                        ry0 = max(0, int(round(r["y"] * H)) - crop_top)
+                        ry1 = min(new_h, int(round((r["y"] + r["h"]) * H)) - crop_top)
+                        if ry1 - ry0 >= 8:
+                            remapped.append({
+                                **r,
+                                "y": round(ry0 / new_h, 4),
+                                "h": round((ry1 - ry0) / new_h, 4),
+                            })
+                    other_regions = remapped
+                if not other_regions:
+                    return work_bytes, regions
+            else:
+                other_regions = regions
+
+        cleaned = redact_image_regions(work_bytes, other_regions, output_format="WEBP")
         return cleaned, regions
     except Exception:
         return image_bytes, []

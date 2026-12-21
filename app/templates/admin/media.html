@@ -4,10 +4,24 @@
 {% block page_title %}Cloudflare R2 Media Library{% endblock %}
 
 {% block topbar_actions %}
+{% if current_user.role in ('superadmin', 'admin', 'editor') %}
+<button type="button" class="nr-btn nr-btn--dark" id="bulk-clean-logos-btn" onclick="startBulkLogoClean(this)">Auto-Clean Rival Logos</button>
+{% endif %}
 <button type="button" class="nr-btn nr-btn--primary" onclick="document.getElementById('r2-multi-upload').click()">+ Upload Media</button>
 {% endblock %}
 
 {% block content %}
+
+<!-- Live Bulk Rival-Logo Cleaner Progress Banner -->
+<div class="nr-card" id="bulk-clean-banner" style="display:none;margin-bottom:1.1rem;border-left:4px solid var(--nr-ink);">
+    <div class="nr-card-body" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:0.85rem 1.1rem;">
+        <div>
+            <div style="font-size:0.85rem;font-weight:800;color:var(--nr-ink);" id="bulk-clean-title">Scanning live story photos for rival logos...</div>
+            <div style="font-size:0.76rem;color:var(--nr-ink-muted);margin-top:0.2rem;" id="bulk-clean-sub">Checking Guardian plates, BBC branded bars, corner bugs, and agency watermarks.</div>
+        </div>
+        <button type="button" class="nr-btn nr-btn--sm" id="bulk-clean-stop-btn" onclick="stopBulkLogoClean()">Stop</button>
+    </div>
+</div>
 
 <!-- Drag & Drop Cloudflare R2 Upload Zone -->
 <div class="nr-card" style="margin-bottom:1.25rem;">
@@ -186,6 +200,105 @@ async function deleteMediaItem(btn) {
         targetRow: btn.closest('.nr-media-card'),
         isDelete: true,
     });
+}
+
+window._psgBulkCleanStop = false;
+window._psgBulkCleanRunning = false;
+
+function stopBulkLogoClean() {
+    window._psgBulkCleanStop = true;
+    const stopBtn = document.getElementById('bulk-clean-stop-btn');
+    if (stopBtn) {
+        stopBtn.disabled = true;
+        stopBtn.textContent = 'Stopping...';
+    }
+}
+
+async function startBulkLogoClean(btn) {
+    if (window._psgBulkCleanRunning) return;
+    const ok = await window.psgAdminConfirm(
+        'Scan recent published story photos and automatically erase rival news outlet corner logos, Guardian plates, BBC branded bars, and agency watermarks? Clean photos stay untouched.',
+        { title: 'Auto-clean rival logos on live stories?', confirmLabel: 'Scan & Clean Now' }
+    );
+    if (!ok) return;
+
+    const endpoint = {{ url_for('admin.auto_clean_existing_media') | tojson }};
+    const csrf = document.querySelector('meta[name="studio-csrf"]')?.content || {{ csrf_token() | tojson }};
+    const banner = document.getElementById('bulk-clean-banner');
+    const titleEl = document.getElementById('bulk-clean-title');
+    const subEl = document.getElementById('bulk-clean-sub');
+    const stopBtn = document.getElementById('bulk-clean-stop-btn');
+
+    window._psgBulkCleanRunning = true;
+    window._psgBulkCleanStop = false;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Cleaning...';
+    }
+    if (banner) banner.style.display = 'block';
+    if (stopBtn) {
+        stopBtn.style.display = '';
+        stopBtn.disabled = false;
+        stopBtn.textContent = 'Stop';
+    }
+
+    let offset = 0;
+    const batchSize = 8;
+    const maxStories = 80;
+    let totalScanned = 0;
+    let totalCleaned = 0;
+    let hadError = false;
+
+    try {
+        while (!window._psgBulkCleanStop && offset < maxStories) {
+            if (titleEl) {
+                titleEl.textContent = `Scanning live stories (${totalScanned} checked · ${totalCleaned} logo${totalCleaned === 1 ? '' : 's'} cleaned)...`;
+            }
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: JSON.stringify({ offset, limit: batchSize })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Bulk logo scan failed.');
+            }
+            totalScanned += Number(data.scanned || 0);
+            totalCleaned += Number(data.cleaned || 0);
+            if (subEl && Array.isArray(data.details) && data.details.length) {
+                const latest = data.details[data.details.length - 1];
+                subEl.textContent = `Last cleaned: "${latest.title || latest.slug}" (${(latest.kinds || ['logo']).join(', ')})`;
+            }
+            offset = Number(data.next_offset || (offset + batchSize));
+            if (!data.has_more || !data.scanned) break;
+        }
+    } catch (err) {
+        hadError = true;
+        if (window.nrToast) window.nrToast(err.message || 'Bulk logo clean encountered an error.', 'error');
+    } finally {
+        window._psgBulkCleanRunning = false;
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Auto-Clean Rival Logos';
+        }
+        if (titleEl) {
+            titleEl.textContent = window._psgBulkCleanStop
+                ? `Scan stopped — checked ${totalScanned} stories, cleaned ${totalCleaned} rival logo photo(s).`
+                : `Scan complete — checked ${totalScanned} live stories, cleaned ${totalCleaned} rival logo photo(s).`;
+        }
+        if (stopBtn) stopBtn.style.display = 'none';
+        if (!hadError && window.nrToast) {
+            window.nrToast(
+                totalCleaned > 0
+                    ? `Erased rival logos from ${totalCleaned} live story photo(s) across ${totalScanned} checked.`
+                    : `Scanned ${totalScanned} recent live stories — all photos are clean!`,
+                'success'
+            );
+        }
+        if (totalCleaned > 0 && typeof window.psgAdminRefresh === 'function') {
+            setTimeout(() => window.psgAdminRefresh(window.location.href, { preserveScroll: true }), 400);
+        }
+    }
 }
 </script>
 {% endblock %}
