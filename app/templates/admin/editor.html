@@ -946,8 +946,8 @@ function syncEditorAfterSave(applyRestoredContent) {
             blocks = st.blocks.length ? st.blocks : [{ type: 'paragraph', content: '' }];
             renderBlocks();
         }
-    } else if (typeof updateMetricsAndPreview === 'function') {
-        updateMetricsAndPreview();
+    } else if (typeof updateMetrics === 'function') {
+        updateMetrics();
     }
 }
 
@@ -1012,7 +1012,7 @@ function autoExtractSummaryAndBullets() {
 
     if (summaryEl) summaryEl.value = summaryText;
     if (bulletsEl && picks.length) bulletsEl.value = picks.join('\n');
-    if (typeof updateMetricsAndPreview === 'function') updateMetricsAndPreview();
+    if (typeof updateMetrics === 'function') updateMetrics();
     if (window.nrToast) window.nrToast('Extracted summary & key takeaways from your draft!', 'success');
 }
 
