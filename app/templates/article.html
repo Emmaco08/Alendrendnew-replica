@@ -236,18 +236,19 @@
             </figure>
             {% endif %}
 
-            {% elif block.type == 'video' %}
-            <figure class="bbc-inline-figure">
+            {% elif block.type == 'video' and block.url %}
+            <figure class="bbc-inline-figure" data-video-figure>
                 <div class="story-video-wrapper">
                     {% if 'watch?v=' in block.url %}
-                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen loading="lazy"></iframe>
+                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('watch?v=')[1].split('&')[0] }}" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     {% elif 'youtu.be/' in block.url %}
-                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen loading="lazy"></iframe>
+                    <iframe title="Embedded video" src="https://www.youtube.com/embed/{{ block.url.split('youtu.be/')[1].split('?')[0] }}" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     {% elif 'embed/' in block.url or 'player.vimeo.com' in block.url %}
-                    <iframe title="Embedded video" src="{{ block.url }}" allowfullscreen loading="lazy"></iframe>
-                    {% elif block.url.lower().endswith(('.mp4', '.webm')) or '.mp4?' in block.url.lower() %}
-                    <video controls playsinline preload="metadata" style="width:100%;height:100%;background:#000;">
-                        <source src="{{ block.url }}" type="video/mp4">
+                    <iframe title="Embedded video" src="{{ block.url }}" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                    {% elif block.url.lower().endswith(('.mp4', '.webm')) or '.mp4?' in block.url.lower() or '.webm?' in block.url.lower() %}
+                    {% set _vid_mime = 'video/webm' if ('.webm' in block.url.lower()) else 'video/mp4' %}
+                    <video controls playsinline preload="metadata"{% if article.featured_image %} poster="{{ article.featured_image }}"{% endif %} style="width:100%;height:100%;background:#000;" onerror="var f=this.closest('[data-video-figure]');if(f)f.hidden=true;">
+                        <source src="{{ block.url }}" type="{{ _vid_mime }}" onerror="var f=this.closest('[data-video-figure]');if(f)f.hidden=true;">
                     </video>
                     {% else %}
                     <a href="{{ block.url }}" target="_blank" rel="noopener" class="bbc-btn-solid" style="margin:1.5rem;">Watch Video Report ↗</a>

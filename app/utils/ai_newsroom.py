@@ -714,7 +714,193 @@ _YT_ID_RE = re.compile(
 )
 _VIMEO_RE = re.compile(r'https?://(?:player\.)?vimeo\.com/(?:video/)?(\d{6,12})', re.I)
 _DM_RE = re.compile(r'https?://(?:www\.|geo\.)?dailymotion\.com/(?:embed/)?video/([A-Za-z0-9]+)', re.I)
-_MP4_RE = re.compile(r'https?://[^\s"\'<>\\]+\.(?:mp4|webm)(?:\?[^\s"\'<>\\]*)?', re.I)
+# Strict direct MP4/WebM URL matcher: NEVER truncates Akamai `.mp4.csmil/master.m3u8`!
+_MP4_RE = re.compile(r'https?://[^\s"\'<>\\]+\.(?:mp4|webm)(?:\?[^\s"\'<>\\]*)?(?=$|[\s"\'<>\\])', re.I)
+
+_PROMO_VIDEO_TITLE_RE = re.compile(
+    r'\b(?:back\s+to\s+school|back\s+to\s+business|subscribe\s+to\s+our|download\s+(?:our|the)\s+app|'
+    r'advert(?:isement)?|commercial|sponsored|promo\b|bet9ja|sportybet|watch\s+live\s+24/7|'
+    r'channel\s+trailer|live\s+stream\s+24/7)\b',
+    re.I,
+)
+_VIDEO_STOPWORDS = frozenset({
+    'about', 'after', 'again', 'against', 'amid', 'around', 'because', 'before', 'being',
+    'between', 'could', 'during', 'first', 'from', 'have', 'into', 'just', 'latest', 'live',
+    'more', 'most', 'news', 'over', 'report', 'says', 'said', 'some', 'story', 'that',
+    'their', 'there', 'these', 'they', 'this', 'through', 'today', 'under', 'video', 'watch',
+    'what', 'when', 'where', 'which', 'while', 'will', 'with', 'world', 'would', 'year', 'years',
+})
+
+
+def _video_keywords(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]{4,}", (text or "").lower())
+    return {w for w in words if w not in _VIDEO_STOPWORDS}
+
+
+def _is_video_title_relevant(video_title: str, article_title: str, source_text: str = "") -> bool:
+    """Confirm an embedded video's oEmbed title is NOT an unrelated site-wide promo or sidebar clip."""
+    vt = (video_title or "").strip()
+    if not vt:
+        return True
+    if _PROMO_VIDEO_TITLE_RE.search(vt):
+        return False
+    ref_text = f"{article_title or ''} {(source_text or '')[:1200]}".strip()
+    if not ref_text:
+        return True
+    v_kw = _video_keywords(vt)
+    r_kw = _video_keywords(ref_text)
+    if not v_kw or not r_kw:
+        return True
+    if v_kw & r_kw:
+        return True
+    # Also allow prefix stem matches (e.g. 'governor' vs 'governorship', 'protest' vs 'protests')
+    for vw in v_kw:
+        stem = vw[:5]
+        if len(stem) >= 5 and any(rw.startswith(stem) for rw in r_kw):
+            return True
+    return False
+
+
+def _clean_candidate_video_url(raw_u: str, article_url: str = "") -> str:
+    """Normalize a candidate editorial video URL and immediately reject unplayable/HLS/ad/live-widget URLs."""
+    u = unescape((raw_u or "").replace("\\/", "/")).strip()
+    u_low = u.lower()
+    if not u:
+        return ""
+    if any(b in u_low for b in (
+        "doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain",
+        ".csmil", ",avc_", "hlsvod.", ".m3u8",
+    )):
+        return ""
+    # Never pick site-wide autoplaying muted 24/7 live-TV sidebar/header widgets!
+    if "autoplay=1" in u_low and "mute=1" in u_low:
+        return ""
+    m_yt = _YT_ID_RE.search(u)
+    if m_yt:
+        return f"https://www.youtube.com/embed/{m_yt.group(1)}"
+    m_vm = _VIMEO_RE.search(u)
+    if m_vm:
+        return f"https://player.vimeo.com/video/{m_vm.group(1)}"
+    m_dm = _DM_RE.search(u)
+    if m_dm:
+        return f"https://www.dailymotion.com/embed/video/{m_dm.group(1)}"
+    if re.search(r"\.(?:mp4|webm)(?:\?[^#]*)?$", u, re.I):
+        resolved = urllib.parse.urljoin(article_url, u) if article_url else u
+        if resolved.lower().startswith(("http://", "https://")):
+            return resolved
+    return ""
+
+
+def _verify_playable_editorial_video(
+    video_url: str,
+    article_title: str = "",
+    source_text: str = "",
+    check_network: bool = True,
+) -> tuple[bool, str]:
+    """
+    Strictly verify that an extracted video URL is BOTH playable in reader browsers
+    AND topically relevant to the story (never 503/404/403, never truncated Akamai HLS,
+    never disabled YouTube embeds, never unrelated site-wide promo widgets).
+    Returns `(is_playable, reason)`.
+    """
+    clean = _clean_candidate_video_url(video_url)
+    if not clean:
+        return False, "Unplayable, HLS/csmil fragment, or unsupported video URL."
+    if not check_network:
+        return True, "structural-ok"
+
+    # 1. YouTube oEmbed check (verifies video exists, is public, allows embedding, AND checks title relevance!)
+    m_yt = _YT_ID_RE.search(clean)
+    if m_yt:
+        vid_id = m_yt.group(1)
+        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={vid_id}&format=json"
+        try:
+            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status != 200:
+                    return False, f"YouTube oEmbed HTTP {resp.status}"
+                info = json.loads(resp.read(65536).decode("utf-8", "ignore"))
+            v_title = (info.get("title") or "").strip()
+            if not _is_video_title_relevant(v_title, article_title, source_text):
+                return False, f"YouTube video appears unrelated or promotional: {v_title[:80]}"
+            return True, f"YouTube verified: {v_title[:80]}"
+        except Exception as exc:
+            return False, f"YouTube video unavailable or embedding disabled: {exc}"
+
+    # 2. Vimeo oEmbed check
+    m_vm = _VIMEO_RE.search(clean)
+    if m_vm:
+        vid_id = m_vm.group(1)
+        oembed_url = f"https://vimeo.com/api/oembed.json?url=https://vimeo.com/{vid_id}"
+        try:
+            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status != 200:
+                    return False, f"Vimeo oEmbed HTTP {resp.status}"
+                info = json.loads(resp.read(65536).decode("utf-8", "ignore"))
+            v_title = (info.get("title") or "").strip()
+            if not _is_video_title_relevant(v_title, article_title, source_text):
+                return False, f"Vimeo video appears unrelated: {v_title[:80]}"
+            return True, f"Vimeo verified: {v_title[:80]}"
+        except Exception as exc:
+            return False, f"Vimeo video unavailable: {exc}"
+
+    # 3. Dailymotion oEmbed check
+    m_dm = _DM_RE.search(clean)
+    if m_dm:
+        vid_id = m_dm.group(1)
+        oembed_url = f"https://www.dailymotion.com/services/oembed?url=https://www.dailymotion.com/video/{vid_id}"
+        try:
+            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status != 200:
+                    return False, f"Dailymotion oEmbed HTTP {resp.status}"
+                info = json.loads(resp.read(65536).decode("utf-8", "ignore"))
+            v_title = (info.get("title") or "").strip()
+            if not _is_video_title_relevant(v_title, article_title, source_text):
+                return False, f"Dailymotion video appears unrelated: {v_title[:80]}"
+            return True, f"Dailymotion verified: {v_title[:80]}"
+        except Exception as exc:
+            return False, f"Dailymotion video unavailable: {exc}"
+
+    # 4. Direct MP4 / WebM byte-range & container magic-bytes probe (simulating real reader browser — NO partner Referer!)
+    try:
+        req = urllib.request.Request(
+            clean,
+            headers={
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+                "Range": "bytes=0-2047",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            status = getattr(resp, "status", 200)
+            if status not in (200, 206):
+                return False, f"Direct video HTTP {status}"
+            ct = (resp.headers.get("Content-Type") or "").lower()
+            if any(bad_ct in ct for bad_ct in ("text/html", "text/plain", "application/json", "mpegurl", "xml")):
+                return False, f"Direct video returned non-video Content-Type: {ct}"
+            # Check total file size when server reports Content-Range or Content-Length
+            cr = resp.headers.get("Content-Range") or ""
+            total_bytes = 0
+            m_tot = re.search(r"/(\d+)\s*$", cr)
+            if m_tot:
+                total_bytes = int(m_tot.group(1))
+            elif status == 200 and (resp.headers.get("Content-Length") or "").isdigit():
+                total_bytes = int(resp.headers.get("Content-Length"))
+            if total_bytes and total_bytes < 20_000:
+                return False, f"Direct video file too small ({total_bytes} bytes)"
+
+            head_bytes = resp.read(2048)
+            if len(head_bytes) < 16:
+                return False, "Direct video returned empty payload"
+            is_mp4 = any(sig in head_bytes[:64] for sig in (b"ftyp", b"moov", b"mdat", b"wide", b"free"))
+            is_webm = head_bytes[:4] == b"\x1a\x45\xdf\xa3"
+            if not (is_mp4 or is_webm):
+                return False, "Direct video failed MP4/WebM container signature check"
+            return True, f"Direct video verified ({ct or 'video/mp4'})"
+    except Exception as exc:
+        return False, f"Direct video unreachable or blocked: {exc}"
+
 
 # Strictly unambiguous ad-network / pixel / placeholder / publisher-logo patterns safe to run on hero `og:image` URLs.
 # NOTE: Uses path/word boundaries so `/wp-content/uploads/` NEVER matches `ads/` and words like `apology` NEVER match `logo`!
@@ -782,82 +968,93 @@ def _normalize_image_stem(url: str) -> str:
         return ""
 
 
-def _extract_editorial_video(html: str, scope_html: str, article_url: str, fallback_video: str = "") -> str:
-    """Extract a real playable editorial video (YouTube, Vimeo, Dailymotion, or MP4) without picking ad/footer videos."""
-    def _clean_vid(raw_u: str) -> str:
-        u = unescape((raw_u or "").replace("\\/", "/")).strip()
-        u_low = u.lower()
-        if not u or any(b in u_low for b in ("doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain")):
-            return ""
-        # Never pick site-wide autoplaying muted 24/7 live-TV sidebar/header widgets!
-        if "autoplay=1" in u_low and "mute=1" in u_low:
-            return ""
-        m_yt = _YT_ID_RE.search(u)
-        if m_yt:
-            return f"https://www.youtube.com/embed/{m_yt.group(1)}"
-        m_vm = _VIMEO_RE.search(u)
-        if m_vm:
-            return f"https://player.vimeo.com/video/{m_vm.group(1)}"
-        m_dm = _DM_RE.search(u)
-        if m_dm:
-            return f"https://www.dailymotion.com/embed/video/{m_dm.group(1)}"
-        if re.search(r"\.(?:mp4|webm)(?:\?|$)", u, re.I):
-            return urllib.parse.urljoin(article_url, u)
-        return ""
+def _extract_editorial_video(
+    html: str,
+    scope_html: str,
+    article_url: str,
+    fallback_video: str = "",
+    article_title: str = "",
+    verify_playable: bool = False,
+) -> str:
+    """
+    Extract a genuine, story-specific, playable editorial video (YouTube, Vimeo, Dailymotion, or direct MP4/WebM).
+    NEVER scrapes site-wide sidebar/related-video carousels or truncated Akamai `.csmil` HLS URLs.
+    """
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    def _add_cand(raw_u: str) -> None:
+        c = _clean_candidate_video_url(raw_u, article_url=article_url)
+        if c and c not in seen:
+            seen.add(c)
+            candidates.append(c)
 
     if fallback_video:
-        c = _clean_vid(fallback_video)
-        if c:
-            return c
+        _add_cand(fallback_video)
 
-    # 1. Search inside main <article>/<main> scope FIRST (iframes, lazy-loaded embeds, WordPress blocks, <video>)
-    for zone in (scope_html,):
-        if not zone:
-            continue
-        # Strip sidebar/aside blocks from scope before searching for embedded videos
-        clean_zone = re.sub(r'<aside\b[^>]*>.*?</aside>', ' ', zone, flags=re.I | re.S)
+    # 1. Main <article>/<main> scope ONLY (excluding <aside>, related/sidebar containers)
+    if scope_html:
+        clean_zone = re.sub(r'<aside\b[^>]*>.*?</aside>', ' ', scope_html, flags=re.I | re.S)
+        clean_zone = re.sub(
+            r'<(?:section|div)\b[^>]*(?:class|id|data-testid|data-component)=["\'][^"\']*(?:related|recirc|sidebar|more-videos|recommended|trending|playlist|carousel)[^"\']*["\'][^>]*>.*?</(?:section|div)>',
+            ' ',
+            clean_zone,
+            flags=re.I | re.S,
+        )
         for im in re.finditer(r'<iframe\b[^>]*(?:data-lazy-src|data-src|data-litespeed-src|src)=["\']([^"\']+)["\']', clean_zone, flags=re.I):
-            c = _clean_vid(im.group(1))
-            if c:
-                return c
+            _add_cand(im.group(1))
         for rx in (_YT_ID_RE, _VIMEO_RE, _DM_RE):
-            m = rx.search(clean_zone)
-            if m:
-                c = _clean_vid(m.group(0))
-                if c:
-                    return c
+            for m in rx.finditer(clean_zone):
+                _add_cand(m.group(0))
         for vm in re.finditer(r'<(?:video|source)\b[^>]*(?:data-src|src)=["\']([^"\']+)["\']', clean_zone, flags=re.I):
-            c = _clean_vid(vm.group(1))
-            if c:
-                return c
+            _add_cand(vm.group(1))
 
-    # 2. JSON-LD VideoObject embedUrl / contentUrl
-    for jm in re.finditer(r'"(?:embedUrl|contentUrl)"\s*:\s*"(https?:\\?/\\?/[^"]+)"', html, flags=re.I):
-        c = _clean_vid(jm.group(1))
-        if c:
-            return c
+    # 2. Strict JSON-LD VideoObject only (never unrelated page-level JSON carousels!)
+    for script_m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html or "", flags=re.I | re.S):
+        blob = script_m.group(1) or ""
+        if "VideoObject" not in blob:
+            continue
+        try:
+            parsed = json.loads(blob)
+            stack = [parsed]
+            while stack:
+                node = stack.pop()
+                if isinstance(node, list):
+                    stack.extend(node)
+                elif isinstance(node, dict):
+                    nt = node.get("@type")
+                    is_vo = (nt == "VideoObject") or (isinstance(nt, list) and "VideoObject" in nt)
+                    if is_vo:
+                        vname = str(node.get("name") or node.get("headline") or "").strip()
+                        if not vname or _is_video_title_relevant(vname, article_title):
+                            for key in ("embedUrl", "contentUrl"):
+                                if isinstance(node.get(key), str):
+                                    _add_cand(node[key])
+                    for v in node.values():
+                        if isinstance(v, (dict, list)):
+                            stack.append(v)
+        except Exception:
+            for jm in re.finditer(r'"(?:embedUrl|contentUrl)"\s*:\s*"(https?:\\?/\\?/[^"]+)"', blob, flags=re.I):
+                _add_cand(jm.group(1))
 
     # 3. OpenGraph og:video metadata
     for prop in ("og:video:secure_url", "og:video:url", "og:video"):
         m = (
-            re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(prop)}["\'][^>]+content=["\']([^"\']+)["\']', html, flags=re.I)
-            or re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{re.escape(prop)}["\']', html, flags=re.I)
+            re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(prop)}["\'][^>]+content=["\']([^"\']+)["\']', html or "", flags=re.I)
+            or re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{re.escape(prop)}["\']', html or "", flags=re.I)
         )
         if m:
-            c = _clean_vid(m.group(1))
-            if c:
-                return c
+            _add_cand(m.group(1))
 
-    # 4. Direct story-specific MP4 / Vimeo fallback for broadcast desks (never site-wide YouTube live widgets)
-    host = urllib.parse.urlsplit(article_url).netloc.lower()
-    if any(d in host for d in ("dw.com", "theguardian.com", "sky.com", "france24.com", "euronews.com")):
-        for rx in (_VIMEO_RE, _MP4_RE):
-            m = rx.search(html)
-            if m:
-                c = _clean_vid(m.group(0))
-                if c:
-                    return c
+    if not candidates:
+        return ""
+    if not verify_playable:
+        return candidates[0]
 
+    for cand in candidates[:4]:
+        ok, _why = _verify_playable_editorial_video(cand, article_title=article_title, check_network=True)
+        if ok:
+            return cand
     return ""
 
 
@@ -1246,7 +1443,9 @@ def extract_story_details(
             if main_m:
                 scope = main_m.group(1)
 
-        video_url = _extract_editorial_video(html, scope, article_url, fallback_video=video_url)
+        video_url = _extract_editorial_video(
+            html, scope, article_url, fallback_video=video_url, article_title=title, verify_playable=True
+        )
 
         # 4. Main <article> / <main> editorial photos (add to hero waterfall AND keep distinct extras)
         primary_hero = hero_candidates[0] if hero_candidates else ""
@@ -1283,7 +1482,9 @@ def extract_story_details(
                 if feed_words > page_words:
                     paragraphs, quotes = feed_paras, feed_quotes
             if not video_url:
-                video_url = _extract_editorial_video(fallback_html, fallback_html, article_url)
+                video_url = _extract_editorial_video(
+                    fallback_html, fallback_html, article_url, article_title=title, verify_playable=True
+                )
             primary_now = hero_candidates[0] if hero_candidates else ""
             feed_imgs = _extract_editorial_images(fallback_html, article_url, hero_url=primary_now, limit=3)
             for fi in feed_imgs:
@@ -2491,6 +2692,151 @@ def _fine_tune_story(
     return fallback_doc, "source-verbatim"
 
 
+_BAD_HEADLINE_RE = re.compile(
+    r'\b(?:404\s+not\s+found|page\s+not\s+found|access\s+denied|just\s+a\s+moment|'
+    r'enable\s+javascript|subscribe\s+to\s+read|attention\s+required|cloudflare|error\s+50[0-9]|'
+    r'cookies?\s+are\s+disabled)\b|https?://',
+    re.I,
+)
+
+
+def _verify_story_before_publish(
+    headline: str,
+    subtitle: str,
+    blocks: list[dict],
+    hero_img: str,
+    details: dict,
+    glance: dict,
+    check_media_network: bool = True,
+) -> dict:
+    """
+    Strict pre-publish AI quality & media verification gate.
+    Ensures Desk AI is confident in every piece of content before marking an article live:
+      1. Headline & subtitle integrity (no error pages, URLs, or stub titles).
+      2. Deduplicated, clean prose blocks with zero scrape/ad artifacts.
+      3. Headline-to-body coherence & source-text factual grounding (catches LLM drift/hallucination).
+      4. Inline image & hero image URL validity (drops broken/empty media blocks).
+      5. Live embedded video playability & topical relevance verification (drops any unplayable
+         or off-topic video so Desk AI NEVER publishes a broken player or claims video falsely!).
+    Returns `{approved, hold_reasons, warnings, blocks, hero_img, video_verified, video_dropped_reason}`.
+    """
+    hold_reasons: list[str] = []
+    warnings: list[str] = []
+    clean_out: list[dict] = []
+    seen_para_keys: set[str] = set()
+    video_verified = False
+    video_dropped_reason = ""
+
+    h_clean = (headline or "").strip()
+    if len(h_clean) < 18 or _BAD_HEADLINE_RE.search(h_clean):
+        hold_reasons.append("Headline failed quality or error-page check.")
+
+    source_text_raw = (details.get("text") or "").strip()
+    if not source_text_raw and isinstance(details.get("paragraphs"), list):
+        source_text_raw = " ".join(str(p) for p in details["paragraphs"])
+
+    for blk in blocks or []:
+        if not isinstance(blk, dict):
+            continue
+        btype = blk.get("type")
+        if btype == "paragraph":
+            raw_c = scrub_editorial_paragraph(blk.get("content") or "")
+            if not raw_c:
+                continue
+            pkey = re.sub(r"\W+", " ", raw_c.lower()).strip()[:140]
+            if pkey and pkey in seen_para_keys:
+                continue
+            seen_para_keys.add(pkey)
+            clean_out.append({"type": "paragraph", "content": raw_c})
+        elif btype == "heading":
+            hc = re.sub(r"<[^>]+>", "", str(blk.get("content") or "")).strip()
+            if hc and len(hc) >= 4:
+                clean_out.append({"type": "heading", "content": hc})
+        elif btype == "quote":
+            qt = re.sub(r"<[^>]+>", "", str(blk.get("text") or "")).strip()
+            if qt and len(qt.split()) >= 4:
+                clean_out.append(blk)
+        elif btype == "image":
+            iu = (blk.get("url") or "").strip()
+            if iu and (iu.startswith(("http://", "https://", "/uploads/", "/static/"))) and not _AD_IMAGE_URL_RE.search(iu):
+                clean_out.append(blk)
+            else:
+                warnings.append("Dropped invalid inline image block.")
+        elif btype == "video":
+            vu = (blk.get("url") or "").strip()
+            ok_vid, vid_why = _verify_playable_editorial_video(
+                vu,
+                article_title=h_clean,
+                source_text=source_text_raw,
+                check_network=check_media_network,
+            )
+            if ok_vid:
+                norm_u = _clean_candidate_video_url(vu) or vu
+                nb = dict(blk)
+                nb["url"] = norm_u
+                clean_out.append(nb)
+                video_verified = True
+            else:
+                video_dropped_reason = vid_why
+                warnings.append(f"Dropped unplayable/unrelated video: {vid_why}")
+        else:
+            clean_out.append(blk)
+
+    # Remove any dangling heading at the very end of blocks
+    while clean_out and clean_out[-1].get("type") == "heading":
+        clean_out.pop()
+
+    # Validate hero_img URL sanity
+    safe_hero = (hero_img or "").strip()
+    if safe_hero and not safe_hero.startswith(("http://", "https://", "/uploads/", "/static/")):
+        safe_hero = ""
+        warnings.append("Cleared invalid non-HTTP hero image URL.")
+
+    # Prose depth check
+    para_blocks = [b for b in clean_out if b.get("type") == "paragraph"]
+    body_text = " ".join(
+        re.sub(r"<[^>]+>", " ", str(b.get("content") or b.get("text") or ""))
+        for b in clean_out
+        if b.get("type") in ("paragraph", "heading", "quote")
+    )
+    body_words = len(body_text.split())
+    min_words = 70 if video_verified else 85
+    if len(para_blocks) < 2 or body_words < min_words:
+        hold_reasons.append(f"Story body too thin ({body_words} words across {len(para_blocks)} paragraphs).")
+
+    # Headline-to-body coherence check (catches off-topic hallucinations)
+    h_kw = _video_keywords(h_clean)
+    b_kw = _video_keywords(body_text)
+    if len(h_kw) >= 3 and len(h_kw & b_kw) == 0:
+        # Check 5-char stem overlap before flagging
+        stem_hit = any(
+            len(hw) >= 5 and any(bw.startswith(hw[:5]) for bw in b_kw)
+            for hw in h_kw
+        )
+        if not stem_hit:
+            hold_reasons.append("Headline keywords do not match story body prose.")
+
+    # Source-text grounding overlap check (ensures generated story stays anchored to source facts)
+    if source_text_raw and len(source_text_raw.split()) >= 60 and body_words >= 60:
+        s_kw = _video_keywords(source_text_raw)
+        if len(s_kw) >= 12 and len(b_kw) >= 12:
+            overlap_ratio = len(s_kw & b_kw) / float(max(1, min(len(s_kw), len(b_kw))))
+            if overlap_ratio < 0.14:
+                hold_reasons.append(
+                    f"Low source-fact grounding overlap ({int(overlap_ratio * 100)}%); held for editor verification."
+                )
+
+    return {
+        "approved": len(hold_reasons) == 0,
+        "hold_reasons": hold_reasons,
+        "warnings": warnings,
+        "blocks": clean_out,
+        "hero_img": safe_hero,
+        "video_verified": video_verified,
+        "video_dropped_reason": video_dropped_reason,
+    }
+
+
 def _persist_generated_story(
     details: dict,
     ai_doc: dict,
@@ -2510,7 +2856,8 @@ def _persist_generated_story(
     site_ctx: dict | None = None,
     published_ts: float = 0.0,
 ) -> dict:
-    """Create Article + AIRunLog with R2 hero & verified multi-image mirroring, embedded video, clean At-a-Glance, and smart placement."""
+    """Create Article + AIRunLog with R2 hero & verified multi-image mirroring, playable-verified video, pre-publish verification gate, clean At-a-Glance, and smart placement."""
+    from flask import current_app
     from app.extensions import db
     from app.models.article import Article
     from app.models.ai_news import AIRunLog
@@ -2598,9 +2945,8 @@ def _persist_generated_story(
     add_photo_credit = str(settings.get("ai_add_photo_credit", "1")).strip() == "1"
     add_video_credit = str(settings.get("ai_add_video_credit", "1")).strip() == "1"
 
-    # Insert verified embedded video near the top (after opening paragraph) so readers can watch immediately
+    # Insert candidate embedded video near the top; pre-publish gate verifies real playability & relevance!
     video_url = details.get("video_url") or ""
-    video_inserted_idx = -1
     if include_video and video_url:
         video_inserted_idx = min(1, len(clean_blocks))
         clean_blocks.insert(
@@ -2611,7 +2957,6 @@ def _persist_generated_story(
                 "caption": f"Video report via {source_name}" if add_video_credit else "",
             },
         )
-        media_tags.append("video")
 
     if verified_extra_imgs:
         para_positions = [i for i, b in enumerate(clean_blocks) if b.get("type") == "paragraph"]
@@ -2648,18 +2993,6 @@ def _persist_generated_story(
     if ctype not in ("news", "feature", "article", "opinion"):
         ctype = "news"
 
-    tier, score, is_featured, is_editors_pick, is_breaking, breaking_until = _resolve_placement(
-        ai_doc,
-        settings,
-        placement_override=placement_override,
-        breaking_already_in_batch=breaking_already_in_batch,
-        site_ctx=site_ctx,
-        published_ts=published_ts,
-        has_image=bool(hero_img),
-        is_flagship_lead=bool(details.get("is_flagship_lead")),
-        consensus_count=int(details.get("consensus_count") or 1),
-    )
-
     # Clean subtitle & guarantee mistake-free, zero-duplicate 'At a glance'
     raw_sub = scrub_editorial_paragraph(ai_doc.get("subtitle") or "")
     raw_sub = re.sub(r"^(?:\.{2,}|…)\s*", "", raw_sub).strip()
@@ -2675,6 +3008,41 @@ def _persist_generated_story(
         raw_summary=str(ai_doc.get("summary") or "").strip(),
         raw_bullets=ai_doc.get("bullets") or [],
         blocks=clean_blocks,
+    )
+
+    # Strict Pre-Publish Verification Gate: verify text, coherence, grounding, images & live playable video
+    try:
+        is_testing = bool(current_app.config.get("TESTING"))
+    except RuntimeError:
+        is_testing = False
+    verify_res = _verify_story_before_publish(
+        headline=headline,
+        subtitle=clean_subtitle,
+        blocks=clean_blocks,
+        hero_img=hero_img,
+        details=details,
+        glance=glance,
+        check_media_network=not is_testing,
+    )
+    clean_blocks = verify_res["blocks"]
+    hero_img = verify_res["hero_img"]
+    if verify_res["video_verified"]:
+        media_tags.append("video")
+    if not verify_res["approved"]:
+        hold_msg = "; ".join(verify_res["hold_reasons"])
+        review_note = f"{review_note} {hold_msg}".strip() if review_note else hold_msg
+        auto_publish = False
+
+    tier, score, is_featured, is_editors_pick, is_breaking, breaking_until = _resolve_placement(
+        ai_doc,
+        settings,
+        placement_override=placement_override,
+        breaking_already_in_batch=breaking_already_in_batch,
+        site_ctx=site_ctx,
+        published_ts=published_ts,
+        has_image=bool(hero_img),
+        is_flagship_lead=bool(details.get("is_flagship_lead")),
+        consensus_count=int(details.get("consensus_count") or 1),
     )
 
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
@@ -2723,6 +3091,11 @@ def _persist_generated_story(
         if b.get("type") in ("paragraph", "heading", "quote")
     )
 
+    log_msg = (
+        f"For review: {review_note} {reason}"
+        if review_note
+        else f"[Verified] {reason}"
+    )[:500]
     db.session.add(AIRunLog(
         source_name=source_name,
         source_url=details["url"],
@@ -2733,7 +3106,7 @@ def _persist_generated_story(
         importance_score=score,
         model_used=used_model,
         media_found=media_label,
-        message=(f"For review: {review_note} {reason}" if review_note else reason)[:500],
+        message=log_msg,
     ))
     db.session.commit()
     if auto_publish:
@@ -2756,6 +3129,7 @@ def _persist_generated_story(
         "media": media_label,
         "word_count": word_count,
         "source": source_name,
+        "verified": verify_res["approved"],
     }
 
 

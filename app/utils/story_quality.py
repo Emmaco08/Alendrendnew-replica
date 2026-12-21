@@ -126,11 +126,24 @@ def clean_editor_block(block):
     return block
 
 
+def is_unplayable_video_url(url: str) -> bool:
+    """Reject empty URLs, Akamai multi-bitrate .csmil/HLS fragments, and broken non-playable streams."""
+    u = (url or '').strip()
+    if not u:
+        return True
+    low = u.lower()
+    if any(bad in low for bad in ('.csmil', ',avc_', 'hlsvod.', '.m3u8')):
+        return True
+    return False
+
+
 def public_story_blocks(blocks):
     for block in blocks or ():
         if not isinstance(block, dict):
             continue
         kind = block.get('type')
+        if kind == 'video' and is_unplayable_video_url(block.get('url')):
+            continue
         if kind == 'paragraph':
             raw_content = block.get('content')
             plain = _plain(raw_content)

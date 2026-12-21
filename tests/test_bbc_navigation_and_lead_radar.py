@@ -975,10 +975,10 @@ def test_six_polish_fixes_breaking_audio_darkmode_toggles_fonts_and_podcast(bbc_
     assert duo["B"]["name"] in first_two_roundup
     assert roundup_turns[0]["speaker"] != roundup_turns[1]["speaker"]
 
-    # Cache keys bumped to podcast-v12 / roundup-v12 (2-turn instant Maya+Liam intro, fast Nemotron racer & zero-gap handoff)
+    # Cache keys bumped to podcast-v13 / roundup-v13 (Broadcast-Studio 3D stereo mastering, acoustic overlaps, back-channeling & room tone)
     narrator_src = (repo / "app/utils/audio_narrator.py").read_text(encoding="utf-8")
-    assert "podcast-v12|" in narrator_src
-    assert "roundup-v12|" in narrator_src
+    assert "podcast-v13|" in narrator_src
+    assert "roundup-v13|" in narrator_src
 
 
 def test_five_upgrades_breaking_pulse_fast_audio_and_desk_ai_corroboration(bbc_app, monkeypatch):
@@ -1565,6 +1565,192 @@ def test_ai_photo_and_video_credit_admin_toggles(bbc_app):
         img_blk_on = next(b for b in art_on.content_blocks if b.get("type") == "image")
         assert vid_blk_on["caption"] == "Video report via Reuters"
         assert img_blk_on["credit"] == "Reuters"
+
+
+def test_video_playability_prepublish_gate_and_podcast_v13_stereo_mastering(bbc_app, monkeypatch):
+    """Verify broken Akamai HLS/sidebar video bug is fixed, pre-publish AI verification holds bad stories, and Podcast v13 masters true stereo audio."""
+    import array
+    import io
+    import json
+    import math
+    import urllib.request
+    import lameenc
+    import miniaudio
+    from app.utils import ai_newsroom, audio_narrator
+    from app.utils.story_quality import public_story_blocks
+
+    # 1. Exact Frankie Valli DW.com regression: sidebar Akamai .mp4.csmil/master.m3u8 MUST NEVER be extracted!
+    dw_html = """
+    <html><head><title>Frankie Valli dies at 92</title></head>
+    <body>
+      <article><p>Frankie Valli, lead singer of the Four Seasons, died at 92.</p></article>
+      <script>
+        window.__DATA__ = {"topVideos":[{"src":"https://hlsvod.dw.com/i/vps/webvideos/ENG/2026/DWVG/DWVGENG261220_BangladeshProtestDirty_02SMV_,AVC_270x480,AVC_1080x1920,.mp4.csmil/master.m3u8"}]};
+      </script>
+    </body></html>
+    """
+    assert ai_newsroom._extract_editorial_video(
+        dw_html,
+        "<article><p>Frankie Valli, lead singer of the Four Seasons, died at 92.</p></article>",
+        "https://www.dw.com/en/frankie-valli-dies-at-92/a-80268729",
+        article_title="Frankie Valli, lead singer of the Four Seasons, dies at 92",
+    ) == ""
+
+    # 2. _verify_playable_editorial_video rejects broken HLS/csmil, HTTP 503, fake HTML MP4, and unrelated YouTube promos!
+    bad_csmil = "https://hlsvod.dw.com/i/vps/webvideos/ENG/2026/DWVG/DWVGENG261220_BangladeshProtestDirty_02SMV_,AVC_270x480,.mp4"
+    ok_csmil, _ = ai_newsroom._verify_playable_editorial_video(bad_csmil, check_network=True)
+    assert ok_csmil is False
+
+    class _FakeResp:
+        def __init__(self, status=200, headers=None, payload=b""):
+            self.status = status
+            self.headers = headers or {}
+            self._payload = payload
+
+        def read(self, n=-1):
+            return self._payload[:n] if n > 0 else self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=7):
+        u = req.full_url if hasattr(req, "full_url") else str(req)
+        if "oembed" in u and "PROMO123456" in u:
+            return _FakeResp(200, {"Content-Type": "application/json"}, json.dumps({"title": "Back to School, Back to Business A Fresh Start"}).encode())
+        if "oembed" in u and "GOOD1234567" in u:
+            return _FakeResp(200, {"Content-Type": "application/json"}, json.dumps({"title": "Frankie Valli Four Seasons career retrospective"}).encode())
+        if "html-error.mp4" in u:
+            return _FakeResp(200, {"Content-Type": "text/html"}, b"<html>503 Service Unavailable</html>")
+        if "valid-video.mp4" in u:
+            return _FakeResp(206, {"Content-Type": "video/mp4", "Content-Range": "bytes 0-2047/2500000"}, b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 64)
+        raise urllib.error.HTTPError(u, 503, "Service Unavailable", {}, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    assert ai_newsroom._verify_playable_editorial_video(
+        "https://www.youtube.com/embed/PROMO123456",
+        article_title="Oyo governorship debate highlights",
+        check_network=True,
+    )[0] is False
+    assert ai_newsroom._verify_playable_editorial_video(
+        "https://www.youtube.com/embed/GOOD1234567",
+        article_title="Frankie Valli lead singer of the Four Seasons dies at 92",
+        check_network=True,
+    )[0] is True
+    assert ai_newsroom._verify_playable_editorial_video("https://cdn.example.com/html-error.mp4", check_network=True)[0] is False
+    assert ai_newsroom._verify_playable_editorial_video("https://cdn.example.com/dead-503.mp4", check_network=True)[0] is False
+    assert ai_newsroom._verify_playable_editorial_video("https://cdn.example.com/valid-video.mp4", check_network=True)[0] is True
+
+    # 3. Pre-publish verification gate strips unplayable video AND holds ungrounded/mismatched stories as draft!
+    good_source = (
+        "Frankie Valli, lead singer of the Four Seasons, died at his home at age 92 after decades on stage. "
+        "His family announced the passing on Sunday following an earlier hospital stay this month. "
+        "Hits including Sherry, Big Girls Don't Cry, and Can't Take My Eyes Off You defined generations of pop music. "
+        "Tributes poured in from musicians, broadcasters, and Broadway producers celebrating Jersey Boys worldwide."
+    )
+    verified_res = ai_newsroom._verify_story_before_publish(
+        headline="Frankie Valli, lead singer of the Four Seasons, dies at 92",
+        subtitle="The iconic falsetto vocalist died peacefully at home at age 92.",
+        blocks=[
+            {"type": "paragraph", "content": "Frankie Valli, lead singer of the Four Seasons, has died peacefully at his home at the age of 92, his family confirmed on Sunday following a hospital stay earlier this month."},
+            {"type": "video", "url": bad_csmil, "caption": "Video report via DW"},
+            {"type": "paragraph", "content": "Across more than six decades of chart-topping music, hits like Sherry, Big Girls Don't Cry, and Can't Take My Eyes Off You cemented his voice in pop history and inspired the Broadway hit Jersey Boys."},
+            {"type": "paragraph", "content": "Tributes have poured in from fellow musicians, broadcasters, and fans around the world praising his remarkable vocal range and enduring stage career well into his eighties."},
+        ],
+        hero_img="https://cdn.example.com/valli.webp",
+        details={"text": good_source},
+        glance={"summary": "Frankie Valli died at 92.", "bullets": ["Died at home.", "Led the Four Seasons."]},
+        check_media_network=True,
+    )
+    assert verified_res["approved"] is True
+    assert verified_res["video_verified"] is False
+    assert all(b.get("type") != "video" for b in verified_res["blocks"])
+
+    # Headline-to-body mismatch / hallucination MUST NOT be approved for auto-publish
+    mismatched_res = ai_newsroom._verify_story_before_publish(
+        headline="Central Bank raises benchmark interest rates sharply in Abuja",
+        subtitle="Monetary policy committee reacts to inflation.",
+        blocks=[
+            {"type": "paragraph", "content": "Spacecraft engineers in Houston calibrated solar panels ahead of an orbital maneuver planned for late November near Jupiter's icy moons with international telescope arrays tracking telemetry."},
+            {"type": "paragraph", "content": "Astronomers noted the probe's infrared spectrometer collected clear atmospheric readings across multiple orbits while mission controllers verified thermal shielding and antenna alignment."},
+            {"type": "paragraph", "content": "Researchers expect preliminary planetary science publications to appear next spring once deep-space communication links finish transmitting compressed imaging archives back to Earth."},
+        ],
+        hero_img="https://cdn.example.com/hero.webp",
+        details={"text": good_source},
+        glance={"summary": "", "bullets": []},
+        check_media_network=False,
+    )
+    assert mismatched_res["approved"] is False
+    assert len(mismatched_res["hold_reasons"]) >= 1
+
+    # 4. public_story_blocks filters dead .csmil & empty legacy video blocks
+    filtered = list(public_story_blocks([
+        {"type": "paragraph", "content": "Clean paragraph."},
+        {"type": "video", "url": bad_csmil, "caption": ""},
+        {"type": "video", "url": "", "caption": ""},
+        {"type": "video", "url": "https://www.youtube.com/embed/GOOD1234567", "caption": ""},
+    ]))
+    vid_urls = [b["url"] for b in filtered if b.get("type") == "video"]
+    assert vid_urls == ["https://www.youtube.com/embed/GOOD1234567"]
+
+    # 5. Podcast v13 spoken headline conversion + true stereo studio mastering (panning + overlap + room tone + back-channel)
+    assert "has passed away at 92" in audio_narrator._headline_to_spoken_hook("Frankie Valli, lead singer of the Four Seasons, dies at 92")
+    assert "percent" in audio_narrator.prepare_broadcast_text("Inflation eased to 24.5% for a 92-year-old firm.")
+
+    # Generate synthetic 24kHz mono MP3 clips via lameenc (fast offline test, zero external network!)
+    def _synth_tone_mp3(freq_hz: float, dur_sec: float, silence_mid: bool = False) -> bytes:
+        sr = 24000
+        n = int(sr * dur_sec)
+        arr = array.array("h")
+        for i in range(n):
+            if silence_mid and int(n * 0.45) <= i <= int(n * 0.52):
+                arr.append(0)
+            else:
+                arr.append(int(7000 * math.sin(2 * math.pi * freq_hz * i / sr)))
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(48)
+        enc.set_in_sample_rate(sr)
+        enc.set_channels(1)
+        enc.set_quality(7)
+        return bytes(enc.encode(arr.tobytes()) + enc.flush())
+
+    c_maya1 = _synth_tone_mp3(310.0, 2.0)
+    c_liam2 = _synth_tone_mp3(175.0, 2.0)
+    c_maya3 = _synth_tone_mp3(320.0, 8.5, silence_mid=True)
+    c_liam4 = _synth_tone_mp3(180.0, 1.5)
+    c_bc = _synth_tone_mp3(190.0, 0.25)
+
+    turns_v13 = [
+        {"speaker": "A", "text": "Here is the opening beat."},
+        {"speaker": "B", "text": "Right, let's look closely at that."},
+        {"speaker": "A", "text": "A long detailed explanation with a natural breath right in the middle of the turn for back-channeling."},
+        {"speaker": "B", "text": "Wait — seriously?"},
+    ]
+    mastered = audio_narrator._master_podcast_stereo_mp3(
+        turn_chunks=[c_maya1, c_liam2, c_maya3, c_liam4],
+        turns=turns_v13,
+        intro_boundary_idx=1,
+        backchannels={"B_warm": c_bc, "B_soft": c_bc, "A_soft": c_bc},
+    )
+    assert mastered is not None
+    mp3_bytes, total_dur, intro_end_sec = mastered
+    info = miniaudio.mp3_get_info(mp3_bytes)
+    assert info.nchannels == 2 and info.sample_rate == 24000
+    assert 3.5 <= intro_end_sec <= 4.6
+    assert total_dur > 13.0
+
+    # Verify true stereo host seating on decoded stereo PCM (Maya left > right at t=1.0s; Liam right > left at t=3.0s)
+    dec = miniaudio.decode(mp3_bytes, nchannels=2, sample_rate=24000).samples
+    l_maya = sum(abs(dec[i]) for i in range(24000 * 1 * 2, 24000 * 1 * 2 + 12000, 2))
+    r_maya = sum(abs(dec[i + 1]) for i in range(24000 * 1 * 2, 24000 * 1 * 2 + 12000, 2))
+    l_liam = sum(abs(dec[i]) for i in range(24000 * 3 * 2, 24000 * 3 * 2 + 12000, 2))
+    r_liam = sum(abs(dec[i + 1]) for i in range(24000 * 3 * 2, 24000 * 3 * 2 + 12000, 2))
+    assert l_maya > r_maya * 1.12, f"Expected Maya panned left-of-center, got L={l_maya} R={r_maya}"
+    assert r_liam > l_liam * 1.12, f"Expected Liam panned right-of-center, got L={l_liam} R={r_liam}"
+
 
 
 
