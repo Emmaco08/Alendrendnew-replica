@@ -1049,13 +1049,11 @@ def _clean_glance_line(text: str | None) -> str:
         return ''
     line = re.sub(r'^(?:[•\-\*–—]+\s*|(?:BREAKING|JUST\s*IN|JUSTIN|UPDATE|WATCH|VIDEO)\s*:\s*)+', '', line, flags=re.I).strip()
     line = _KICKER_ELLIPSIS_RE.sub('', line).strip()
-    # Unwrap raw outer quotation marks so At-a-Glance bullets read as crisp factual summaries, never half-quotes
+    # Unwrap raw outer quotation marks and reject any split half-quote fragment (unmatched opening OR closing quote)
     if len(line) >= 2 and line[0] in '“"\'' and line[-1] in '”"\'':
         line = line[1:-1].strip()
-    elif line.startswith(('“', '"')):
-        # Drop truncated unclosed quote snippets (e.g. '“At the last count, about 124 cases...')
-        if line.count('“') != line.count('”') or line.count('"') % 2 == 1:
-            return ''
+    if line.count('“') != line.count('”') or line.count('"') % 2 == 1:
+        return ''
     if not line:
         return ''
     # Reject first-person raw speech fragments as bullets (e.g. 'We will not accept...')
