@@ -29,6 +29,7 @@ def test_scrub_drops_leadership_premium_times_videojs_and_casino_junk():
         "Please enable JavaScript to view the comments powered by Disqus.",
         "This article was originally written in German.",
         "Before joining Naija News as a sports writer in 2021, Ernest worked with several digital and mainstream media organisations.",
+        "Ernest Victor is a news writer at Naija News with over 12 years of journalism experience.",
     ]
     for sample in bad_samples:
         assert is_boilerplate_paragraph(sample), f"Failed to flag boilerplate: {sample}"
