@@ -127,7 +127,7 @@
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v11') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='7') }}">
-    <script defer src="{{ url_for('static', filename='js/reader.js', v='3') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/reader.js', v='4') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
 
@@ -220,63 +220,13 @@
     {% endif %}
 
     <!-- Core Scripts -->
-    <script src="{{ url_for('static', filename='js/main.js', v='reader-2') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v11') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='reader-3') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v12') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
     <script defer src="{{ url_for('static', filename='js/player.js', v='studio-14') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 
-    <!-- Sleek Single-Active-Slide BBC Ad Rotator -->
-    <script>
-    (function() {
-        const rotators = {};
-        document.querySelectorAll('.ad-wrapper').forEach(wrapper => {
-            const wrapperId = wrapper.id;
-            const slides = wrapper.querySelectorAll('.ad-slide-link');
-            const dots = wrapper.querySelectorAll('.ad-nav-dot');
-            const total = slides.length;
-            if (total <= 1) return;
-
-            let currentIndex = 0;
-            let adTimer = null;
-            let isPaused = false;
-
-            function goToSlide(index) {
-                slides[currentIndex].classList.remove('active');
-                currentIndex = index;
-                slides[currentIndex].classList.add('active');
-                dots.forEach((dot, i) => dot.classList.toggle('active', i === currentIndex));
-            }
-
-            function startRotation() {
-                if (wrapper.closest('#sponsor-dialog') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-                if (adTimer) clearInterval(adTimer);
-                adTimer = setInterval(() => {
-                    if (!isPaused && !wrapper.matches(":focus-within") && !document.hidden) goToSlide((currentIndex + 1) % total);
-                }, 5000);
-            }
-
-            wrapper.addEventListener('mouseenter', () => { isPaused = true; });
-            wrapper.addEventListener('mouseleave', () => { isPaused = false; });
-
-            rotators[wrapperId] = {
-                goToSlide(index) {
-                    goToSlide(index);
-                    startRotation();
-                }
-            };
-
-            dots.forEach((dot, i) => {
-                dot.addEventListener('click', () => rotators[wrapperId].goToSlide(i));
-            });
-
-            startRotation();
-        });
-        window.goToAdSlide = function(id, idx) {
-            if (rotators[id]) rotators[id].goToSlide(idx);
-        };
-    })();
-    </script>
+    {% if not no_ads %}<script defer src="{{ url_for('static', filename='js/placements.js', v=1) }}"></script>{% endif %}
 </body>
 </html>

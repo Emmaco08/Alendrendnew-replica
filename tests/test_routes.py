@@ -1192,3 +1192,71 @@ def test_flyer_preview_and_motion_link(client, app):
     guest = app.test_client()
     assert b'example.org/banner.gif' in guest.get('/').data
     assert guest.get('/admin/ads/1/click').location == 'https://example.org/visit'
+
+
+def test_placement_feed_ignores_old_pages_and_worker_cache(app, client):
+    from app.models.setting import SiteSetting
+    from app.utils.ttl_cache import ttl_get_or_set
+    sign_in(client)
+    guest = app.test_client()
+    url = '/api/placements?slots=header,popup'
+    assert guest.get(url).json == {}
+    assert b'data-placement="header"' in guest.get('/').data
+    for n in range(1,6):
+        client.post('/admin/ads/add', data=dict(title=f'Brand {n}', position='header',
+                    priority=20 if n == 2 else 10, image_url=f'https://example.org/{n}.png',
+                    link_url='https://example.org'))
+    with app.app_context():
+        ttl_get_or_set('active_ads', 60, lambda: {'header': []})
+    response = guest.get(url)
+    assert response.cache_control.no_store
+    assert response.headers['Vercel-CDN-Cache-Control'] == 'no-store'
+    html = response.json['header']
+    assert html.count('data-ad-id=') == 5
+    assert html.index('Brand 2') < html.index('Brand 5') < html.index('Brand 1')
+    client.post('/admin/ads/5/delete')
+    client.post('/admin/ads/2/toggle')
+    html = guest.get(url).json['header']
+    assert 'Brand 2' not in html and 'Brand 5' not in html
+    with app.app_context():
+        SiteSetting.set_many({'ads_enabled': '0'})
+    assert guest.get(url).json == {}
+    assert guest.get('/admin/ads/1/click').status_code == 404
+    assert b'Site paused' in client.get('/admin/ads').data
+
+
+def test_detect_and_recompose_layers(client):
+    import json
+    from PIL import ImageDraw
+    sign_in(client)
+    flyer = Image.new('RGB', (270,480), 'white')
+    draw = ImageDraw.Draw(flyer)
+    draw.ellipse((70,20,200,120),fill='navy')
+    draw.rectangle((22,180,246,320),fill='orange')
+    draw.rounded_rectangle((50,400,220,460),radius=14,fill='black')
+    data = io.BytesIO()
+    flyer.save(data,'PNG')
+
+    def send(output, layers=None):
+        return client.post('/admin/ads/artwork', data={
+            'file': (io.BytesIO(data.getvalue()),'offer.png'), 'layout':'layers',
+            'size':'728x90', 'output':output, 'layers':json.dumps(layers)
+        })
+
+    regions = send('detect').json['layers']
+    assert len(regions) == 3
+    assert regions[0]['box'][3] == regions[1]['box'][1]
+    regions[0]['effect'] = 'still'
+    regions[1]['effect'] = 'slide'
+    response = send('gif', regions)
+    with Image.open(io.BytesIO(response.data)) as gif:
+        assert gif.size == (728,90) and gif.n_frames >= 6
+        initial = gif.convert('RGB')
+        gif.seek(gif.n_frames-1)
+        final = gif.convert('RGB')
+        assert initial.tobytes() != final.tobytes()
+        assert list(initial.getdata()).count((0,0,128)) == list(final.getdata()).count((0,0,128)) > 20
+    assert send('webp', regions).mimetype == 'image/webp'
+    assert send('gif', regions*3).status_code == 400
+    regions[0]['box'][0] = -1
+    assert send('gif', regions).status_code == 400

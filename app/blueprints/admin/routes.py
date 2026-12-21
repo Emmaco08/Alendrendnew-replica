@@ -1275,7 +1275,7 @@ def delete_category(category_id):
 def manage_ads():
     ads = Advertisement.query.order_by(Advertisement.created_at.desc()).all()
     return render_template('admin/ads.html', ads=ads, live_ads=[ad for ad in ads if ad.is_live_now()],
-                           slots=SLOTS, sizes=SIZES)
+                           slots=SLOTS, sizes=SIZES, delivery_enabled=Advertisement.enabled())
 
 
 @admin_bp.post('/ads/artwork')
@@ -1291,8 +1291,13 @@ def ad_artwork():
     animated = request.form.get('output') == 'gif'
     size = request.form.get('size', '')
     try:
+        if request.form.get('output') == 'detect':
+            from app.utils.ad_artwork import read_art
+            from app.utils.flyer_layers import detect_layers
+            return jsonify(layers=detect_layers(read_art(flyer.stream)))
         data = render_flyer(flyer.stream, size, request.form.get('layout'),
-                            request.form.get('headline', '').strip(), request.form.get('cta', '').strip(), animated)
+                            request.form.get('headline', '').strip(), request.form.get('cta', '').strip(), animated,
+                            request.form.get('layers'))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     ext = 'gif' if animated else 'webp'
@@ -1365,8 +1370,6 @@ def add_ad():
         return redirect(url_for('admin.manage_ads'))
     db.session.add(ad)
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
 
     flash(f'Ad campaign "{ad.title}" saved.', 'success')
     return redirect(url_for('admin.manage_ads'))
@@ -1384,8 +1387,6 @@ def edit_ad(ad_id):
         flash(str(error), 'error')
         return redirect(url_for('admin.manage_ads'))
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
     flash(f'Ad campaign "{ad.title}" updated!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1397,8 +1398,6 @@ def toggle_ad(ad_id):
     ad = Advertisement.query.get_or_404(ad_id)
     ad.is_active = not ad.is_active
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
     status = 'activated' if ad.is_active else 'paused'
     flash(f'Ad "{ad.title}" {status}.', 'info')
     return redirect(url_for('admin.manage_ads'))
@@ -1410,8 +1409,6 @@ def toggle_ad(ad_id):
 def activate_all_ads():
     count = Advertisement.query.filter_by(is_active=False).update({'is_active': True})
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
     flash(f'{count} ad campaign(s) activated live!', 'success')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1422,8 +1419,6 @@ def activate_all_ads():
 def pause_all_ads():
     count = Advertisement.query.filter_by(is_active=True).update({'is_active': False})
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
     flash(f'{count} ad(s) paused.', 'info')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1436,8 +1431,6 @@ def delete_ad(ad_id):
     title = ad.title
     db.session.delete(ad)
     db.session.commit()
-    from app.utils.ttl_cache import ttl_invalidate
-    ttl_invalidate('active_ads')
     flash(f'Ad "{title}" deleted.', 'info')
     return redirect(url_for('admin.manage_ads'))
 
@@ -1446,7 +1439,7 @@ def delete_ad(ad_id):
 def ad_click(ad_id):
     """Track ad click and redirect."""
     ad = Advertisement.query.get_or_404(ad_id)
-    if not ad.is_live_now() or ad.ad_type not in ('image', 'motion') or not _web_url(ad.link_url):
+    if not Advertisement.enabled() or not ad.is_live_now() or ad.ad_type not in ('image', 'motion') or not _web_url(ad.link_url):
         abort(404)
     ad.increment_clicks()
     db.session.commit()

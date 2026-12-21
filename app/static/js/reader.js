@@ -154,16 +154,6 @@
         document.querySelectorAll('.bbc-highlights,.bbc-quote,.ed-band-head,.briefing-preview,.audio-ep-card,.company-section')
             .forEach(node => { if (node.getBoundingClientRect().top > innerHeight) enter.observe(node); });
     }
-    for (const image of document.querySelectorAll('.bbc-ad-slide img')) {
-        const fit = () => {
-            const slide = image.closest('.bbc-ad-slide');
-            const vertical = image.naturalHeight > image.naturalWidth;
-            slide.classList.toggle('portrait-creative', vertical);
-            if (vertical) slide.style.setProperty('--creative', 'url(' + JSON.stringify(image.currentSrc) + ')');
-        };
-        image.addEventListener('load', fit);
-        if (image.complete) fit();
-    }
 })();
 
 const section = document.body.dataset.readerPage;

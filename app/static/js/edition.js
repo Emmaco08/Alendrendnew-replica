@@ -142,22 +142,6 @@
     });
 })();
 
-const sponsor = document.querySelector('#sponsor-dialog');
-if (sponsor) {
-    setTimeout(() => {
-        if (document.hidden || window.newsletterShown || document.body.classList.contains('reading') ||
-            document.querySelector('dialog[open], .bbc-drawer.is-open, .bbc-cmd-overlay.is-open, :focus:is(input,textarea), .is-playing')) return;
-        try {
-            if (sessionStorage.getItem('psg-sponsored')) return;
-            sessionStorage.setItem('psg-sponsored', '1');
-        } catch { return; }
-        sponsor.addEventListener('close', () => {
-            window.newsletterResumeAt = Date.now() + 10000;
-        }, {once:true});
-        sponsor.showModal();
-    }, 12000);
-}
-
 // Keep keyboard navigation inside the visible modal.
 document.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;

@@ -6,6 +6,8 @@
     const preview = get('flyer-result'), status = get('flyer-status'), actions = get('flyer-actions');
     const build = get('flyer-build'), save = get('flyer-save'), output = get('flyer-output');
     const position = form.elements.position;
+    // Campaign forms redirect here after a write. Ask other open tabs to recheck.
+    try { localStorage.setItem('psg-campaign-refresh', String(Date.now())); } catch {}
     let placementChosen = false;
     let source, result, objectURL, revision = 0;
 
@@ -26,13 +28,17 @@
         preview.hidden = false;
         get('flyer-empty').hidden = true;
     }
+    const layers = window.flyerLayers(send, () => {
+        clearPreview();
+        if (source) show(source);
+    });
     function recommend(image, updateList = true) {
         const ratio = image.naturalWidth / image.naturalHeight;
         const score = button => {
             const [w,h] = button.dataset.size.split('x').map(Number);
-            // Only three creatives fit in the rotation. Prefer available slots.
+            // Prefer less crowded rotations.
             const live = Number(button.dataset.count);
-            return Math.abs(Math.log(ratio*h/w)) + (live >= 3 ? 5 : live*.05);
+            return Math.abs(Math.log(ratio*h/w)) + Math.min(1, live*.05);
         };
         const best = [...slots].sort((a,b) => score(a)-score(b)).slice(0,3);
         if (!updateList) return best[0];
@@ -64,6 +70,7 @@
             source = null;
             return;
         }
+        layers.detect(file);
         preview.onload = () => {
             preview.onload = null;
             const best = recommend(preview);
@@ -82,7 +89,8 @@
         pick.onclick = () => choose(best);
     };
     raw.onerror = () => pick.hidden = true;
-    studio.querySelectorAll('select,input:not([type=file])').forEach(el => el.addEventListener('input', () => {
+    studio.querySelectorAll('.flyer-settings > label select, .flyer-pair select, #flyer-copy input').forEach(el => el.addEventListener('input', () => {
+        get('remix-tools').hidden = layout.value !== 'layers';
         get('flyer-copy').hidden = layout.value !== 'poster';
         clearPreview();
         if (source) show(source);
@@ -111,6 +119,16 @@
         build.disabled = true;
         status.textContent = 'Preparing artwork…';
         const data = new FormData();
+        if (layout.value === 'layers') {
+            const regions = layers.read();
+            if (regions.length < 2 || (output.value === 'gif' && regions.every(r => r.effect === 'still'))) {
+                build.disabled = false;
+                status.textContent = 'Select at least two regions and choose motion for an animated GIF.';
+                get('remix-tools').scrollIntoView({block:'center'});
+                return;
+            }
+            data.append('layers', JSON.stringify(regions));
+        }
         data.append('file', source);
         for (const key of ['size','layout','headline','cta','output']) data.append(key,get('flyer-'+key).value);
         try {
@@ -146,7 +164,7 @@
             if (token !== revision) return;
             if (!saved.success || !saved.media?.url) throw Error(saved.error || 'Could not save the artwork.');
             get(mobile ? 'ad-mobile-url' : 'ad-image-url').value = saved.media.url;
-            if (form.elements.ad_type.value === 'html') form.querySelector('[value=image]').click();
+            if (form.elements.ad_type.value === 'html' || (!mobile && result.type === 'image/gif')) form.querySelector('[value=image]').click();
             if (!mobile) window.previewAdImg(saved.media.url);
             status.textContent = (mobile ? 'Mobile' : 'Main') + ' artwork applied. Complete the campaign below to publish.';
         } catch (err) {

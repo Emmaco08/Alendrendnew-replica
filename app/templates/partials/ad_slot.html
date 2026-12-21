@@ -1,8 +1,10 @@
-{# Exact BBC-Style Monochrome Advertisement Band Component.
-   Supports Image Banners (Desktop + Optional Mobile Banner) and HTML / AdSense Embeds.
-   Tracks views via lightweight beacon and clicks via /admin/ads/<id>/click. #}
-{% macro bbc_ad_slot(position, slot_id) %}
-{% set slot_ads = get_active_ads(position) %}
+{% macro bbc_ad_slot(position, slot_id) -%}
+<div data-placement="{{ position }}" style="display:contents"><noscript>
+    {{ render_ad(position, slot_id, get_active_ads(position)) }}
+</noscript></div>
+{%- endmacro %}
+
+{% macro render_ad(position, slot_id, slot_ads) %}
 {% if slot_ads %}
 <div class="bbc-ad-band bbc-ad-band--{{ position }}" role="region" aria-label="Advertisement">
     <div class="bbc-ad-inner">

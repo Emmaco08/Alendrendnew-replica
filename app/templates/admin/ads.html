@@ -17,7 +17,10 @@
 {% block content %}
 
 <!-- Commercial KPI Summary -->
-{% set active_count = live_ads|length %}
+{% if not delivery_enabled %}
+<p role="status">Ad delivery is off for the entire site. <a href="{{ url_for('admin.site_settings') }}">Enable advertising in Settings</a> to display active campaigns.</p>
+{% endif %}
+{% set active_count = live_ads|length if delivery_enabled else 0 %}
 {% set total_views = ads | sum(attribute='views') %}
 {% set total_clicks = ads | sum(attribute='clicks') %}
 {% set avg_ctr = ((total_clicks / total_views) * 100) | round(2) if total_views > 0 else 0 %}
@@ -26,7 +29,7 @@
     <div class="nr-kpi nr-kpi--green">
         <div class="nr-kpi-top"><span class="nr-kpi-label">Live Campaigns</span><span class="nr-kpi-dot"></span></div>
         <div class="nr-kpi-value">{{ active_count }} / {{ ads|length }}</div>
-        <div class="nr-kpi-sub">Master ads switch: {% if site_settings.ads_enabled == '1' %}ON{% else %}PAUSED{% endif %}</div>
+        <div class="nr-kpi-sub">Master ads switch: {% if delivery_enabled %}ON{% else %}PAUSED{% endif %}</div>
     </div>
     <div class="nr-kpi nr-kpi--blue">
         <div class="nr-kpi-top"><span class="nr-kpi-label">Total Impressions</span><span class="nr-kpi-dot"></span></div>
@@ -68,11 +71,11 @@
                     <div class="ed-type-switch" style="margin-bottom:0;">
                         <label class="ed-type-opt">
                             <input type="radio" name="ad_type" value="image" checked onchange="toggleAdFormat('image')">
-                            <span>Image Banner</span>
+                            <span>Image / GIF</span>
                         </label>
                         <label class="ed-type-opt">
                             <input type="radio" name="ad_type" value="motion" onchange="toggleAdFormat('motion')">
-                            <span>Animated image</span>
+                            <span>Entrance effect</span>
                         </label>
                         <label class="ed-type-opt">
                             <input type="radio" name="ad_type" value="html" onchange="toggleAdFormat('html')">
@@ -81,6 +84,7 @@
                     </div>
                 </div>
 
+                <p class="nr-help">For separate motion on text and artwork, <a href="#flyer-studio">create a layered GIF in Flyer Studio</a>. The entrance effect moves the entire banner.</p>
                 <div id="ad-image-fields" style="display:flex;flex-direction:column;gap:0.8rem;">
                     <div>
                         <label class="nr-label">Main artwork · upload or paste a link</label>
@@ -202,7 +206,7 @@
                             <span style="color:var(--nr-ink-muted);">{{ "{:,}".format(ad.views or 0) }} views &middot; {{ ad.ctr }}% CTR</span>
                         </td>
                         <td data-label="Status">
-                            <span class="nr-badge nr-badge--{{ 'published' if ad.is_live_now() else 'draft' }}">{{ ad.delivery_state }}</span>
+                            <span class="nr-badge nr-badge--{{ 'published' if delivery_enabled and ad.is_live_now() else 'draft' }}">{{ 'Site paused' if not delivery_enabled and ad.is_live_now() else ad.delivery_state }}</span>
                         </td>
                         <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                             <button type="button" class="nr-btn nr-btn--sm"
@@ -259,8 +263,8 @@
                     <div>
                         <label class="nr-label">Type</label>
                         <select name="ad_type" id="edit-ad-type" class="nr-select" style="width:100%;">
-                            <option value="image">Image Banner</option>
-                            <option value="motion">Animated image</option><option value="html">HTML / AdSense</option>
+                            <option value="image">Image / GIF</option>
+                            <option value="motion">Entrance effect</option><option value="html">HTML / AdSense</option>
                         </select>
                     </div>
                     <div>

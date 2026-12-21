@@ -248,37 +248,16 @@ def create_app(config_name=None):
 
     @app.context_processor
     def inject_ads():
-        from types import SimpleNamespace
         from app.models.ad import Advertisement
-        from app.models.setting import SiteSetting
-        from app.utils.ttl_cache import ttl_get_or_set
-
-        def _load_ads():
-            grouped = {}
-            if SiteSetting.get_all().get('ads_enabled', '1') == '1':
-                now = datetime.now(timezone.utc)
-                rows = Advertisement.query.filter(
-                    Advertisement.is_active.is_(True),
-                    db.or_(Advertisement.starts_at.is_(None), Advertisement.starts_at <= now),
-                    db.or_(Advertisement.ends_at.is_(None), Advertisement.ends_at >= now)
-                ).order_by(Advertisement.priority.desc(), Advertisement.id).all()
-                for ad in rows:
-                    grouped.setdefault(ad.position, []).append(SimpleNamespace(
-                        id=ad.id,
-                        position=ad.position,
-                        ad_type=ad.ad_type,
-                        html_code=ad.html_code,
-                        image_url=ad.image_url,
-                        mobile_image_url=ad.mobile_image_url,
-                        title=ad.title,
-                    ))
-            return grouped
+        grouped = None
 
         def get_active_ads(position):
+            nonlocal grouped
             if request.args.get('partial') == '1':
                 return []
-            grouped = ttl_get_or_set('active_ads', 60.0, _load_ads)
-            return grouped.get(position, [])[:3]
+            if grouped is None:
+                grouped = Advertisement.live_by_position()
+            return grouped.get(position, [])
 
         def newsletter_prompt_allowed():
             from flask_login import current_user

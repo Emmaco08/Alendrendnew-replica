@@ -349,6 +349,22 @@ def nav_state():
     return resp
 
 
+@api_bp.get('/placements')
+def placements():
+    """One uncached request for the ad spaces on a cached news page."""
+    from flask import current_app
+    from app.models.ad import Advertisement
+    from app.utils.ad_artwork import SLOTS
+    positions = set(request.args.get('slots', '').split(',')) & SLOTS.keys()
+    grouped = Advertisement.live_by_position(positions)
+    render = current_app.jinja_env.get_template('partials/ad_slot.html').module.render_ad
+    response = jsonify({key: str(render(key, 'ad-' + key, ads)).strip()
+                        for key, ads in grouped.items()})
+    for name in ('Cache-Control', 'CDN-Cache-Control', 'Vercel-CDN-Cache-Control'):
+        response.headers[name] = 'no-store'
+    return response
+
+
 # --- Commercial Ad Impression Tracking ---
 
 @api_bp.route('/ads/<int:ad_id>/impression', methods=['POST'])
@@ -356,7 +372,7 @@ def ad_impression(ad_id):
     """Lightweight impression counter for BBC advertisement slots."""
     from app.models.ad import Advertisement
     ad = db.session.get(Advertisement, ad_id)
-    if not ad:
+    if not ad or not ad.is_live_now() or not Advertisement.enabled():
         return ('', 204)
     try:
         ad.increment_views()

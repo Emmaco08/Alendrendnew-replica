@@ -10,39 +10,24 @@ account_bp = Blueprint('account', __name__)
 @account_bp.route('/my-account')
 @login_required
 def dashboard():
-    # Saved articles
-    bookmarks = (
-        Bookmark.query
-        .filter_by(user_id=current_user.id)
-        .order_by(Bookmark.created_at.desc())
-        .all()
-    )
-    saved_articles = [b.article for b in bookmarks if b.article and b.article.status == 'published']
-    
-    # Liked articles
-    likes = (
-        ArticleLike.query
-        .filter_by(user_id=current_user.id)
-        .order_by(ArticleLike.created_at.desc())
-        .all()
-    )
-    liked_articles = [l.article for l in likes if l.article and l.article.status == 'published']
-    
-    # My comments
-    comments = (
-        Comment.query
-        .filter_by(user_id=current_user.id)
-        .order_by(Comment.created_at.desc())
-        .limit(20)
-        .all()
-    )
-    
-    return render_template(
-        'account/dashboard.html',
-        saved_articles=saved_articles,
-        liked_articles=liked_articles,
-        comments=comments
-    )
+    from sqlalchemy.orm import joinedload
+    from app.extensions import db
+
+    def collection(model):
+        return (db.session.query(Article)
+                .join(model, model.article_id == Article.id)
+                .filter(model.user_id == current_user.id, Article.status == 'published')
+                .options(joinedload(Article.category))
+                .order_by(model.created_at.desc(), model.id.desc()).all())
+
+    comments = (Comment.query.join(Comment.article)
+                .filter(Comment.user_id == current_user.id, Article.status == 'published')
+                .options(joinedload(Comment.article).joinedload(Article.category))
+                .order_by(Comment.created_at.desc()).limit(20).all())
+    return render_template('account/dashboard.html', no_ads=True,
+                           saved_articles=collection(Bookmark), liked_articles=collection(ArticleLike),
+                           comments=comments)
+
 
 @account_bp.route('/profile', methods=['GET', 'POST'])
 @login_required

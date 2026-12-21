@@ -39,11 +39,7 @@ def _label(draw, words, limit, max_size, max_lines):
     raise ValueError('Shorten the headline or choose a larger size.')
 
 
-def render_flyer(file, size, layout, title, cta, animated):
-    if size not in SIZES or layout not in ('fit', 'poster'):
-        raise ValueError('Select a supported size and layout.')
-    if layout == 'poster' and (not title or len(title) > 80 or len(cta) > 22):
-        raise ValueError('Use a headline of 1–80 characters and a button label up to 22 characters.')
+def read_art(file):
     try:
         with Image.open(file, formats=['JPEG', 'PNG', 'WEBP', 'GIF']) as src:
             if src.width * src.height > 16_000_000:
@@ -54,6 +50,18 @@ def render_flyer(file, size, layout, title, cta, animated):
         raise ValueError('Upload a valid JPEG, PNG, GIF or WebP flyer.') from exc
     art = Image.new('RGB', rgba.size, 'white')
     art.paste(rgba, mask=rgba.getchannel('A'))
+    return art
+
+
+def render_flyer(file, size, layout, title, cta, animated, layers=None):
+    if size not in SIZES or layout not in ('fit', 'poster', 'layers'):
+        raise ValueError('Select a supported size and layout.')
+    if layout == 'poster' and (not title or len(title) > 80 or len(cta) > 22):
+        raise ValueError('Use a headline of 1–80 characters and a button label up to 22 characters.')
+    art = read_art(file)
+    if layout == 'layers':
+        from app.utils.flyer_layers import remix
+        return remix(art, SIZES[size], layers, animated)
     w, h = SIZES[size]
     vertical = h >= w
     pad = max(8, round(min(w, h) * .06))

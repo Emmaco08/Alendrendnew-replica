@@ -25,6 +25,30 @@ class Advertisement(db.Model):
 
     category_id = db.Column(db.Integer, db.ForeignKey('categories.id'), nullable=True)
 
+    @staticmethod
+    def enabled():
+        # The master switch must be shared across serverless instances.
+        from app.models.setting import SiteSetting
+        switch = db.session.get(SiteSetting, 'ads_enabled')
+        return switch is None or switch.value == '1'
+
+    @classmethod
+    def live_by_position(cls, positions=None):
+        if not cls.enabled():
+            return {}
+        now = datetime.now(timezone.utc)
+        rows = cls.query.filter(
+            cls.is_active.is_(True),
+            db.or_(cls.starts_at.is_(None), cls.starts_at <= now),
+            db.or_(cls.ends_at.is_(None), cls.ends_at > now),
+        )
+        if positions is not None:
+            rows = rows.filter(cls.position.in_(positions))
+        grouped = {}
+        for ad in rows.order_by(cls.priority.desc(), cls.id.desc()):
+            grouped.setdefault(ad.position, []).append(ad)
+        return grouped
+
     @property
     def ctr(self):
         v = self.views or 0
@@ -41,7 +65,7 @@ class Advertisement(db.Model):
                 return False
         if self.ends_at:
             e = self.ends_at if self.ends_at.tzinfo else self.ends_at.replace(tzinfo=timezone.utc)
-            if now > e:
+            if now >= e:
                 return False
         return True
 
