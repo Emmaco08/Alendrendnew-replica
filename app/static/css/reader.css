@@ -185,13 +185,15 @@ html:has(#sponsor-dialog[open]) {overflow:hidden}
 #sponsor-dialog .bbc-ad-slide--html {max-height:var(--flyer-height);overflow:auto}
 #sponsor-dialog[open] {translate:0 23px}
 .bbc-ad-slides.ad-slides-container {max-height:none}
-.bbc-ad-band:is(.bbc-ad-band--article_end,.bbc-ad-band--article_inline,.bbc-ad-band--article_bottom) .bbc-ad-slide img {max-height:min(338px,50vh)!important}
-.bbc-ad-band .bbc-ad-slide.ad-slide-link.portrait-creative img {max-height:min(52vh,600px)!important}
+.bbc-ad-band:is(.bbc-ad-band--header,.bbc-ad-band--category_top,.bbc-ad-band--search_results) .bbc-ad-slide img {max-height:min(165px,22vh)!important}
+.bbc-ad-band:is(.bbc-ad-band--article_end,.bbc-ad-band--article_inline,.bbc-ad-band--article_bottom) .bbc-ad-slide img {max-height:min(210px,28vh)!important}
+.bbc-ad-band .bbc-ad-slide.ad-slide-link.portrait-creative img {max-height:min(300px,40vh)!important}
+.bbc-ad-band:is(.bbc-ad-band--header,.bbc-ad-band--category_top,.bbc-ad-band--search_results) .bbc-ad-slide.ad-slide-link.portrait-creative img {max-height:min(175px,24vh)!important}
 
 .bbc-ad-slide.ad-slide-link.portrait-creative {position:relative!important;isolation:isolate;overflow:hidden}
 .portrait-creative::before {content:"";position:absolute;inset:-25px;background:var(--creative) center/cover;filter:blur(20px) brightness(.45);z-index:-1}
 .bbc-ad-slide img {object-fit:contain!important}
-.bbc-ad-slide.portrait-creative img {display:block;width:auto!important;max-width:100%;margin:auto;max-height:min(52vh,480px)!important}
+.bbc-ad-slide.portrait-creative img {display:block;width:auto!important;max-width:100%;margin:auto;max-height:min(300px,40vh)!important}
 
 .bbc-ad-slide.active img {animation:arrive .44s ease-out}
 .bbc-ad-slide.active:hover img {transform:none}
@@ -311,5 +313,11 @@ html[data-theme=dark] .bbc-related-card-desk {color:#ff909b!important}
     @keyframes brief-arrive {from {opacity:0;transform:translateY(9px)}}
 }
 
-.bbc-ad-wrapper:has(.story-banner.active) {max-width:1080px!important}
-.bbc-ad-band .bbc-ad-slide.ad-slide-link.story-banner img {max-height:360px!important}
+.bbc-ad-band:has(.story-banner.active) .bbc-ad-label-row {max-width:728px}
+.bbc-ad-wrapper:has(.story-banner.active) {max-width:728px!important}
+.bbc-ad-band .bbc-ad-slide.ad-slide-link.story-banner img {max-height:min(210px,28vh)!important}
+.bbc-ad-band:is(.bbc-ad-band--header,.bbc-ad-band--category_top,.bbc-ad-band--search_results) .bbc-ad-slide.ad-slide-link.story-banner img {max-height:min(175px,24vh)!important}
+@media(max-width:639px){
+    .bbc-ad-band[class] .bbc-ad-slide.ad-slide-link.story-banner img {max-height:135px!important}
+    .bbc-ad-band[class] .bbc-ad-slide.ad-slide-link.portrait-creative img {max-height:min(260px,38vh)!important}
+}
