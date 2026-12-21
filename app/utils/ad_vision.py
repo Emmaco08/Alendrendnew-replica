@@ -273,6 +273,9 @@ def _build_vision_messages(art: Image.Image, ocr_lines: list[dict[str, Any]]) ->
         '  "pages": [\n'
         '    {"title": "Punchy scene heading (max 42 chars)", "items": ["concise bullet 1 (max 88 chars)", "concise bullet 2"]}\n'
         '  ],\n'
+        '  "visual_box": [x0, y0, x1, y1],\n'
+        '  "logo_box": [x0, y0, x1, y1],\n'
+        '  "visual_kind": "photo | illustration | logo",\n'
         '  "design": "one of: editorial_split | mirror_stage | cinematic_spotlight | swiss_magazine | angled_editorial | bento_cards",\n'
         '  "palette": ["#panel_hex", "#accent_hex", "#detail_hex"],\n'
         '  "campaign_title": "short internal campaign title combining brand + core offer (max 68 chars)",\n'
@@ -283,8 +286,9 @@ def _build_vision_messages(art: Image.Image, ocr_lines: list[dict[str, Any]]) ->
         '- NEVER invent details, prices, dates, websites, or phone numbers not visible on the flyer.\n'
         '- Do NOT repeat phone numbers or the primary website inside scene bullets (they already appear on the persistent bottom bar).\n'
         '- Fix obvious OCR errors only when visually confirmed on the flyer.\n'
+        '- SMART VISUAL EXTRACTION (CRITICAL): Set "visual_box" as normalized [x0, y0, x1, y1] (0.0 to 1.0) tightly around ONLY the single most important non-text visual on the flyer (product photo, person/portrait, hero graphic, or illustration) — NEVER select the full flyer and EXCLUDE text paragraphs, bullet lists, and phone strips! If the flyer has NO product/photo and is mostly text + a logo, set "visual_box" to the brand logo and set "visual_kind": "logo". Also set "logo_box" tightly around the brand logo/emblem if one is visible (or null if none).\n'
         '- DESIGN SELECTION: Pick the best-fitting layout from the 6 advanced templates (luxury/hospitality/finance -> editorial_split or mirror_stage; events/concerts/food -> cinematic_spotlight; tech/SaaS/education/products -> bento_cards or swiss_magazine; retail/promo/automotive -> angled_editorial).\n'
-        '- STRICT ANTI-SLOP COLOR TASTE: NEVER output generic AI-slop colors (no neon purple/indigo #6366f1/#8b5cf6, no electric cyan #00ffff, no acid lime/fluorescent green #045f00/#edf26d, no hot neon pink, no garish highlighter yellow). Choose either a refined low-saturation luxury dark surface (Obsidian #111317, Deep Forest #0e1d17, Midnight Navy #0f1826, Espresso #1b1411, Bordeaux #211015) paired with champagne/warm linen/burnished amber/sage, OR warm archival paper (#f5f2eb / #f2f2ef) paired with deep carbon/pine ink and a restrained editorial accent.\n'
+        '- FLYER-FAITHFUL MULTI-COLOR PALETTE (CRITICAL): Base all 3 colors DIRECTLY on the ACTUAL colors visible in this flyer — NEVER turn a colorful flyer into flat monochrome black/grey! Pick 3 distinct, harmonizing brand tones from the flyer: [panel_hex = rich unmistakable primary brand tone (e.g. Emerald #145236, Royal Cobalt #123872, Crimson #7a1824, Teal #134d59, Terracotta #6e2e14, or warm flyer-tinted ivory #f7f4ee) with >=7:1 contrast against white, accent_hex = vivid secondary flyer brand color (e.g. warm brand gold #f2c44e, amber #f4ae42, bright coral, or flyer primary ink on light paper), detail_hex = 3rd distinct flyer companion tone (e.g. sage mint, sky blue, soft coral, bronze)]. Still NEVER output generic AI-slop neon (no #6366f1/#8b5cf6 indigo-purple, no electric cyan #00ffff, no acid lime #045f00/#edf26d, no hot neon pink).\n'
     )
     if ocr_hint:
         prompt += f'\nOptional noisy local OCR hints (verify visually against the image):\n{ocr_hint}\n'
@@ -320,7 +324,7 @@ def _build_director_messages(
         'You are an executive ad copy & art director structuring noisy OCR text from a promotional flyer into an agency-grade 1080x360 animated banner.\n'
         'Input lines include bounding-box coordinates (x%, y% from top-left) and OCR confidence.\n\n'
         f'OCR LINES:\n{lines_block}\n\n'
-        f'PRE-EXTRACTED CONTACTS & BRAND PALETTE (for reference):\n{json.dumps(pre, ensure_ascii=False)}\n\n'
+        f'PRE-EXTRACTED CONTACTS & FLYER MULTI-COLOR PALETTE (preserve these authentic flyer colors!):\n{json.dumps(pre, ensure_ascii=False)}\n\n'
         'Return STRICT JSON ONLY with this schema:\n'
         '{\n'
         '  "brand": "organizer or brand name (max 45 chars, empty if absent)",\n'
@@ -343,10 +347,30 @@ def _build_director_messages(
         '(e.g. main offer/headline, services/courses/products, event date & venue, pricing/discounts). Do NOT repeat the brand name inside a scene title because the brand already appears directly above the heading.\n'
         '5. NO DUPLICATION: Do NOT repeat the phone numbers or primary website inside scene bullets — they stay in the persistent footer strip.\n'
         '6. If the flyer has a strong main headline/offer that sits in the center, make sure the offer/discount/tagline is clearly represented in Scene 1.\n'
-        '7. DESIGN & ANTI-SLOP COLOR DIRECTION: Pick the most suitable design layout for the brand category (vary across the 6 options). '
-        'For palette, NEVER pick AI-slop colors (no neon purple/indigo, electric cyan, acid lime/green, or highlighter yellow). Keep the harmonized brand_palette or pick an understated editorial colorway (deep obsidian/forest/navy/espresso or warm archival ivory #f5f2eb with refined metallic/editorial accents).\n'
+        '7. DESIGN & FLYER-FAITHFUL MULTI-COLOR PALETTE: Pick the most suitable design layout for the brand category (vary across the 6 options). '
+        'For palette, PRESERVE the flyer-extracted multi-color `brand_palette` (3 distinct brand tones matching the flyer — NEVER flatten it to plain black/grey monochrome and NEVER pick AI-slop neon purple/indigo, electric cyan, or acid lime).\n'
     )
     return [{'role': 'user', 'content': prompt}]
+
+
+def _valid_norm_box(box: Any, *, min_area: float = 0.015, max_area: float = 0.65) -> list[float] | None:
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return None
+    try:
+        x0, y0, x1, y1 = [float(v) for v in box]
+    except Exception:
+        return None
+    # Tolerate 0..100 percentage coordinates if a model emits percentages
+    if max(x0, y0, x1, y1) > 1.5:
+        x0, y0, x1, y1 = x0 / 100.0, y0 / 100.0, x1 / 100.0, y1 / 100.0
+    x0 = max(0.0, min(0.99, x0))
+    y0 = max(0.0, min(0.99, y0))
+    x1 = max(x0 + 0.01, min(1.0, x1))
+    y1 = max(y0 + 0.01, min(1.0, y1))
+    area = (x1 - x0) * (y1 - y0)
+    if not (min_area <= area <= max_area):
+        return None
+    return [round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)]
 
 
 def _merge_ai_result(
@@ -356,7 +380,7 @@ def _merge_ai_result(
     *,
     is_vision: bool,
 ) -> dict[str, Any] | None:
-    """Validate and merge AI output into base_script with strict contact grounding & anti-slop palette check."""
+    """Validate and merge AI output into base_script with strict contact grounding, focal box check & multi-color check."""
     from app.utils import ad_story
 
     brand = _clean_text(parsed.get('brand', ''), 60) or base_script.get('brand', '')
@@ -413,19 +437,40 @@ def _merge_ai_result(
     if ai_design in ad_story.DESIGN_IDS:
         result['design'] = ai_design
 
+    # Preserve flyer-derived multi-color palette; only accept Vision AI palette when non-slop & colorful (not flat grey/black)
     ai_palette = parsed.get('palette')
     if (
-        isinstance(ai_palette, list)
+        is_vision
+        and isinstance(ai_palette, list)
         and len(ai_palette) == 3
         and all(isinstance(c, str) and re.fullmatch(r'#[a-fA-F0-9]{6}', c.strip()) for c in ai_palette)
     ):
-        result['palette'] = ad_story.sanitize_anti_slop_palette(ai_palette, allow_light=True)
+        cleaned_pal = ad_story.sanitize_anti_slop_palette(ai_palette, allow_light=True)
+        # Ensure we don't replace a vivid flyer palette with flat achromatic grey
+        p_rgb = ad_story._hex_to_rgb(cleaned_pal[0])
+        a_rgb = ad_story._hex_to_rgb(cleaned_pal[1])
+        chroma = max(max(p_rgb) - min(p_rgb), max(a_rgb) - min(a_rgb))
+        if chroma >= 28:
+            result['palette'] = cleaned_pal
 
-    if is_vision and isinstance(parsed.get('all_text'), list):
-        vis_lines = [_clean_text(t, 180) for t in parsed['all_text'] if _clean_text(t, 180)]
-        if vis_lines:
-            result['original'] = vis_lines
-            result['uncertain'] = []
+    if is_vision:
+        vis_box = _valid_norm_box(parsed.get('visual_box'), min_area=0.02, max_area=0.62)
+        if vis_box is not None:
+            result['hero'] = vis_box
+        logo_box = _valid_norm_box(parsed.get('logo_box'), min_area=0.008, max_area=0.26)
+        if logo_box is not None:
+            result['logo_box'] = logo_box
+        v_kind = str(parsed.get('visual_kind') or '').strip().lower()
+        if v_kind == 'logo':
+            result['visual_mode'] = 'logo'
+        elif v_kind in ('photo', 'illustration'):
+            result['visual_mode'] = 'subject'
+
+        if isinstance(parsed.get('all_text'), list):
+            vis_lines = [_clean_text(t, 180) for t in parsed['all_text'] if _clean_text(t, 180)]
+            if vis_lines:
+                result['original'] = vis_lines
+                result['uncertain'] = []
 
     return result
 

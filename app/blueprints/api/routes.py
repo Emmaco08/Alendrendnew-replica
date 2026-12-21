@@ -416,8 +416,23 @@ def cron_ai_news():
         evening_tick()
     force = request.args.get('force') == '1' and is_admin
     result = run_scheduler_tick(force_scheduled=force, site_origin=request.url_root.rstrip('/'))
-    if (sig_ok or secret_ok) and result.get('action') == 'waiting' and result.get('seconds_remaining', 0) > 90:
+    if (sig_ok or secret_ok) and result.get('action') == 'waiting' and result.get('seconds_remaining', 0) > 60:
         from flask import current_app
+        from app.models.setting import SiteSetting
+        try:
+            if SiteSetting.get_all().get('ai_placement_recalibrated_v2') != '1':
+                from app.utils.ai_newsroom import recalibrate_frontpage_placements
+                recalibrate_frontpage_placements(max_active_breaking=2, max_active_featured=6)
+                SiteSetting.set_many({'ai_placement_recalibrated_v2': '1'})
+        except Exception:
+            db.session.rollback()
+            current_app.logger.warning('Placement recalibration deferred', exc_info=True)
+        try:
+            from app.utils.image_redactor import backfill_clean_existing_article_logos
+            backfill_clean_existing_article_logos(limit=8, max_seconds=8.0)
+        except Exception:
+            db.session.rollback()
+            current_app.logger.warning('Logo backfill deferred', exc_info=True)
         try:
             _prepare_next_programme()
         except Exception:

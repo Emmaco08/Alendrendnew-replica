@@ -79,6 +79,8 @@ DEFAULT_SETTINGS = {
     'ai_nvidia_model': 'nvidia/nemotron-3.5-lightning-30b-a3b',
     'ai_nvidia_api_key': '',
     'ai_last_auto_run_at': '',
+    'ai_logo_backfill_cursor_v2': '',
+    'ai_placement_recalibrated_v2': '',
     'ai_tone': 'Authoritative BBC World Service & PSG Global Media broadcast journalism — neutral, sharp, deeply contextual, and globally credible.',
     'ai_training_playbook': (
         '1. Write like a BBC World Service senior correspondent serving Nigeria, Africa, and global readers.\n'

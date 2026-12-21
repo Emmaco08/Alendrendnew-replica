@@ -265,3 +265,192 @@ def test_desk_ai_stops_breaking_and_hero_over_promotion(tmp_path, monkeypatch):
         assert db.session.get(Article, bogus.id).is_breaking is False
         assert db.session.get(Article, bogus.id).is_featured is False
         assert db.session.get(Article, real_brk.id).is_breaking is True
+
+
+def test_flyer_multicolor_fidelity_and_smart_visual_or_logo_isolation():
+    import colorsys
+
+    # 1. Green + Gold product flyer with isolated photo on LEFT and text on RIGHT
+    green_flyer = Image.new('RGB', (800, 1000), (14, 112, 62))
+    gd = ImageDraw.Draw(green_flyer)
+    gd.rounded_rectangle((36, 30, 210, 128), radius=16, fill=(248, 246, 238), outline=(238, 188, 52), width=4)
+    gd.ellipse((56, 48, 112, 104), fill=(18, 122, 68))
+    for y in range(385, 765):
+        gd.line([(48, y), (456, y)], fill=(38, 138, 152))
+    gd.polygon([(80, 620), (245, 490), (415, 620)], fill=(38, 52, 68))
+    gd.rectangle((105, 620, 390, 745), fill=(244, 242, 234))
+    gd.rectangle((140, 650, 210, 715), fill=(248, 198, 76))
+    gd.rectangle((0, 845, 800, 1000), fill=(238, 188, 52))
+    green_ocr = [
+        {'text': 'VERDE SOLAR HOMES', 'box': [0.30, 0.05, 0.92, 0.11], 'confidence': 95},
+        {'text': '24/7 HYBRID INVERTERS', 'box': [0.05, 0.16, 0.94, 0.21], 'confidence': 95},
+        {'text': 'FAST INSTALL LAGOS', 'box': [0.60, 0.41, 0.92, 0.46], 'confidence': 93},
+        {'text': 'Flexible 3-Month Plan', 'box': [0.60, 0.51, 0.94, 0.58], 'confidence': 92},
+        {'text': '0809 555 2211', 'box': [0.08, 0.88, 0.42, 0.93], 'confidence': 96},
+        {'text': 'www.verdesolar.ng', 'box': [0.48, 0.88, 0.88, 0.93], 'confidence': 96},
+    ]
+    green_res = ad_story.analyse(green_flyer, json.dumps(green_ocr), use_ai=False)
+
+    # Must crop tightly to the LEFT solar photo (x1 <= 0.62, area <= 0.40) and EXCLUDE right-side text & footer!
+    gx0, gy0, gx1, gy1 = green_res['hero']
+    assert (gx1 - gx0) * (gy1 - gy0) <= 0.42
+    assert gx1 <= 0.64 and gy1 <= 0.82
+    assert green_res['logo_box'] is not None
+    assert green_res['visual_mode'] == 'subject'
+    # Palette must genuinely be green-derived (NOT flat near-black monochrome!) + 4 flyer variations first
+    g_panel = ad_story._hex_to_rgb(green_res['palette'][0])
+    gh, gs, gv = colorsys.rgb_to_hsv(*(c / 255.0 for c in g_panel))
+    assert 0.34 <= gh <= 0.48 and gs >= 0.35 and gv >= 0.24
+    assert [p['id'] for p in green_res['palette_presets'][:4]] == [
+        'flyer_rich', 'flyer_daylight', 'flyer_inverted', 'flyer_studio'
+    ]
+    for preset in green_res['palette_presets'][:4]:
+        assert all(not ad_story.is_ai_slop_color(c) for c in preset['palette'])
+
+    # 2. Blue + Orange flyer produces unmistakably blue-derived palette distinct from green flyer
+    blue_flyer = Image.new('RGB', (800, 1000), (18, 62, 138))
+    bd = ImageDraw.Draw(blue_flyer)
+    bd.rectangle((0, 840, 800, 1000), fill=(242, 148, 34))
+    b_pal = ad_story._palette(blue_flyer)
+    bh, bs, bv = colorsys.rgb_to_hsv(*(c / 255.0 for c in ad_story._hex_to_rgb(b_pal[0])))
+    assert 0.54 <= bh <= 0.68 and bs >= 0.40 and bv >= 0.28
+    assert b_pal[0] != green_res['palette'][0]
+
+    # 3. Text-only Crimson + Gold flyer with ONLY a centered brand crest logo -> isolates logo & engages Brand Plaque mode!
+    logo_flyer = Image.new('RGB', (800, 1000), (138, 22, 38))
+    ld = ImageDraw.Draw(logo_flyer)
+    ld.rounded_rectangle((300, 42, 500, 206), radius=24, fill=(252, 248, 238), outline=(238, 194, 82), width=5)
+    ld.ellipse((356, 62, 444, 150), fill=(138, 22, 38), outline=(238, 194, 82), width=4)
+    ld.rectangle((0, 845, 800, 1000), fill=(242, 198, 86))
+    logo_ocr = [
+        {'text': 'ROYAL GRILL', 'box': [0.38, 0.16, 0.62, 0.20], 'confidence': 94},
+        {'text': 'WEEKEND GRAND BUFFET', 'box': [0.09, 0.26, 0.88, 0.32], 'confidence': 96},
+        {'text': 'Flame-Grilled Suya & Seafood', 'box': [0.09, 0.35, 0.85, 0.40], 'confidence': 95},
+        {'text': '0706 714 1526', 'box': [0.22, 0.88, 0.50, 0.93], 'confidence': 96},
+    ]
+    logo_res = ad_story.analyse(logo_flyer, json.dumps(logo_ocr), use_ai=False)
+    assert logo_res['brand'] == 'ROYAL GRILL'
+    assert logo_res['visual_mode'] == 'logo'
+    assert logo_res['hero'][3] <= 0.28  # Isolated top logo crest, NOT the bottom contact bar!
+
+    # Brand Medallion Plaque renders cleanly across all 6 designs with intact contact dock
+    gif_bytes = ad_story.render_story(logo_flyer, json.dumps({
+        'brand': logo_res['brand'],
+        'action': 'Book today',
+        'site': '',
+        'phones': logo_res['phones'],
+        'palette': logo_res['palette'],
+        'hero': logo_res['hero'],
+        'logo_box': logo_res['logo_box'],
+        'visual_mode': 'logo',
+        'design': 'cinematic_spotlight',
+        'pages': logo_res['pages'],
+    }))
+    with Image.open(io.BytesIO(gif_bytes)) as gif:
+        assert gif.size == (1080, 360)
+        assert gif.format == 'GIF'
+
+    # 4. Vision AI visual_box & logo_box merge cleanly (and reject full-flyer 100% boxes!)
+    vis_reply = {
+        'brand': 'Verde Solar Homes',
+        'action': 'Order now',
+        'site': 'www.verdesolar.ng',
+        'phones': ['0809 555 2211'],
+        'visual_box': [0.06, 0.38, 0.56, 0.76],
+        'logo_box': [0.04, 0.03, 0.26, 0.13],
+        'visual_kind': 'photo',
+        'design': 'mirror_stage',
+        'palette': ['#1e523a', '#f2c44d', '#7ec6a2'],
+        'pages': [{'title': 'Solar Hybrid Systems', 'items': ['5kVA Lithium Battery Packs']}],
+        'campaign_title': 'Verde Solar — Hybrid Systems',
+    }
+    merged = ad_vision._merge_ai_result(vis_reply, green_res, green_ocr, is_vision=True)
+    assert merged['hero'] == [0.06, 0.38, 0.56, 0.76]
+    assert merged['logo_box'] == [0.04, 0.03, 0.26, 0.13]
+    assert merged['visual_mode'] == 'subject'
+
+
+def test_backfill_clean_existing_article_logos_cleans_featured_and_inline(tmp_path, monkeypatch):
+    from app import create_app
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.category import Category
+    from app.models.media import Media
+    from app.models.setting import SiteSetting
+    from app.models.user import User
+    from app.utils import image_redactor
+
+    db_uri = f'sqlite:///{tmp_path}/logo_backfill.db'
+    monkeypatch.setenv('DATABASE_URL', db_uri)
+    flask_app = create_app('development')
+    flask_app.config.update(
+        TESTING=True,
+        WTF_CSRF_ENABLED=False,
+        SQLALCHEMY_DATABASE_URI=db_uri,
+        SQLALCHEMY_ENGINE_OPTIONS={},
+    )
+
+    def _fake_fetch(url, **_kwargs):
+        return (b'RAW_BYTES_' + url.encode(), 'image/webp')
+
+    def _fake_clean(raw, **_kwargs):
+        if b'dirty-featured' in raw or b'dirty-inline' in raw:
+            return (b'CLEAN_WEBP_BYTES', [{'corner': 'bottom_right', 'kind': 'plate', 'box': (10, 10, 100, 50)}])
+        return (None, [])
+
+    upload_counter = {'n': 0}
+
+    def _fake_upload(fs, folder='ai-news', **_kwargs):
+        upload_counter['n'] += 1
+        return {
+            'url': f'https://cdn.example.com/{folder}/logo-clean-{upload_counter["n"]}-{fs.filename}',
+            'mime_type': 'image/webp',
+            'size': 1234,
+            'width': 1200,
+            'height': 630,
+        }
+
+    with flask_app.app_context():
+        db.create_all()
+        user = User(email='editor@example.com', name='Editor', role='superadmin')
+        user.set_password('secret123')
+        cat = Category(name='World', slug='world', is_active=True)
+        db.session.add_all([user, cat])
+        db.session.commit()
+
+        art = Article(
+            title='Storm Diane batters Spain with 20-metre waves',
+            slug='storm-diane-batters-spain-with-20-metre-waves',
+            featured_image='https://cdn.example.com/ai-news/2026/12/dirty-featured.webp',
+            content_blocks=[
+                {'type': 'paragraph', 'content': 'Storm report.'},
+                {'type': 'image', 'url': 'https://cdn.example.com/ai-news/2026/12/dirty-inline.webp', 'caption': 'Waves'},
+            ],
+            status='published',
+            published_at=datetime.now(timezone.utc),
+            author_id=user.id,
+            category_id=cat.id,
+        )
+        media_row = Media(
+            filename='https://cdn.example.com/ai-news/2026/12/dirty-featured.webp',
+            original_filename='dirty-featured.webp',
+            mime_type='image/webp',
+            uploaded_by_id=user.id,
+        )
+        db.session.add_all([art, media_row])
+        db.session.commit()
+
+        with patch.object(image_redactor, 'fetch_safe_image_bytes', side_effect=_fake_fetch), \
+             patch.object(image_redactor, 'auto_clean_corner_logos', side_effect=_fake_clean), \
+             patch('app.utils.r2_helper.is_r2_configured', return_value=True), \
+             patch('app.utils.r2_helper.upload_to_r2', side_effect=_fake_upload):
+            summary = image_redactor.backfill_clean_existing_article_logos(limit=5, max_seconds=10.0)
+
+        assert summary['scanned'] == 1
+        assert summary['cleaned'] == 2
+        refreshed = db.session.get(Article, art.id)
+        assert 'logo-clean-' in refreshed.featured_image
+        assert 'logo-clean-' in refreshed.content_blocks[1]['url']
+        assert db.session.get(Media, media_row.id).filename == refreshed.featured_image
+        assert SiteSetting.get_all().get('ai_logo_backfill_cursor_v2') == 'done'
+

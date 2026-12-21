@@ -3,7 +3,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     const get = id => document.getElementById(id);
     const editor = get('story-editor'), progress = get('story-progress');
     const badge = get('story-mode-badge'), aiToggle = get('story-ai-toggle');
-    const rescanBtn = get('story-rescan'), designSelect = get('story-design');
+    const rescanBtn = get('story-rescan'), designSelect = get('story-design'), focusSelect = get('story-focus');
     const swatchesEl = get('story-swatches');
     const list = get('story-scenes'), colors = [...editor.querySelectorAll('[type=color]')];
     const edges = [...editor.querySelectorAll('[type=number]')];
@@ -26,7 +26,8 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     };
     const STORAGE_KEY = 'psg-smart-ad-last-design';
     let token = 0, worker, loading, original, ready, lastMeta = {};
-    let availablePalettes = [], currentDesign = 'editorial_split', variationCounter = 0;
+    let availablePalettes = [], flyerPaletteCount = 0, currentDesign = 'editorial_split', variationCounter = 0;
+    let detectedSubjectBox = [0.05, 0.05, 0.95, 0.62], detectedLogoBox = null, visualMode = 'subject';
 
     const byLine = text => text.split('\n').map(line => line.trim()).filter(Boolean);
     const getStoredDesign = () => {
@@ -54,6 +55,14 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         invalidate();
     };
 
+    function setCropBox(box) {
+        if (!Array.isArray(box) || box.length !== 4) return;
+        edges.forEach((input, i) => {
+            if (box[i] != null) input.value = (Number(box[i]) * 100).toFixed(1);
+        });
+        drawCrop();
+    }
+
     function drawCrop() {
         const [x, y, r, b] = edges.map(el => Number(el.value));
         Object.assign(get('story-original').querySelector('span').style,
@@ -79,18 +88,32 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     function renderSwatches(brandPalette, presets) {
         if (!swatchesEl) return;
         const listItems = [];
-        if (Array.isArray(brandPalette) && brandPalette.length === 3) {
-            listItems.push({ id: 'brand_match', name: 'Brand Match', palette: brandPalette });
-        }
+        const seen = new Set();
+        const pushUnique = (item, isFlyer) => {
+            if (!item || !Array.isArray(item.palette) || item.palette.length !== 3) return;
+            const key = item.palette.map(c => c.toLowerCase()).join(',');
+            if (seen.has(key)) return;
+            seen.add(key);
+            listItems.push({ ...item, isFlyer: Boolean(isFlyer) });
+        };
         (presets || []).forEach(p => {
-            if (p && Array.isArray(p.palette) && p.palette.length === 3) listItems.push(p);
+            const isFlyer = Boolean(p && typeof p.id === 'string' && p.id.startsWith('flyer_'));
+            if (isFlyer) pushUnique(p, true);
+        });
+        if (Array.isArray(brandPalette) && brandPalette.length === 3) {
+            pushUnique({ id: 'flyer_match', name: 'Flyer Multi-Color', palette: brandPalette }, true);
+        }
+        flyerPaletteCount = listItems.length;
+        (presets || []).forEach(p => {
+            const isFlyer = Boolean(p && typeof p.id === 'string' && p.id.startsWith('flyer_'));
+            if (!isFlyer) pushUnique(p, false);
         });
         availablePalettes = listItems;
         swatchesEl.replaceChildren();
         listItems.forEach(item => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'story-swatch';
+            btn.className = item.isFlyer ? 'story-swatch story-swatch--flyer' : 'story-swatch';
             btn.dataset.palette = item.palette.map(c => c.toLowerCase()).join(',');
             btn.title = item.name;
             const dots = item.palette.map(c => `<i style="background:${c}"></i>`).join('');
@@ -111,7 +134,26 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             if (ready && onRebuild) onRebuild();
             return;
         }
+        if (e.target === focusSelect) {
+            const mode = focusSelect.value;
+            if (mode === 'logo') {
+                visualMode = 'logo';
+                setCropBox(detectedLogoBox || [0.05, 0.02, 0.45, 0.24]);
+            } else if (mode === 'full') {
+                visualMode = 'subject';
+                setCropBox([0.02, 0.02, 0.98, 0.78]);
+            } else {
+                visualMode = 'subject';
+                setCropBox(detectedSubjectBox);
+            }
+            invalidate();
+            if (ready && onRebuild) onRebuild();
+            return;
+        }
         if (e.target && e.target.type === 'color') syncActiveSwatch();
+        if (edges.includes(e.target) && focusSelect && focusSelect.value !== 'full') {
+            focusSelect.value = 'full';
+        }
         drawCrop();
         invalidate();
     });
@@ -127,8 +169,12 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         list.replaceChildren();
         (data.pages || []).forEach(scene => addScene(scene.title, scene.items));
         colors.forEach((input, i) => { if (data.palette && data.palette[i]) input.value = data.palette[i]; });
-        edges.forEach((input, i) => { if (data.hero && data.hero[i] != null) input.value = (data.hero[i] * 100).toFixed(1); });
-        drawCrop();
+
+        detectedSubjectBox = (Array.isArray(data.hero) && data.hero.length === 4) ? data.hero : [0.05, 0.05, 0.95, 0.62];
+        detectedLogoBox = (Array.isArray(data.logo_box) && data.logo_box.length === 4) ? data.logo_box : null;
+        visualMode = data.visual_mode === 'logo' ? 'logo' : 'subject';
+        if (focusSelect) focusSelect.value = visualMode === 'logo' ? 'logo' : 'subject';
+        setCropBox(detectedSubjectBox);
 
         // Pick a fresh design that differs from the previously rendered one
         const prev = getStoredDesign();
@@ -147,6 +193,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             site: data.site || '',
             phones: data.phones || [],
             design: currentDesign,
+            visual_mode: visualMode,
             campaign_title: data.campaign_title || '',
             campaign_url: data.campaign_url || '',
             reader_mode: data.reader_mode || 'ocr_smart',
@@ -174,11 +221,12 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         if (designSelect) designSelect.value = currentDesign;
         lastMeta.design = currentDesign;
 
-        // Also cycle cleanly to a fresh curated anti-slop colorway
-        if (availablePalettes.length > 1) {
+        // Cycle cleanly across THIS flyer's own multi-color themes first so every shuffle stays loyal to the flyer's colors!
+        const pool = flyerPaletteCount > 1 ? availablePalettes.slice(0, flyerPaletteCount) : availablePalettes;
+        if (pool.length > 1) {
             const activeKey = colors.map(i => (i.value || '').toLowerCase()).join(',');
-            const curPalIdx = availablePalettes.findIndex(p => p.palette.map(c => c.toLowerCase()).join(',') === activeKey);
-            const nextPal = availablePalettes[(curPalIdx + 1 + availablePalettes.length) % availablePalettes.length];
+            const curPalIdx = pool.findIndex(p => p.palette.map(c => c.toLowerCase()).join(',') === activeKey);
+            const nextPal = pool[(curPalIdx + 1 + pool.length) % pool.length];
             if (nextPal) colors.forEach((input, i) => { input.value = nextPal.palette[i]; });
             syncActiveSwatch();
         }
@@ -209,6 +257,8 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             phones: byLine(get('story-phones').value),
             palette: colors.map(input => input.value),
             hero: edges.map(input => Number(input.value) / 100),
+            visual_mode: visualMode,
+            logo_box: detectedLogoBox,
             design: currentDesign,
             variation: variationCounter,
             pages: [...list.children].map(row => ({
@@ -521,6 +571,11 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         ready = null;
         lastMeta = {};
         availablePalettes = [];
+        flyerPaletteCount = 0;
+        detectedSubjectBox = [0.05, 0.05, 0.95, 0.62];
+        detectedLogoBox = null;
+        visualMode = 'subject';
+        if (focusSelect) focusSelect.value = 'subject';
         if (original) URL.revokeObjectURL(original);
         original = null;
         editor.hidden = true;

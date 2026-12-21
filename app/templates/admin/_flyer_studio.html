@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=5) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=6) }}">
 <section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
     <header><h2>Flyer studio</h2><p>Upload a flyer to create a 1080 × 360 animated banner. Check the wording, then download or use it in a campaign.</p></header>
     <div class="flyer-work">
@@ -37,6 +37,11 @@
                             <option value="angled_editorial">Diagonal Kinetic · Angled split</option>
                             <option value="bento_cards">Modern Studio Bento · Highlight tiles</option>
                         </select></label>
+                        <label>Visual focus<select id="story-focus" class="nr-select">
+                            <option value="subject">Key visual / photo</option>
+                            <option value="logo">Brand logo plaque</option>
+                            <option value="full">Custom / full artwork</option>
+                        </select></label>
                         <button type="button" id="story-shuffle" class="nr-btn nr-btn--sm">Shuffle design &amp; palette</button>
                     </div>
                     <details>
@@ -52,8 +57,8 @@
                         <button type="button" id="story-add" class="nr-btn">+ Add scene</button>
                     </details>
                     <details><summary>Artwork and colours</summary>
-                        <p>Curated editorial colourways — zero neon or AI-slop tones. Click any swatch or fine-tune below.</p>
-                        <div id="story-swatches" class="story-swatches" role="group" aria-label="Curated editorial palettes"></div>
+                        <p>Multi-colour palettes drawn directly from your flyer — zero neon or AI-slop tones. Click any swatch or fine-tune below.</p>
+                        <div id="story-swatches" class="story-swatches" role="group" aria-label="Flyer-matched multi-colour palettes"></div>
                         <div id="story-palette">
                         {% for key in ['Panel','Accent','Detail'] %}<label>{{ key }}<input type="color"></label>{% endfor %}
                         </div>
@@ -124,5 +129,5 @@
     </div></details>
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=3) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=6) }}"></script>
+<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=4) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=7) }}"></script>

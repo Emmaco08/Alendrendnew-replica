@@ -1096,6 +1096,45 @@ def auto_clean_existing_media():
         except Exception:
             failed += 1
 
+        # Also clean inline editorial image blocks inside content_blocks
+        if isinstance(art.content_blocks, list):
+            blocks_changed = False
+            updated_blocks = []
+            for blk in art.content_blocks:
+                if isinstance(blk, dict) and blk.get('type') == 'image' and blk.get('url'):
+                    inline_url = str(blk.get('url') or '').strip()
+                    if inline_url in url_replacements:
+                        blk = {**blk, 'url': url_replacements[inline_url]}
+                        blocks_changed = True
+                    elif inline_url and inline_url not in scanned_clean_urls and inline_url != old_url:
+                        try:
+                            i_raw, _ = fetch_safe_image_bytes(
+                                inline_url,
+                                upload_folder=upload_folder,
+                                static_folder=static_folder,
+                                timeout=6,
+                            )
+                            i_clean, i_regs = auto_clean_corner_logos(i_raw)
+                            if i_regs and i_clean:
+                                slug_hint = (art.slug or f'article-{art.id}')[:36]
+                                i_fs = FileStorage(
+                                    stream=_io.BytesIO(i_clean),
+                                    filename=f'logo-clean-{slug_hint}-in.webp',
+                                    content_type='image/webp',
+                                )
+                                i_res = upload_to_r2(i_fs, folder='ai-news', max_width=1400, watermark=False)
+                                url_replacements[inline_url] = i_res['url']
+                                blk = {**blk, 'url': i_res['url']}
+                                blocks_changed = True
+                                cleaned_count += 1
+                            else:
+                                scanned_clean_urls.add(inline_url)
+                        except Exception:
+                            pass
+                updated_blocks.append(blk)
+            if blocks_changed:
+                art.content_blocks = updated_blocks
+
     if cleaned_count > 0:
         try:
             db.session.commit()

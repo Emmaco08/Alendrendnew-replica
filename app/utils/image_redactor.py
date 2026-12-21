@@ -366,7 +366,7 @@ def _apply_inpaint_region(img_rgba: Image.Image, x0: int, y0: int, x1: int, y1: 
     rgb = img_rgba.convert("RGB")
     rw = max(1, x1 - x0)
     rh = max(1, y1 - y0)
-    feather = max(3, min(14, min(rw, rh) // 8))
+    feather = max(3, min(22 if rw >= 220 else 14, min(rw, rh) // (6 if rw >= 220 else 8)))
     mask, (ex0, ey0, ex1, ey1) = _make_feathered_mask(W, H, x0, y0, x1, y1, feather=feather)
     ew = max(1, ex1 - ex0)
     eh = max(1, ey1 - ey0)
@@ -1273,3 +1273,157 @@ def auto_clean_corner_logos(
         return cleaned, regions
     except Exception:
         return image_bytes, []
+
+
+def backfill_clean_existing_article_logos(
+    limit: int = 8,
+    max_seconds: float = 8.0,
+    cursor_key: str = "ai_logo_backfill_cursor_v2",
+) -> dict[str, Any]:
+    """
+    Bounded automatic background backfill that walks existing published articles from newest
+    to oldest, detecting & removing rival outlet corner plates (e.g. The Guardian), BBC bars,
+    and agency watermarks on both featured images and inline photo blocks.
+    Saves its cursor in SiteSetting so each Cloudflare cron tick advances safely within timeout.
+    """
+    import time as _time
+    from flask import current_app
+    from werkzeug.datastructures import FileStorage
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.media import Media
+    from app.models.setting import SiteSetting
+    from app.utils.r2_helper import cover_image_badge, is_r2_configured, upload_to_r2
+    from app.utils.ttl_cache import ttl_invalidate
+
+    if not is_r2_configured():
+        return {"ok": True, "skipped": True, "reason": "r2_not_configured"}
+
+    settings = SiteSetting.get_all()
+    if str(settings.get("ai_auto_clean_image_logos", "1")).strip() != "1":
+        return {"ok": True, "skipped": True, "reason": "auto_clean_disabled"}
+
+    cursor_raw = (settings.get(cursor_key) or "").strip()
+    if cursor_raw == "done":
+        return {"ok": True, "done": True, "scanned": 0, "cleaned": 0}
+
+    q = (
+        Article.query
+        .filter(Article.status == "published", Article.featured_image.isnot(None), Article.featured_image != "")
+    )
+    if cursor_raw.isdigit():
+        q = q.filter(Article.id < int(cursor_raw))
+    rows = q.order_by(Article.id.desc()).limit(max(1, min(15, int(limit)))).all()
+    if not rows:
+        SiteSetting.set_many({cursor_key: "done"})
+        return {"ok": True, "done": True, "scanned": 0, "cleaned": 0}
+
+    upload_folder = current_app.config.get("UPLOAD_FOLDER")
+    static_folder = current_app.static_folder
+    deadline = _time.monotonic() + max(2.0, float(max_seconds))
+
+    scanned = 0
+    cleaned_count = 0
+    last_id = None
+    url_replacements: dict[str, str] = {}
+    clean_cache: set[str] = set()
+
+    def _clean_single_url(old_url: str, slug_hint: str) -> str | None:
+        if not old_url or old_url in clean_cache:
+            return None
+        if old_url in url_replacements:
+            return url_replacements[old_url]
+        raw, _mime = fetch_safe_image_bytes(
+            old_url,
+            upload_folder=upload_folder,
+            static_folder=static_folder,
+            timeout=6,
+        )
+        ignore_only = frozenset({"bottom_left"}) if cover_image_badge(old_url) == "embedded" else None
+        cleaned_bytes, regions = auto_clean_corner_logos(raw, ignore_only_corners=ignore_only)
+        if not regions or not cleaned_bytes:
+            clean_cache.add(old_url)
+            return None
+        fs = FileStorage(
+            stream=io.BytesIO(cleaned_bytes),
+            filename=f"logo-clean-{slug_hint[:40]}.webp",
+            content_type="image/webp",
+        )
+        res = upload_to_r2(fs, folder="ai-news", max_width=1400, watermark=False)
+        new_url = res["url"]
+        url_replacements[old_url] = new_url
+        for matched_art in Article.query.filter_by(featured_image=old_url).all():
+            matched_art.featured_image = new_url
+        for matched_media in Media.query.filter_by(filename=old_url).all():
+            matched_media.filename = new_url
+            matched_media.mime_type = res.get("mime_type", "image/webp")
+            matched_media.file_size = res.get("size", len(cleaned_bytes))
+            matched_media.width = res.get("width")
+            matched_media.height = res.get("height")
+        return new_url
+
+    for art in rows:
+        if _time.monotonic() >= deadline:
+            break
+        scanned += 1
+        last_id = art.id
+        slug_hint = art.slug or f"article-{art.id}"
+        try:
+            old_hero = (art.featured_image or "").strip()
+            if old_hero:
+                new_hero = _clean_single_url(old_hero, slug_hint)
+                if new_hero:
+                    art.featured_image = new_hero
+                    cleaned_count += 1
+
+            # Also inspect inline editorial image blocks inside content_blocks
+            if isinstance(art.content_blocks, list) and _time.monotonic() < deadline:
+                blocks_changed = False
+                new_blocks = []
+                for blk in art.content_blocks:
+                    if isinstance(blk, dict) and blk.get("type") == "image" and blk.get("url"):
+                        old_inline = str(blk.get("url") or "").strip()
+                        if old_inline and old_inline != old_hero:
+                            try:
+                                new_inline = _clean_single_url(old_inline, f"{slug_hint}-inline")
+                                if new_inline:
+                                    blk = {**blk, "url": new_inline}
+                                    blocks_changed = True
+                                    cleaned_count += 1
+                            except Exception:
+                                pass
+                    new_blocks.append(blk)
+                if blocks_changed:
+                    art.content_blocks = new_blocks
+        except Exception:
+            continue
+
+    try:
+        if last_id is not None:
+            has_more = (
+                Article.query
+                .filter(
+                    Article.status == "published",
+                    Article.featured_image.isnot(None),
+                    Article.featured_image != "",
+                    Article.id < last_id,
+                )
+                .first()
+                is not None
+            )
+            SiteSetting.set_many({cursor_key: str(last_id) if has_more else "done"})
+        if cleaned_count > 0:
+            db.session.commit()
+            ttl_invalidate()
+        else:
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+    return {
+        "ok": True,
+        "scanned": scanned,
+        "cleaned": cleaned_count,
+        "cursor": last_id,
+    }
+
