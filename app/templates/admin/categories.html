@@ -13,7 +13,7 @@
             <h2 class="nr-card-title">Add News Desk</h2>
         </div>
         <div class="nr-card-body">
-            <form method="POST" action="{{ url_for('admin.add_category') }}" style="display:flex;flex-direction:column;gap:0.85rem;">
+            <form method="POST" action="{{ url_for('admin.add_category') }}" data-async-reset="true" style="display:flex;flex-direction:column;gap:0.85rem;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div>
                     <label class="nr-label" for="cat-name">Desk Name *</label>
@@ -162,11 +162,19 @@ function openEditCat(btn) {
     document.getElementById('ec-active').checked = btn.dataset.active === '1';
     document.getElementById('edit-cat-modal').classList.add('is-open');
 }
-function deleteCat(btn) {
-    if (!confirm(`Delete news desk "${btn.dataset.name}"?`)) return;
+async function deleteCat(btn) {
+    const ok = await window.psgAdminConfirm(
+        `Delete news desk "${btn.dataset.name}"?`,
+        { danger: true, title: 'Delete news desk?', confirmLabel: 'Delete' }
+    );
+    if (!ok) return;
     const f = document.getElementById('cat-delete-form');
     f.action = btn.dataset.deleteUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('tr'),
+        isDelete: true,
+    });
 }
 </script>
 {% endblock %}

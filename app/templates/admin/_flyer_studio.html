@@ -94,7 +94,7 @@
             <a href="#campaign-create" class="flyer-continue">Continue to campaign ↓</a>
         </div>
     </div>
-    <details><summary>All {{ slots|length }} placements</summary><div id="flyer-slots">
+    <details><summary>All {{ slots|length }} placements</summary><div id="flyer-slots" data-async-zone="ads-slots">
         {% for key, (label,w,h) in slots.items() %}
         {% set count = live_ads | selectattr('position','equalto',key)|list|length %}
         <button type="button" data-slot="{{key}}" data-count="{{count}}" data-size="{{w}}x{{h}}"><b>{{label}}</b><span>{{w}} × {{h}} · {{count}} live</span></button>
@@ -103,4 +103,4 @@
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
 <script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=3) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=4) }}"></script>

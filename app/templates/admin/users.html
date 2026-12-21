@@ -7,7 +7,7 @@
 <section class="nr-card" id="invite-generator-card">
     <div class="nr-card-head"><h2 class="nr-card-title">Invite a colleague</h2></div>
     <div class="nr-card-body">
-        <form method="POST" action="{{ url_for('admin.create_invite_link') }}" class="team-invite">
+        <form method="POST" action="{{ url_for('admin.create_invite_link') }}" class="team-invite" data-async-reset="true">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>Email address<input type="email" name="email" maxlength="155" autocomplete="off" required class="nr-input"></label>
             <label>Newsroom role<select name="role" class="nr-select" required>
@@ -23,7 +23,7 @@
 <form method="GET" action="{{ url_for('admin.users') }}" class="nr-filter-bar">
     <input type="search" name="search" class="nr-input" style="min-width:240px;flex:1;max-width:360px;"
            placeholder="Search by name or email..." value="{{ search or '' }}">
-    <select name="role" class="nr-select" aria-label="Filter by role" onchange="this.form.submit()">
+    <select name="role" class="nr-select" aria-label="Filter by role" data-auto-submit>
         <option value="">All Roles</option>
         {% for r, lbl in [('superadmin','Superadmin'), ('admin','Admin'), ('editor','Editor'), ('author','Author'), ('reporter','Reporter'), ('reader','Reader')] %}
         <option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ lbl }}</option>
@@ -98,7 +98,7 @@
                         {% if u.role != 'reader' and u.id != current_user.id and (current_user.is_superadmin or u.role != 'superadmin') %}
                         <form method="POST" action="{{ url_for('admin.update_user_role', user_id=u.id) }}" style="display:inline-flex;align-items:center;gap:0.35rem;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <select name="role" class="nr-select" aria-label="Role for {{ u.name }}" style="height:30px;padding:0 0.55rem;font-size:0.78rem;" onchange="this.form.submit()">
+                            <select name="role" class="nr-select" aria-label="Role for {{ u.name }}" style="height:30px;padding:0 0.55rem;font-size:0.78rem;" data-auto-submit>
                                 {% set role_choices = ('superadmin', 'admin', 'editor', 'author', 'reporter', 'reader') if current_user.is_superadmin else ('admin', 'editor', 'author', 'reporter', 'reader') %}
                                 {% for r in role_choices %}
                                 <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ 'Superadmin' if r == 'superadmin' else r|title }}</option>
@@ -196,7 +196,7 @@
                         <td data-label="Created" style="white-space:nowrap;font-size:0.78rem;color:var(--nr-ink-muted);">{{ inv.created_at|timeago }}</td>
                         <td data-label="Action" style="text-align:right;">
                             {% if not inv.is_used and (current_user.is_superadmin or inv.role != 'superadmin') %}
-                            <form method="POST" action="{{ url_for('admin.revoke_invite_link', invite_id=inv.id) }}" style="display:inline;" onsubmit="return confirm('Revoke this unused invitation link?');">
+                            <form method="POST" action="{{ url_for('admin.revoke_invite_link', invite_id=inv.id) }}" style="display:inline;" data-confirm="Revoke this unused invitation link?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Revoke</button>
                             </form>
@@ -250,7 +250,7 @@
 <!-- Hidden Forms for Quick Avatar Upload & Delete -->
 <form method="POST" id="quick-avatar-form" enctype="multipart/form-data" style="display:none;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="file" name="avatar" id="quick-avatar-input" accept="image/*" onchange="this.form.submit()">
+    <input type="file" name="avatar" id="quick-avatar-input" accept="image/*" onchange="submitQuickAvatar(this)">
 </form>
 
 <form method="POST" id="user-delete-form" style="display:none;">
@@ -261,11 +261,19 @@
 
 {% block extra_scripts %}
 <script>
-function deleteUserRow(btn) {
-    if (!confirm(`Delete user "${btn.dataset.name}"? Their articles will be reassigned to you.`)) return;
+async function deleteUserRow(btn) {
+    const ok = await window.psgAdminConfirm(
+        `Delete user "${btn.dataset.name}"? Their articles will be reassigned to you.`,
+        { danger: true, title: 'Delete user?', confirmLabel: 'Delete' }
+    );
+    if (!ok) return;
     const f = document.getElementById('user-delete-form');
     f.action = btn.dataset.deleteUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('tr'),
+        isDelete: true,
+    });
 }
 
 function triggerQuickAvatar(uploadUrl) {
@@ -274,6 +282,11 @@ function triggerQuickAvatar(uploadUrl) {
     f.action = uploadUrl;
     inp.value = '';
     inp.click();
+}
+
+async function submitQuickAvatar(inp) {
+    if (!inp.files || !inp.files.length) return;
+    await window.psgAdminSubmit(inp.form, { isDelete: false });
 }
 
 function openEditProfileModal(btn) {

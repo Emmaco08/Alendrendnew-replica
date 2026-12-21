@@ -12,12 +12,13 @@
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v22') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='5') }}">
-    <script defer src="{{ url_for('static', filename='js/studio.js', v='5') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='6') }}">
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='6') }}"></script>
     <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
 <body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
 
+<div class="nr-async-bar" id="nr-async-bar" aria-hidden="true"></div>
 <div class="nr-shell">
     <!-- Mobile Sidebar Backdrop -->
     <div class="nr-sidebar-backdrop" id="nr-sidebar-backdrop"></div>
@@ -172,23 +173,23 @@
                     <input type="search" id="nr-global-search" name="search" placeholder="Search stories..." value="{{ request.args.get('search', '') }}">
                     <span class="nr-kbd">/</span>
                 </form>
+                <div class="nr-topbar-actions-slot" style="display:contents;" data-async-zone="topbar-actions">
                 {% block topbar_actions %}{% endblock %}
+                </div>
             </div>
         </header>
 
         <!-- Flash Notifications -->
+        <div class="nr-flash-stack" id="nr-flash-stack" role="status" aria-live="polite">
         {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-        <div class="nr-flash-stack" role="status" aria-live="polite">
-            {% for cat, msg in messages %}
+        {% for cat, msg in messages %}
             <div class="nr-flash nr-flash--{{ cat }}">
                 <span>{{ msg }}</span>
                 <button type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
             </div>
-            {% endfor %}
-        </div>
-        {% endif %}
+        {% endfor %}
         {% endwith %}
+        </div>
 
         <main class="nr-content {% block content_class %}{% endblock %}">
             {% block content %}{% endblock %}
@@ -231,36 +232,52 @@
         }
     });
 
-    setTimeout(() => {
-        document.querySelectorAll('.nr-flash').forEach(el => {
+    function scheduleFlashDismiss(el, delay) {
+        setTimeout(() => {
+            if (!el.isConnected) return;
             el.style.opacity = '0';
             el.style.transition = 'opacity 220ms ease';
             setTimeout(() => el.remove(), 250);
-        });
-    }, 4500);
+        }, delay);
+    }
+
+    document.querySelectorAll('#nr-flash-stack .nr-flash').forEach(el => scheduleFlashDismiss(el, 4500));
 
     window.nrToast = function (msg, type) {
-        let stack = document.querySelector('.nr-flash-stack');
+        if (!msg) return;
+        let stack = document.getElementById('nr-flash-stack') || document.querySelector('.nr-flash-stack');
         if (!stack) {
             stack = document.createElement('div');
+            stack.id = 'nr-flash-stack';
             stack.className = 'nr-flash-stack';
+            stack.setAttribute('role', 'status');
+            stack.setAttribute('aria-live', 'polite');
             document.body.appendChild(stack);
         }
         const el = document.createElement('div');
         el.className = 'nr-flash' + (type ? ' nr-flash--' + type : '');
-        el.textContent = msg;
+        const span = document.createElement('span');
+        span.textContent = msg;
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.setAttribute('aria-label', 'Dismiss');
+        closeBtn.innerHTML = '&times;';
+        closeBtn.onclick = () => el.remove();
+        el.append(span, closeBtn);
         stack.appendChild(el);
-        setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 200ms'; setTimeout(() => el.remove(), 220); }, 3000);
+        scheduleFlashDismiss(el, (type === 'error' || type === 'danger') ? 5500 : 3600);
     };
-})();
-</script>
-{% block extra_scripts %}{% endblock %}
-<script>
-document.querySelectorAll('input[data-filter]').forEach(field => {
-    const message = document.createElement('span');
-    message.role = 'status';
-    field.after(message);
-    field.oninput = () => {
+
+    document.addEventListener('input', (e) => {
+        const field = e.target.closest && e.target.closest('input[data-filter]');
+        if (!field) return;
+        let message = field.nextElementSibling;
+        if (!message || !message.dataset.filterStatus) {
+            message = document.createElement('span');
+            message.role = 'status';
+            message.dataset.filterStatus = '1';
+            field.after(message);
+        }
         const rows = document.querySelectorAll(field.dataset.filter + ' tr');
         const term = field.value.trim().toLowerCase();
         let count = 0;
@@ -269,8 +286,9 @@ document.querySelectorAll('input[data-filter]').forEach(field => {
             if (!row.hidden) count++;
         }
         message.textContent = term ? count + ' matches' : '';
-    };
-});
+    });
+})();
 </script>
+{% block extra_scripts %}{% endblock %}
 </body>
 </html>

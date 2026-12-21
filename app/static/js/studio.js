@@ -1,21 +1,615 @@
 (() => {
     const page = document.body.dataset.studioPage;
-    const comments = document.getElementById('filter-comments');
-    if (comments) comments.oninput = () => {
-        document.querySelectorAll('.moderation-item').forEach(item => {
-            item.hidden = !item.textContent.toLowerCase().includes(comments.value.trim().toLowerCase());
+
+    // =========================================================================
+    // RELOAD-FREE EDITORIAL STUDIO ENGINE (PSG Global Media)
+    // =========================================================================
+    let asyncInFlight = 0;
+
+    function setAsyncLoading(active) {
+        const bar = document.getElementById('nr-async-bar');
+        asyncInFlight = Math.max(0, asyncInFlight + (active ? 1 : -1));
+        if (bar) bar.classList.toggle('is-active', asyncInFlight > 0);
+    }
+
+    function looksDangerous(msg, url) {
+        const hay = ((msg || '') + ' ' + (url || '')).toLowerCase();
+        return /(delete|remove|revoke|permanently|pause all|unpublish|discard)/.test(hay);
+    }
+
+    function inferConfirmCopy(msg, danger) {
+        const low = (msg || '').toLowerCase();
+        if (low.includes('revoke')) return { title: 'Revoke invitation?', label: 'Revoke' };
+        if (low.includes('delete') || low.includes('remove')) return { title: 'Confirm deletion', label: 'Delete' };
+        if (low.includes('pause all')) return { title: 'Pause all campaigns?', label: 'Pause All' };
+        if (low.includes('activate all')) return { title: 'Activate campaigns?', label: 'Activate All' };
+        if (low.includes('unpublish') || low.includes('draft')) return { title: 'Move back to draft?', label: 'Unpublish' };
+        if (low.includes('publish')) return { title: 'Publish live now?', label: 'Publish Live' };
+        if (low.includes('restore revision')) return { title: 'Restore earlier version?', label: 'Restore' };
+        if (low.includes('send this news briefing')) return { title: 'Send briefing blast?', label: 'Send Briefing' };
+        return { title: danger ? 'Confirm action' : 'Continue?', label: danger ? 'Confirm' : 'Continue' };
+    }
+
+    window.psgAdminConfirm = function (message, opts) {
+        opts = opts || {};
+        const danger = typeof opts.danger === 'boolean' ? opts.danger : looksDangerous(message, opts.url);
+        const inferred = inferConfirmCopy(message, danger);
+        const title = opts.title || inferred.title;
+        const confirmLabel = opts.confirmLabel || inferred.label;
+        const cancelLabel = opts.cancelLabel || 'Cancel';
+
+        if (typeof HTMLDialogElement === 'undefined') {
+            return Promise.resolve(window.confirm(message));
+        }
+
+        return new Promise((resolve) => {
+            const dlg = document.createElement('dialog');
+            dlg.className = 'nr-confirm-dialog' + (danger ? ' is-danger' : '');
+            dlg.setAttribute('aria-labelledby', 'nr-confirm-title');
+            dlg.setAttribute('aria-describedby', 'nr-confirm-msg');
+            dlg.innerHTML = `
+                <div class="nr-confirm-body">
+                    <div class="nr-confirm-kicker">${danger ? 'Confirm destructive action' : 'Editorial Studio'}</div>
+                    <h2 class="nr-confirm-title" id="nr-confirm-title"></h2>
+                    <p class="nr-confirm-msg" id="nr-confirm-msg"></p>
+                </div>
+                <div class="nr-confirm-foot">
+                    <button type="button" class="nr-btn nr-btn--sm" data-confirm-cancel></button>
+                    <button type="button" class="nr-btn nr-btn--sm nr-confirm-accept" data-confirm-ok></button>
+                </div>
+            `;
+            dlg.querySelector('#nr-confirm-title').textContent = title;
+            dlg.querySelector('#nr-confirm-msg').textContent = message || 'Are you sure you want to continue?';
+            const cancelBtn = dlg.querySelector('[data-confirm-cancel]');
+            const okBtn = dlg.querySelector('[data-confirm-ok]');
+            cancelBtn.textContent = cancelLabel;
+            okBtn.textContent = confirmLabel;
+
+            let settled = false;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                try { dlg.close(); } catch (e) {}
+                dlg.remove();
+                resolve(Boolean(val));
+            };
+
+            cancelBtn.addEventListener('click', () => finish(false));
+            okBtn.addEventListener('click', () => finish(true));
+            dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); finish(false); });
+            dlg.addEventListener('click', (ev) => {
+                if (ev.target === dlg) finish(false);
+            });
+
+            document.body.appendChild(dlg);
+            dlg.showModal();
+            (danger ? cancelBtn : okBtn).focus({ preventScroll: true });
         });
     };
-    const jump = document.getElementById('settings-jump');
-    if (jump) {
+
+    function isEditorPath(pathname) {
+        return pathname === '/admin/articles/new' || /^\/admin\/articles\/\d+\/edit$/.test(pathname);
+    }
+
+    function sameAdminSurface(curPath, nextPath) {
+        if (curPath === nextPath) return true;
+        if (isEditorPath(curPath) && isEditorPath(nextPath)) return true;
+        return false;
+    }
+
+    function syncShellMetadata(doc) {
+        const freshCsrf = doc.querySelector('meta[name="studio-csrf"]')?.content;
+        if (freshCsrf) {
+            const curMeta = document.querySelector('meta[name="studio-csrf"]');
+            if (curMeta) curMeta.content = freshCsrf;
+            document.querySelectorAll('input[name="csrf_token"]').forEach((inp) => {
+                inp.value = freshCsrf;
+            });
+        }
+
+        // Keep sidebar badge counts (review queue, pending comments) live
+        const docLinks = doc.querySelectorAll('.nr-nav .nr-nav-link');
+        const curLinks = document.querySelectorAll('.nr-nav .nr-nav-link');
+        if (docLinks.length && curLinks.length) {
+            const freshByHref = new Map();
+            docLinks.forEach((a) => freshByHref.set(a.getAttribute('href'), a));
+            curLinks.forEach((curA) => {
+                const matchA = freshByHref.get(curA.getAttribute('href'));
+                if (!matchA) return;
+                const curBadge = curA.querySelector('.nr-nav-badge');
+                const freshBadge = matchA.querySelector('.nr-nav-badge');
+                if (freshBadge && curBadge) {
+                    curBadge.textContent = freshBadge.textContent;
+                    curBadge.className = freshBadge.className;
+                } else if (freshBadge && !curBadge) {
+                    curA.appendChild(document.importNode(freshBadge, true));
+                } else if (!freshBadge && curBadge) {
+                    curBadge.remove();
+                }
+            });
+        }
+
+        // Keep sidebar user avatar & name synced after profile/avatar edits
+        const freshUserBox = doc.querySelector('.nr-user-box');
+        const curUserBox = document.querySelector('.nr-user-box');
+        if (freshUserBox && curUserBox) {
+            curUserBox.innerHTML = freshUserBox.innerHTML;
+        }
+    }
+
+    function extractAndShowFlashes(doc) {
+        const flashes = [];
+        let hasError = false;
+        doc.querySelectorAll('#nr-flash-stack .nr-flash, .nr-flash-stack .nr-flash').forEach((el) => {
+            const span = el.querySelector('span');
+            const text = (span ? span.textContent : el.textContent).replace(/×\s*$/, '').trim();
+            let cat = 'info';
+            if (el.classList.contains('nr-flash--success')) cat = 'success';
+            else if (el.classList.contains('nr-flash--error') || el.classList.contains('nr-flash--danger')) {
+                cat = 'error';
+                hasError = true;
+            } else if (el.classList.contains('nr-flash--warning')) cat = 'warning';
+            if (text) {
+                flashes.push({ text, cat });
+                if (window.nrToast) window.nrToast(text, cat);
+            }
+        });
+        return { flashes, hasError };
+    }
+
+    function rebuildSettingsJump() {
+        const jump = document.getElementById('settings-jump');
+        if (!jump) return;
+        jump.innerHTML = '';
         document.querySelectorAll('.nr-settings-section').forEach((section, i) => {
             section.id ||= 'settings-' + i;
+            const heading = section.querySelector('h2');
+            if (!heading) return;
             const link = document.createElement('a');
             link.href = '#' + section.id;
-            link.textContent = section.querySelector('h2').textContent;
+            link.textContent = heading.textContent;
             jump.append(link);
         });
     }
+
+    function syncPageHelpers() {
+        rebuildSettingsJump();
+        // Re-apply comment text filter if user had typed a term before approving/deleting
+        const cFilter = document.getElementById('filter-comments');
+        if (cFilter && cFilter.value.trim()) {
+            const term = cFilter.value.trim().toLowerCase();
+            document.querySelectorAll('.moderation-item').forEach((item) => {
+                item.hidden = !item.textContent.toLowerCase().includes(term);
+            });
+        }
+    }
+
+    function swapDomFromDoc(doc, opts) {
+        opts = opts || {};
+        const swapZones = Array.isArray(opts.swapZones) && opts.swapZones.length ? opts.swapZones : null;
+
+        // Remember open <details id="..."> panels across full swaps
+        const openDetailsIds = [];
+        document.querySelectorAll('details[id][open]').forEach((d) => openDetailsIds.push(d.id));
+
+        if (swapZones) {
+            swapZones.forEach((zoneName) => {
+                const curEl = document.querySelector(`[data-async-zone="${zoneName}"]`);
+                const nextEl = doc.querySelector(`[data-async-zone="${zoneName}"]`);
+                if (curEl && nextEl) {
+                    curEl.innerHTML = nextEl.innerHTML;
+                }
+            });
+        } else {
+            const curContent = document.querySelector('main.nr-content');
+            const nextContent = doc.querySelector('main.nr-content');
+            if (curContent && nextContent) {
+                curContent.innerHTML = nextContent.innerHTML;
+            }
+            const curTopActions = document.querySelector('[data-async-zone="topbar-actions"]');
+            const nextTopActions = doc.querySelector('[data-async-zone="topbar-actions"]');
+            if (curTopActions && nextTopActions) {
+                curTopActions.innerHTML = nextTopActions.innerHTML;
+            }
+            const freshSearch = doc.getElementById('nr-global-search');
+            const curSearch = document.getElementById('nr-global-search');
+            if (freshSearch && curSearch && document.activeElement !== curSearch) {
+                curSearch.value = freshSearch.value;
+            }
+        }
+
+        // Restore open <details> panels
+        openDetailsIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el && el.tagName === 'DETAILS') el.open = true;
+        });
+
+        // Update page title & heading if changed (e.g. New story -> Editing Story)
+        const nextTitle = doc.querySelector('title');
+        if (nextTitle && nextTitle.textContent) document.title = nextTitle.textContent;
+        const curH1 = document.querySelector('.nr-page-title');
+        const nextH1 = doc.querySelector('.nr-page-title');
+        if (curH1 && nextH1 && curH1.textContent !== nextH1.textContent) {
+            curH1.textContent = nextH1.textContent;
+        }
+
+        syncShellMetadata(doc);
+        syncPageHelpers();
+
+        if (opts.preserveScroll !== false && typeof opts.savedScrollY === 'number') {
+            const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+            window.scrollTo({ top: Math.min(opts.savedScrollY, maxY), behavior: 'instant' });
+        } else if (opts.preserveScroll === false && window.scrollY > 120) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    }
+
+    function parseZonesList(val) {
+        if (Array.isArray(val)) return val.filter(Boolean);
+        if (typeof val === 'string' && val.trim()) {
+            return val.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        return [];
+    }
+
+    window.psgAdminRefresh = async function (targetUrl, opts) {
+        opts = opts || {};
+        const urlObj = new URL(targetUrl || window.location.href, window.location.href);
+        if (urlObj.origin !== window.location.origin) {
+            window.location.assign(urlObj.href);
+            return false;
+        }
+
+        const savedScrollY = window.scrollY;
+        const swapZones = parseZonesList(opts.swapZones);
+        const contentEl = document.querySelector('main.nr-content');
+        setAsyncLoading(true);
+        if (contentEl && !swapZones.length) contentEl.classList.add('nr-zone-updating');
+
+        try {
+            const res = await fetch(urlObj.href, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-PSG-Admin-Async': '1',
+                },
+            });
+
+            if (res.status === 401 || /\/auth\/|\/login/.test(new URL(res.url, window.location.href).pathname)) {
+                if (window.nrToast) window.nrToast('Session expired. Please sign in again.', 'warning');
+                window.location.assign(res.url);
+                return false;
+            }
+            if (!res.ok) {
+                if (window.nrToast) window.nrToast('Could not refresh view. Please try again.', 'error');
+                return false;
+            }
+
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const finalUrl = new URL(res.url || urlObj.href, window.location.href);
+
+            if (!sameAdminSurface(window.location.pathname, finalUrl.pathname)) {
+                window.location.assign(finalUrl.href);
+                return false;
+            }
+
+            extractAndShowFlashes(doc);
+            swapDomFromDoc(doc, {
+                swapZones,
+                preserveScroll: opts.preserveScroll !== false,
+                savedScrollY,
+            });
+
+            const nextRel = finalUrl.pathname + finalUrl.search + (urlObj.hash || '');
+            const curRel = window.location.pathname + window.location.search + window.location.hash;
+            if (nextRel !== curRel) {
+                if (opts.pushState) window.history.pushState({ psgAdmin: true }, '', nextRel);
+                else window.history.replaceState({ psgAdmin: true }, '', nextRel);
+            }
+
+            document.dispatchEvent(new CustomEvent('psg:admin-swapped', {
+                detail: { url: finalUrl.href, doc, zones: swapZones, method: 'GET' },
+            }));
+            return true;
+        } catch (err) {
+            if (window.nrToast) window.nrToast('Connection issue while updating view.', 'error');
+            return false;
+        } finally {
+            if (contentEl) contentEl.classList.remove('nr-zone-updating');
+            setAsyncLoading(false);
+        }
+    };
+
+    window.psgAdminSubmit = async function (form, opts) {
+        opts = opts || {};
+        if (!form) return false;
+        if (form.dataset.psgBusy === '1') return false;
+
+        const actionUrl = new URL(opts.action || form.getAttribute('action') || window.location.href, window.location.href);
+        if (actionUrl.origin !== window.location.origin) {
+            form.submit();
+            return false;
+        }
+
+        const submitter = opts.submitter || null;
+        const swapZones = parseZonesList(opts.swapZones || form.dataset.asyncZones);
+        const resetOnSuccess = Boolean(opts.resetOnSuccess || form.dataset.asyncReset === 'true');
+        const savedScrollY = window.scrollY;
+
+        const targetRows = [];
+        if (opts.targetRows) {
+            Array.from(opts.targetRows).forEach((el) => { if (el) targetRows.push(el); });
+        } else if (opts.targetRow) {
+            targetRows.push(opts.targetRow);
+        }
+
+        const isDelete = typeof opts.isDelete === 'boolean'
+            ? opts.isDelete
+            : /\/(delete|revoke)(\/|$)/.test(actionUrl.pathname);
+
+        const fd = new FormData(form);
+        if (submitter && submitter.name) {
+            fd.append(submitter.name, submitter.value || '');
+        }
+        // Always ensure csrf_token is present for POST safety
+        if (!fd.has('csrf_token')) {
+            const metaCsrf = document.querySelector('meta[name="studio-csrf"]')?.content;
+            if (metaCsrf) fd.append('csrf_token', metaCsrf);
+        }
+
+        form.dataset.psgBusy = '1';
+        setAsyncLoading(true);
+
+        const origBtnHtml = submitter ? submitter.innerHTML : null;
+        const origBtnDisabled = submitter ? submitter.disabled : false;
+        if (submitter) {
+            submitter.classList.add('is-busy');
+            submitter.disabled = true;
+            if (submitter.dataset.busyText) {
+                submitter.textContent = submitter.dataset.busyText;
+            }
+        }
+        if (isDelete) {
+            targetRows.forEach((row) => row.classList.add('nr-row-removing'));
+        }
+
+        try {
+            const res = await fetch(actionUrl.href, {
+                method: (opts.method || form.getAttribute('method') || 'POST').toUpperCase(),
+                body: fd,
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-PSG-Admin-Async': '1',
+                    'X-PSG-Return-Url': window.location.pathname + window.location.search,
+                },
+            });
+
+            const finalUrl = new URL(res.url || window.location.href, window.location.href);
+            if (res.status === 401 || /\/auth\/|\/login/.test(finalUrl.pathname)) {
+                if (window.nrToast) window.nrToast('Session expired. Please sign in again.', 'warning');
+                window.location.assign(finalUrl.href);
+                return false;
+            }
+
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('application/json')) {
+                const data = await res.json();
+                const ok = res.ok && data.ok !== false && data.success !== false;
+                if (data.message || data.error) {
+                    if (window.nrToast) window.nrToast(data.message || data.error, ok ? 'success' : 'error');
+                }
+                if (!ok) {
+                    targetRows.forEach((row) => row.classList.remove('nr-row-removing'));
+                    if (typeof opts.onError === 'function') opts.onError(data);
+                    return false;
+                }
+                if (typeof opts.onSuccess === 'function') opts.onSuccess({ res, data, hasError: false });
+                if (opts.refreshAfterJson !== false) {
+                    await window.psgAdminRefresh(window.location.href, { swapZones, preserveScroll: true });
+                }
+                return true;
+            }
+
+            if (res.status >= 500) {
+                targetRows.forEach((row) => row.classList.remove('nr-row-removing'));
+                if (window.nrToast) window.nrToast('Server error while saving changes. Please try again.', 'error');
+                if (typeof opts.onError === 'function') opts.onError(new Error('HTTP ' + res.status));
+                return false;
+            }
+
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+
+            // If server intentionally redirected to a different admin section, navigate cleanly
+            if (!sameAdminSurface(window.location.pathname, finalUrl.pathname)) {
+                window.location.assign(finalUrl.href);
+                return true;
+            }
+
+            const { hasError } = extractAndShowFlashes(doc);
+            if (hasError) {
+                targetRows.forEach((row) => row.classList.remove('nr-row-removing'));
+            } else {
+                // Close any open edit modals cleanly once saved
+                document.querySelectorAll('.nr-modal-backdrop.is-open').forEach((m) => m.classList.remove('is-open'));
+            }
+
+            swapDomFromDoc(doc, {
+                swapZones,
+                preserveScroll: opts.preserveScroll !== false,
+                savedScrollY,
+            });
+
+            // Sync URL cleanly (e.g., /articles/new -> /articles/42/edit or clamped page)
+            const nextRel = finalUrl.pathname + finalUrl.search;
+            const curRel = window.location.pathname + window.location.search;
+            if (nextRel !== curRel) {
+                window.history.replaceState({ psgAdmin: true }, '', nextRel);
+            }
+
+            if (!hasError && resetOnSuccess && form.isConnected) {
+                form.reset();
+            }
+
+            document.dispatchEvent(new CustomEvent('psg:admin-swapped', {
+                detail: { url: finalUrl.href, doc, form, zones: swapZones, hasError, method: 'POST' },
+            }));
+
+            if (typeof opts.onSuccess === 'function') {
+                opts.onSuccess({ res, doc, hasError, url: finalUrl.href });
+            }
+            return !hasError;
+        } catch (err) {
+            targetRows.forEach((row) => row.classList.remove('nr-row-removing'));
+            if (window.nrToast) window.nrToast('Request failed. Check your connection and try again.', 'error');
+            if (typeof opts.onError === 'function') opts.onError(err);
+            return false;
+        } finally {
+            delete form.dataset.psgBusy;
+            if (submitter && submitter.isConnected) {
+                submitter.classList.remove('is-busy');
+                submitter.disabled = origBtnDisabled;
+                if (submitter.dataset.busyText && origBtnHtml !== null) {
+                    submitter.innerHTML = origBtnHtml;
+                }
+            }
+            setAsyncLoading(false);
+        }
+    };
+
+    // Global form submit interceptor (POST mutations + same-page GET filters)
+    document.addEventListener('submit', async (e) => {
+        const form = e.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        if (e.defaultPrevented) return;
+        if (!form.closest('.nr-shell')) return;
+        if (form.dataset.noAsync === '1' || form.dataset.asyncManual === '1') return;
+
+        const method = (form.getAttribute('method') || 'GET').toUpperCase();
+        if (method === 'DIALOG') return;
+
+        const actionUrl = new URL(form.getAttribute('action') || window.location.href, window.location.href);
+        if (actionUrl.origin !== window.location.origin || !actionUrl.pathname.startsWith('/admin/')) return;
+
+        const submitter = e.submitter || null;
+
+        if (method === 'GET') {
+            const isFilterForm = form.classList.contains('nr-filter-bar')
+                || form.hasAttribute('data-async-get')
+                || (form.classList.contains('nr-quick-search') && actionUrl.pathname === window.location.pathname)
+                || actionUrl.pathname === window.location.pathname;
+            if (!isFilterForm || actionUrl.pathname !== window.location.pathname) return;
+
+            e.preventDefault();
+            const params = new URLSearchParams();
+            const fd = new FormData(form);
+            if (submitter && submitter.name) fd.append(submitter.name, submitter.value || '');
+            for (const [k, v] of fd.entries()) {
+                const str = String(v);
+                if (str !== '') params.append(k, str);
+            }
+            const qs = params.toString();
+            const target = actionUrl.pathname + (qs ? '?' + qs : '');
+            await window.psgAdminRefresh(target, { pushState: true, preserveScroll: false });
+            return;
+        }
+
+        if (method === 'POST') {
+            e.preventDefault();
+            const confirmMsg = (submitter && submitter.dataset.confirm) || form.dataset.confirm;
+            if (confirmMsg) {
+                const ok = await window.psgAdminConfirm(confirmMsg, { url: actionUrl.pathname });
+                if (!ok) return;
+            }
+            const anchor = submitter || form;
+            const targetRow = anchor.closest('tr, .moderation-item, .nr-media-card, .nr-list-clean > li');
+            const isDelete = /\/(delete|revoke)(\/|$)/.test(actionUrl.pathname)
+                || Boolean(submitter && submitter.classList.contains('nr-btn--danger') && looksDangerous(confirmMsg || submitter.textContent, actionUrl.pathname));
+
+            await window.psgAdminSubmit(form, {
+                submitter,
+                targetRow,
+                isDelete,
+            });
+        }
+    });
+
+    // Delegated auto-submit for filter & role dropdowns (replaces inline this.form.submit())
+    document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!el || !el.matches) return;
+
+        if (el.matches('[data-auto-submit]') && el.form) {
+            if (typeof el.form.requestSubmit === 'function') {
+                el.form.requestSubmit();
+            } else {
+                el.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            }
+            return;
+        }
+
+        // Delegated portrait preview for profile_form.html (survives DOM swaps)
+        if (el.id === 'portrait-file' && el.files && el.files[0]) {
+            const file = el.files[0];
+            el.setCustomValidity(file.size > 5242880 ? 'Choose a photo under 5 MB.' : '');
+            if (!el.reportValidity()) return;
+            const preview = document.getElementById('portrait-image');
+            if (preview) {
+                preview.src = URL.createObjectURL(file);
+                preview.hidden = false;
+            }
+            if (el.form && el.form.elements.remove) el.form.elements.remove.checked = false;
+        }
+    });
+
+    // Reload-free same-page tab, pagination, and filter-reset links
+    document.addEventListener('click', (e) => {
+        // Close open modals on backdrop click
+        if (e.target && e.target.classList && e.target.classList.contains('nr-modal-backdrop') && e.target.classList.contains('is-open')) {
+            e.target.classList.remove('is-open');
+            return;
+        }
+
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const link = e.target.closest && e.target.closest('.nr-tabs a, .nr-pagination a, .nr-card-foot a, .delivery-log a, .nr-filter-bar a.nr-btn');
+        if (!link) return;
+        if (link.target === '_blank' || link.hasAttribute('download') || link.dataset.noAsync === '1') return;
+
+        const targetUrl = new URL(link.href, window.location.href);
+        if (targetUrl.origin !== window.location.origin) return;
+        if (targetUrl.pathname !== window.location.pathname) return;
+
+        e.preventDefault();
+        window.psgAdminRefresh(targetUrl.href, { pushState: true, preserveScroll: false });
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.nr-modal-backdrop.is-open').forEach((m) => m.classList.remove('is-open'));
+        }
+    });
+
+    window.addEventListener('popstate', () => {
+        if (window.location.pathname.startsWith('/admin/')) {
+            window.psgAdminRefresh(window.location.href, { pushState: false, preserveScroll: false });
+        }
+    });
+
+    // Delegated comment filter (survives reload-free moderation swaps)
+    document.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'filter-comments') {
+            const term = e.target.value.trim().toLowerCase();
+            document.querySelectorAll('.moderation-item').forEach((item) => {
+                item.hidden = !item.textContent.toLowerCase().includes(term);
+            });
+        }
+    });
+
+    rebuildSettingsJump();
+
     // Only include tools that are present for this role, screen size and page state.
     // A fourth value opens the named Inspector or AI Desk pane during that step.
     const editor = [
@@ -372,7 +966,8 @@
         };
         requestAnimationFrame(begin);
     }
-    document.querySelector('[data-tours-reset]')?.addEventListener('click', async () => {
+    document.addEventListener('click', async (e) => {
+        if (!e.target.closest || !e.target.closest('[data-tours-reset]')) return;
         try {
             await mark('reset');
             showGuide();

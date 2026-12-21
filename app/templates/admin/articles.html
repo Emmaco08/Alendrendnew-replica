@@ -36,14 +36,14 @@
     {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
     <input type="search" name="search" class="nr-input" style="min-width:240px;flex:1;max-width:360px;"
            placeholder="Search story headline..." value="{{ current_search }}">
-    <select aria-label="Filter by desk" name="category" class="nr-select" onchange="this.form.submit()">
+    <select aria-label="Filter by desk" name="category" class="nr-select" data-auto-submit>
         <option value="">All News Desks</option>
         {% for cat in categories %}
         <option value="{{ cat.id }}" {% if current_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
         {% endfor %}
     </select>
     {% if authors %}
-    <select aria-label="Filter by author" name="author" class="nr-select" onchange="this.form.submit()">
+    <select aria-label="Filter by author" name="author" class="nr-select" data-auto-submit>
         <option value="">All Journalists</option>
         {% for auth in authors %}
         <option value="{{ auth.id }}" {% if current_author == auth.id %}selected{% endif %}>{{ auth.name }}</option>
@@ -57,7 +57,7 @@
 </form>
 
 <!-- Bulk Form (NO nested forms inside!) -->
-<form method="POST" action="{{ url_for('admin.bulk_action') }}" id="bulk-form">
+<form method="POST" action="{{ url_for('admin.bulk_action') }}" id="bulk-form" data-async-manual="1">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
     <div class="nr-card">
@@ -76,7 +76,7 @@
                     <option value="{{ cat.id }}">{{ cat.name }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="nr-btn nr-btn--sm nr-btn--dark" onclick="return confirmBulk()">Apply</button>
+                <button type="submit" class="nr-btn nr-btn--sm nr-btn--dark">Apply</button>
             </div>
             <span style="font-size:0.78rem;font-weight:700;color:var(--nr-ink-muted);font-variant-numeric:tabular-nums;">
                 Showing {{ articles.items|length }} of {{ "{:,}".format(articles.total) }} stories
@@ -191,37 +191,73 @@
 
 {% block extra_scripts %}
 <script>
-const selectAll = document.getElementById('select-all-cb');
-if (selectAll) {
-    selectAll.addEventListener('change', () => {
-        document.querySelectorAll('.row-cb').forEach(cb => { cb.checked = selectAll.checked; });
+document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'select-all-cb') {
+        const checked = e.target.checked;
+        document.querySelectorAll('.row-cb').forEach(cb => { cb.checked = checked; });
+    } else if (e.target && e.target.id === 'bulk-action-select') {
+        const bulkCat = document.getElementById('bulk-cat-select');
+        if (bulkCat) bulkCat.style.display = e.target.value === 'category' ? 'inline-block' : 'none';
+    }
+});
+
+document.addEventListener('submit', async (e) => {
+    const form = e.target;
+    if (!form || form.id !== 'bulk-form') return;
+    e.preventDefault();
+    const bulkSel = document.getElementById('bulk-action-select');
+    const act = bulkSel ? bulkSel.value : '';
+    if (!act) {
+        if (window.nrToast) window.nrToast('Choose a bulk action first.', 'warning');
+        return;
+    }
+    const checkedBoxes = Array.from(form.querySelectorAll('.row-cb:checked'));
+    if (!checkedBoxes.length) {
+        if (window.nrToast) window.nrToast('Select at least one story.', 'warning');
+        return;
+    }
+    if (act === 'delete') {
+        const ok = await window.psgAdminConfirm(
+            `Permanently delete ${checkedBoxes.length} selected ${checkedBoxes.length === 1 ? 'story' : 'stories'}? This cannot be undone.`,
+            { danger: true, title: 'Delete selected stories?', confirmLabel: 'Delete' }
+        );
+        if (!ok) return;
+    }
+    const rows = checkedBoxes.map(cb => cb.closest('tr')).filter(Boolean);
+    await window.psgAdminSubmit(form, {
+        submitter: e.submitter || form.querySelector('button[type="submit"]'),
+        targetRows: rows,
+        isDelete: act === 'delete',
     });
-}
-const bulkSel = document.getElementById('bulk-action-select');
-const bulkCat = document.getElementById('bulk-cat-select');
-if (bulkSel && bulkCat) {
-    bulkSel.addEventListener('change', () => {
-        bulkCat.style.display = bulkSel.value === 'category' ? 'inline-block' : 'none';
-    });
-}
-function confirmBulk() {
-    const act = bulkSel.value;
-    if (!act) { if (window.nrToast) window.nrToast('Choose a bulk action first.', 'warning'); return false; }
-    if (!document.querySelector('.row-cb:checked')) { if (window.nrToast) window.nrToast('Select at least one story.', 'warning'); return false; }
-    if (act === 'delete') return confirm('Permanently delete the selected stories? This cannot be undone.');
-    return true;
-}
-function runRowAction(btn) {
-    if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+});
+
+async function runRowAction(btn) {
+    if (btn.dataset.confirm) {
+        const ok = await window.psgAdminConfirm(btn.dataset.confirm, { url: btn.dataset.actionUrl });
+        if (!ok) return;
+    }
     const f = document.getElementById('row-action-form');
     f.action = btn.dataset.actionUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('tr'),
+        isDelete: false,
+    });
 }
-function deleteStoryRow(btn) {
-    if (!confirm(`Permanently delete "${btn.dataset.title}"? This cannot be undone.`)) return;
+
+async function deleteStoryRow(btn) {
+    const ok = await window.psgAdminConfirm(
+        `Permanently delete "${btn.dataset.title}"? This cannot be undone.`,
+        { danger: true, title: 'Delete story?', confirmLabel: 'Delete' }
+    );
+    if (!ok) return;
     const f = document.getElementById('row-action-form');
     f.action = btn.dataset.actionUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('tr'),
+        isDelete: true,
+    });
 }
 </script>
 {% endblock %}

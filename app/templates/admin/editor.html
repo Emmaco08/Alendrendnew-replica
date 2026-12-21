@@ -13,14 +13,14 @@
 {% endblock %}
 
 {% block content %}
-<form method="POST" id="story-editor-form"
+<form method="POST" id="story-editor-form" data-async-manual="1"
       action="{% if article %}{{ url_for('admin.edit_article', article_id=article.id) }}{% else %}{{ url_for('admin.new_article') }}{% endif %}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="content_json" id="content-json-input" value="">
     <input type="hidden" name="action" id="editor-action-input" value="save">
 
     <!-- Sticky Newsroom Command Bar -->
-    <div class="ed-studio-bar">
+    <div class="ed-studio-bar" data-async-zone="editor-bar">
         <div class="ed-studio-metrics">
             <a href="{{ url_for('admin.articles') }}" class="nr-btn nr-btn--sm">&larr; Stories</a>
             {% if article %}
@@ -37,14 +37,14 @@
 
         <div class="ed-studio-actions">
             <button type="button" class="nr-btn nr-btn--sm ed-mobile-insp-btn" onclick="toggleMobileInspector(true)">Inspector</button>
-            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save')">{{ 'Cancel schedule and save draft' if article and article.status == 'scheduled' else 'Save changes' if article and article.status == 'published' else 'Save draft' }}</button>
-            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('review')">Submit Review</button>
+            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('save', this)">{{ 'Cancel schedule and save draft' if article and article.status == 'scheduled' else 'Save changes' if article and article.status == 'published' else 'Save draft' }}</button>
+            <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('review', this)">Submit Review</button>
             {% if current_user.role != 'reporter' and (not article or current_user.can_publish(article)) %}
                 {% if article and article.status == 'published' %}
-                <button type="button" class="nr-btn nr-btn--sm nr-btn--danger" onclick="submitEditor('unpublish')">Unpublish</button>
-                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish')">Update Live</button>
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--danger" onclick="submitEditor('unpublish', this)">Unpublish</button>
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish', this)">Update Live</button>
                 {% else %}
-                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish')">Publish Live</button>
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="submitEditor('publish', this)">Publish Live</button>
                 {% endif %}
             {% endif %}
         </div>
@@ -240,7 +240,7 @@
                     <label class="nr-label" for="publish_at">Schedule Publish (UTC)</label>
                     <input type="datetime-local" name="publish_at" id="publish_at" class="nr-input" style="width:100%;"
                            value="{{ article.publish_at.strftime('%Y-%m-%dT%H:%M') if article and article.publish_at else '' }}">
-                    <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('schedule')">Schedule Story</button>
+                    <button type="button" class="nr-btn nr-btn--sm" onclick="submitEditor('schedule', this)">Schedule Story</button>
                     {% endif %}
 
                     {% if article %}
@@ -310,7 +310,7 @@
 
             <!-- TAB 3: REVISION HISTORY -->
             <div class="ed-insp-pane" id="insp-revisions" hidden>
-                <div class="ed-insp-box">
+                <div class="ed-insp-box" data-async-zone="editor-revisions">
                     <h3 class="ed-insp-title">Saved Revisions</h3>
                     {% if revisions %}
                     <ul class="nr-list-clean">
@@ -341,6 +341,18 @@
         </aside>
     </div>
 </form>
+
+<div data-async-zone="editor-state" hidden>
+    <script type="application/json" id="editor-state-json">{{ {
+        'id': article.id if article else None,
+        'status': article.status if article else 'draft',
+        'slug': article.slug if article else '',
+        'title': article.title if article else '',
+        'subtitle': (article.subtitle or '') if article else '',
+        'blocks': (article.content_blocks or []) if article else [],
+        'edit_url': url_for('admin.edit_article', article_id=article.id) if article else url_for('admin.new_article'),
+    } | tojson }}</script>
+</div>
 
 <!-- Standalone Non-Nested Form for Revision Restore -->
 <form id="revision-restore-form" method="POST" style="display:none;">
@@ -907,12 +919,54 @@ function openPreviewModal() {
 
 function closeModal(id) { document.getElementById(id).classList.remove('is-open'); }
 
-function restoreRevision(btn) {
+function readEditorState() {
+    const el = document.getElementById('editor-state-json');
+    if (!el) return null;
+    try { return JSON.parse(el.textContent || '{}'); } catch (e) { return null; }
+}
+
+function syncEditorAfterSave(applyRestoredContent) {
+    const st = readEditorState();
+    if (!st) return;
+    const form = document.getElementById('story-editor-form');
+    if (form && st.edit_url) {
+        form.action = st.edit_url;
+    }
+    if (st.id) {
+        AUTOSAVE_KEY = 'psg_draft_{{ current_user.id }}_' + st.id;
+    }
+    const slugEl = document.getElementById('serp-slug');
+    if (slugEl && st.slug) slugEl.textContent = st.slug;
+    if (applyRestoredContent) {
+        const titleEl = document.getElementById('story-title');
+        const subEl = document.getElementById('story-subtitle');
+        if (titleEl && typeof st.title === 'string') titleEl.value = st.title;
+        if (subEl && typeof st.subtitle === 'string') subEl.value = st.subtitle;
+        if (Array.isArray(st.blocks)) {
+            blocks = st.blocks.length ? st.blocks : [{ type: 'paragraph', content: '' }];
+            renderBlocks();
+        }
+    } else if (typeof updateMetricsAndPreview === 'function') {
+        updateMetricsAndPreview();
+    }
+}
+
+async function restoreRevision(btn) {
     const revNum = btn.dataset.revNum;
-    if (!confirm(`Restore Revision #${revNum}? Your current text will be saved as a backup revision first.`)) return;
+    const ok = await window.psgAdminConfirm(
+        `Restore Revision #${revNum}? Your current text will be saved as a backup revision first.`,
+        { danger: false, title: `Restore Revision #${revNum}?`, confirmLabel: 'Restore' }
+    );
+    if (!ok) return;
     const f = document.getElementById('revision-restore-form');
     f.action = btn.dataset.revUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        swapZones: ['editor-bar', 'editor-revisions', 'editor-state', 'topbar-actions'],
+        onSuccess: ({ hasError }) => {
+            if (!hasError) syncEditorAfterSave(true);
+        },
+    });
 }
 
 // ============ MOBILE INSPECTOR DRAWER ============
@@ -963,7 +1017,7 @@ function autoExtractSummaryAndBullets() {
 }
 
 // ============ LOCALSTORAGE AUTO-SAVE & RECOVERY ============
-const AUTOSAVE_KEY = 'psg_draft_{{ current_user.id }}_{{ article.id if article else "new" }}';
+let AUTOSAVE_KEY = 'psg_draft_{{ current_user.id }}_{{ article.id if article else "new" }}';
 let pendingAutosave = null;
 
 function checkLocalAutosave() {
@@ -1021,10 +1075,10 @@ setInterval(() => {
 // ============ SUBMIT & KEYBOARD SHORTCUT ============
 document.getElementById('story-editor-form').addEventListener('submit', event => {
     event.preventDefault();
-    submitEditor('save');
+    submitEditor('save', event.submitter || null);
 });
 
-function submitEditor(action) {
+async function submitEditor(action, triggerBtn) {
     const title = (document.getElementById('story-title').value || '').trim();
     if (!title) {
         if (window.nrToast) window.nrToast('Please enter a story headline first.', 'error');
@@ -1040,7 +1094,18 @@ function submitEditor(action) {
     try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) {}
     document.getElementById('content-json-input').value = JSON.stringify(blocks);
     document.getElementById('editor-action-input').value = action;
-    document.getElementById('story-editor-form').submit();
+    const form = document.getElementById('story-editor-form');
+    await window.psgAdminSubmit(form, {
+        submitter: triggerBtn || null,
+        swapZones: ['editor-bar', 'editor-revisions', 'editor-state', 'topbar-actions'],
+        onSuccess: ({ hasError }) => {
+            if (!hasError) {
+                syncEditorAfterSave(false);
+                const note = document.getElementById('change_summary');
+                if (note) note.value = '';
+            }
+        },
+    });
 }
 
 document.addEventListener('keydown', e => {

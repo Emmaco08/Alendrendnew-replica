@@ -1,7 +1,7 @@
 (() => {
     const get = id => document.getElementById(id);
     const studio = get('flyer-studio'), form = get('campaign-create');
-    const slots = [...studio.querySelectorAll('[data-slot]')];
+    const getSlots = () => [...studio.querySelectorAll('#flyer-slots [data-slot]')];
     const matches = get('flyer-matches'), size = get('flyer-size'), layout = get('flyer-layout');
     const preview = get('flyer-result'), status = get('flyer-status'), actions = get('flyer-actions');
     const build = get('flyer-build'), save = get('flyer-save'), output = get('flyer-output');
@@ -54,7 +54,7 @@
             const live = Number(button.dataset.count);
             return Math.abs(Math.log(ratio*h/w)) + Math.min(1, live*.05);
         };
-        const best = [...slots].sort((a,b) => score(a)-score(b)).slice(0,3);
+        const best = getSlots().sort((a,b) => score(a)-score(b)).slice(0,3);
         if (!updateList) return best[0];
         matches.querySelector('p').textContent = (wide ? '1080 × 360' : image.naturalWidth + ' × ' + image.naturalHeight) +
             (wide ? ' · Ranked by banner shape and current campaigns.' :
@@ -75,7 +75,7 @@
         status.textContent = 'Selected ' + button.querySelector('b').textContent + '. Generate a preview, then apply it below.';
     }
     studio.addEventListener('click', e => choose(e.target.closest('[data-slot]')));
-    position.onchange = () => choose(slots.find(b => b.dataset.slot === position.value));
+    position.onchange = () => choose(getSlots().find(b => b.dataset.slot === position.value));
     window.prepareFlyer = file => {
         if (!file) return;
         clearPreview();
@@ -91,7 +91,7 @@
         preview.onload = () => {
             preview.onload = null;
             const best = recommend(preview);
-            const selected = placementChosen || layout.value === 'story' ? slots.find(b => b.dataset.slot === position.value) : best;
+            const selected = placementChosen || layout.value === 'story' ? getSlots().find(b => b.dataset.slot === position.value) : best;
             choose(selected, true);
             if (layout.value === 'story') createAutomaticBanner();
         };

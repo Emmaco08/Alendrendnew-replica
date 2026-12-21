@@ -4,9 +4,9 @@
 {% block page_title %}Desk AI Newsroom{% endblock %}
 
 {% block topbar_actions %}
-<form method="POST" action="{{ url_for('admin.ai_newsroom_recurate') }}" class="nr-topbar-secondary" style="display:inline;" onsubmit="this.querySelector('button').textContent='Curating...'; this.querySelector('button').disabled=true;">
+<form method="POST" action="{{ url_for('admin.ai_newsroom_recurate') }}" class="nr-topbar-secondary" style="display:inline;" data-async-zones="ai-kpis,ai-logs-tab-label,ai-logs-pane">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="nr-btn nr-btn--sm">
+    <button type="submit" class="nr-btn nr-btn--sm" data-busy-text="Curating...">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
         <span>Curate Front Page</span>
     </button>
@@ -35,7 +35,7 @@
 
         <!-- LIVE BBC SCHEDULE COUNTDOWN CLOCK -->
         <div class="nr-clock-card" id="schedule-clock-card">
-            <div class="nr-clock-top">
+            <div class="nr-clock-top" data-async-zone="ai-clock-top">
                 <span class="nr-clock-status" id="clock-status-pill">
                     <span class="nr-live-dot" id="clock-dot" style="{% if not telemetry.enabled %}background:#9CA3AF;box-shadow:none;{% endif %}"></span>
                     <span id="clock-status-label">{% if telemetry.enabled %}Auto-Schedule Active{% else %}Schedule Paused{% endif %}</span>
@@ -94,7 +94,7 @@
         </div>
         <div class="nr-desk-field">
             <label class="nr-label" for="mission-source">Specific Outlet (Optional)</label>
-            <select id="mission-source" class="nr-select">
+            <select id="mission-source" class="nr-select" data-async-zone="ai-source-select">
                 <option value="">All Active Sources ({{ sources|selectattr('is_active')|list|length }})</option>
                 {% for s in sources %}
                 <option value="{{ s.id }}">[{{ 'NG' if s.region == 'nigeria' else 'GLOBAL' }}] {{ s.name }}</option>
@@ -137,7 +137,7 @@
 </section>
 
 <!-- 2. KPI SUMMARY STRIP -->
-<div class="nr-kpi-grid">
+<div class="nr-kpi-grid" data-async-zone="ai-kpis">
     <div class="nr-kpi nr-kpi--green">
         <div class="nr-kpi-top">
             <span class="nr-kpi-label">Active Wire Sources</span>
@@ -180,7 +180,7 @@
     </button>
     <button type="button" class="nr-subtab" data-tab="sources" onclick="switchAiTab('sources', this)">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"/></svg>
-        <span>News Sources ({{ sources|length }})</span>
+        <span data-async-zone="ai-sources-tab-label">News Sources ({{ sources|length }})</span>
     </button>
     <button type="button" class="nr-subtab" data-tab="playbook" onclick="switchAiTab('playbook', this)">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -188,7 +188,7 @@
     </button>
     <button type="button" class="nr-subtab" data-tab="logs" onclick="switchAiTab('logs', this)">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        <span>Activity Logs ({{ recent_logs|length }})</span>
+        <span data-async-zone="ai-logs-tab-label">Activity Logs ({{ recent_logs|length }})</span>
     </button>
 </div>
 
@@ -240,7 +240,7 @@
                     <h2>Instant Write From Any News URL</h2>
                 </div>
                 <div class="nr-card-body">
-                    <form id="direct-url-form" method="POST" action="{{ url_for('admin.ai_newsroom_write_url') }}" style="display:flex;flex-direction:column;gap:0.9rem;" onsubmit="this.querySelector('button[type=submit]').textContent='Reading & Drafting Full Report...'; this.querySelector('button[type=submit]').disabled=true;">
+                    <form id="direct-url-form" method="POST" action="{{ url_for('admin.ai_newsroom_write_url') }}" data-async-zones="ai-kpis,ai-logs-tab-label,ai-logs-pane" data-async-reset="true" style="display:flex;flex-direction:column;gap:0.9rem;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="fine_tune" value="1">
                         <div>
@@ -276,7 +276,7 @@
                                 </select>
                             </div>
                         </div>
-                        <button type="submit" class="nr-btn nr-btn--primary">Read &amp; Draft Full Report</button>
+                        <button type="submit" class="nr-btn nr-btn--primary" data-busy-text="Reading &amp; Drafting Full Report...">Read &amp; Draft Full Report</button>
                     </form>
                 </div>
             </section>
@@ -290,9 +290,9 @@
                     <p class="nr-muted-note" style="margin:0 0 0.9rem;line-height:1.55;">
                         Review your latest 24 published stories and automatically refresh the <strong>Breaking Ticker</strong>, <strong>6 Hero Leads</strong>, and <strong>4 Dark Spotlight</strong> features for optimal Nigerian + international balance.
                     </p>
-                    <form method="POST" action="{{ url_for('admin.ai_newsroom_recurate') }}" onsubmit="this.querySelector('button').textContent='Curating Front Page...'; this.querySelector('button').disabled=true;">
+                    <form method="POST" action="{{ url_for('admin.ai_newsroom_recurate') }}" data-async-zones="ai-kpis,ai-logs-tab-label,ai-logs-pane">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="nr-btn nr-btn--primary">Run Front-Page Re-Curator</button>
+                        <button type="submit" class="nr-btn nr-btn--primary" data-busy-text="Curating Front Page...">Run Front-Page Re-Curator</button>
                     </form>
                 </div>
             </section>
@@ -302,24 +302,24 @@
 
 <!-- TAB 2: NEWS WIRE SOURCES DIRECTORY -->
 <div class="nr-tab-pane" id="ai-pane-sources" hidden>
-    <section class="nr-card">
+    <section class="nr-card" data-async-zone="ai-sources-card">
         <div class="nr-card-head">
             <div>
                 <h2>News Wire Directory ({{ sources|length }})</h2>
             </div>
             <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
-                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" data-src-filter onclick="filterSources('all', this)">All ({{ sources|length }})</button>
-                <button type="button" class="nr-btn nr-btn--sm" data-src-filter onclick="filterSources('nigeria', this)">Nigeria ({{ ng_count }})</button>
-                <button type="button" class="nr-btn nr-btn--sm" data-src-filter onclick="filterSources('international', this)">International ({{ intl_count }})</button>
-                <form method="POST" action="{{ url_for('admin.ai_sources_sync_defaults') }}" style="display:inline;">
+                <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" data-src-filter="all" onclick="filterSources('all', this)">All ({{ sources|length }})</button>
+                <button type="button" class="nr-btn nr-btn--sm" data-src-filter="nigeria" onclick="filterSources('nigeria', this)">Nigeria ({{ ng_count }})</button>
+                <button type="button" class="nr-btn nr-btn--sm" data-src-filter="international" onclick="filterSources('international', this)">International ({{ intl_count }})</button>
+                <form method="POST" action="{{ url_for('admin.ai_sources_sync_defaults') }}" data-async-zones="ai-kpis,ai-sources-tab-label,ai-source-select,ai-sources-card" style="display:inline;">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="nr-btn nr-btn--sm nr-btn--success">Sync All 33 Verified Feeds</button>
+                    <button type="submit" class="nr-btn nr-btn--sm nr-btn--success" data-busy-text="Syncing Feeds...">Sync All 33 Verified Feeds</button>
                 </form>
             </div>
         </div>
 
         <div style="padding:1rem 1.25rem;background:var(--nr-surface-alt);border-bottom:1px solid var(--nr-border);">
-            <form method="POST" action="{{ url_for('admin.ai_source_add') }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;align-items:end;">
+            <form method="POST" action="{{ url_for('admin.ai_source_add') }}" data-async-zones="ai-kpis,ai-sources-tab-label,ai-source-select,ai-sources-card" data-async-reset="true" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;align-items:end;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div>
                     <label class="nr-label">Outlet Name *</label>
@@ -381,11 +381,11 @@
                         </td>
                         <td data-label="Actions" style="text-align:right;white-space:nowrap;">
                             <button type="button" class="nr-btn nr-btn--sm nr-btn--primary" onclick="openSingleSourceModal({{ src.id }}, {{ src.name | tojson }})">Pull 1</button>
-                            <form method="POST" action="{{ url_for('admin.ai_source_toggle', source_id=src.id) }}" style="display:inline;">
+                            <form method="POST" action="{{ url_for('admin.ai_source_toggle', source_id=src.id) }}" data-async-zones="ai-kpis,ai-sources-tab-label,ai-source-select,ai-sources-card" style="display:inline;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm">{% if src.is_active %}Pause{% else %}Enable{% endif %}</button>
                             </form>
-                            <form method="POST" action="{{ url_for('admin.ai_source_delete', source_id=src.id) }}" style="display:inline;" onsubmit="return confirm('Remove this source?');">
+                            <form method="POST" action="{{ url_for('admin.ai_source_delete', source_id=src.id) }}" data-async-zones="ai-kpis,ai-sources-tab-label,ai-source-select,ai-sources-card" data-confirm="Remove {{ src.name }} from Desk AI sources?" style="display:inline;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
                             </form>
@@ -408,7 +408,7 @@
             </div>
         </div>
         <div class="nr-card-body">
-            <form method="POST" action="{{ url_for('admin.ai_newsroom') }}" style="display:flex;flex-direction:column;gap:1.25rem;">
+            <form method="POST" action="{{ url_for('admin.ai_newsroom') }}" data-async-zones="ai-kpis,ai-clock-top" style="display:flex;flex-direction:column;gap:1.25rem;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <div class="nr-switch-grid">
@@ -539,6 +539,7 @@
 
 <!-- TAB 4: ACTIVITY LOGS & REVIEW QUEUE (Clean — zero model identifiers shown!) -->
 <div class="nr-tab-pane" id="ai-pane-logs" hidden>
+    <div data-async-zone="ai-logs-pane">
     {% if review_queue %}
     <section class="nr-card" style="margin-bottom:1.1rem;border-left:3px solid var(--nr-ink);">
         <div class="nr-card-head">
@@ -616,6 +617,7 @@
             </table>
         </div>
     </section>
+    </div>
 </div>
 
 <!-- ANIMATED BATCH LAUNCH POPUP CARD (Asks Auto-Publish vs Manual Review before every batch!) -->
@@ -693,6 +695,7 @@ let lastJobUpdateIso = null;
 let scheduleEnabled = Boolean(INITIAL_TELEMETRY.enabled);
 let nextRunEpochMs = INITIAL_TELEMETRY.next_run_at ? Date.parse(INITIAL_TELEMETRY.next_run_at) : null;
 let tickTriggeredForEpoch = null;
+let activeSourceRegion = 'all';
 
 function switchAiTab(tabName, btn) {
     document.querySelectorAll('.nr-tab-pane').forEach(p => p.hidden = true);
@@ -961,6 +964,7 @@ async function pollStatus() {
 
         scheduleEnabled = Boolean(data.enabled);
         nextRunEpochMs = data.next_run_at ? Date.parse(data.next_run_at) : null;
+        tickClockUi();
 
         const job = data.active_job || data.latest_job;
         if (data.active_job) {
@@ -1051,6 +1055,7 @@ function tickClockUi() {
 
     if (!scheduleEnabled || !nextRunEpochMs) {
         el.textContent = 'PAUSED';
+        if (sub) sub.textContent = 'Enable schedule in Playbook & Schedule tab';
         return;
     }
     const diffSec = Math.floor((nextRunEpochMs - Date.now()) / 1000);
@@ -1120,13 +1125,22 @@ function updateScoutCount() {
 }
 
 function filterSources(region, btn) {
+    activeSourceRegion = region || 'all';
     document.querySelectorAll('[data-src-filter]').forEach(b => b.classList.remove('nr-btn--primary'));
-    if (btn) btn.classList.add('nr-btn--primary');
+    const activeBtn = btn || document.querySelector(`[data-src-filter="${activeSourceRegion}"]`);
+    if (activeBtn) activeBtn.classList.add('nr-btn--primary');
     document.querySelectorAll('#sources-table tbody tr').forEach(tr => {
         const r = tr.getAttribute('data-region') || 'international';
-        tr.style.display = (region === 'all' || r === region) ? '' : 'none';
+        tr.style.display = (activeSourceRegion === 'all' || r === activeSourceRegion) ? '' : 'none';
     });
 }
+
+document.addEventListener('psg:admin-swapped', () => {
+    pollStatus();
+    if (activeSourceRegion && activeSourceRegion !== 'all') {
+        filterSources(activeSourceRegion);
+    }
+});
 
 // Auto-restore active or recent job immediately on page load!
 (function initDeskAi() {

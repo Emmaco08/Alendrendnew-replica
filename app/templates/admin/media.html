@@ -99,31 +99,58 @@
 
 {% block extra_scripts %}
 <script>
-const input = document.getElementById('r2-multi-upload');
-const zone = document.getElementById('media-dropzone');
-const statusEl = document.getElementById('upload-status');
-
 async function uploadFiles(files) {
     if (!files || !files.length) return;
+    const statusEl = document.getElementById('upload-status');
+    const csrf = document.querySelector('meta[name="studio-csrf"]')?.content || {{ csrf_token() | tojson }};
     let ok = 0;
     for (let i = 0; i < files.length; i++) {
-        statusEl.textContent = `Uploading ${i + 1} of ${files.length}: ${files[i].name}...`;
+        if (statusEl) statusEl.textContent = `Uploading ${i + 1} of ${files.length}: ${files[i].name}...`;
         const fd = new FormData();
         fd.append('file', files[i]);
+        fd.append('csrf_token', csrf);
         try {
-            const res = await fetch('{{ url_for("admin.upload_media") }}', { method: 'POST', body: fd });
+            const res = await fetch('{{ url_for("admin.upload_media") }}', {
+                method: 'POST',
+                body: fd,
+                headers: { 'X-CSRFToken': csrf },
+            });
             const data = await res.json();
             if (res.ok && data.success) ok++;
         } catch (e) {}
     }
-    statusEl.textContent = `Uploaded ${ok} of ${files.length} file(s). Refreshing...`;
-    setTimeout(() => window.location.reload(), 650);
+    if (statusEl) statusEl.textContent = `Uploaded ${ok} of ${files.length} file(s).`;
+    if (window.nrToast) {
+        window.nrToast(
+            ok > 0 ? `Uploaded ${ok} of ${files.length} file(s) to Cloudflare R2.` : 'Upload failed. Please check the file format.',
+            ok > 0 ? 'success' : 'error'
+        );
+    }
+    await window.psgAdminRefresh(window.location.href, { preserveScroll: true });
 }
 
-input.addEventListener('change', () => uploadFiles(input.files));
-zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('is-drag'); });
-zone.addEventListener('dragleave', () => zone.classList.remove('is-drag'));
-zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('is-drag'); uploadFiles(e.dataTransfer.files); });
+document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'r2-multi-upload') {
+        uploadFiles(e.target.files);
+    }
+});
+document.addEventListener('dragover', (e) => {
+    const zone = e.target.closest && e.target.closest('#media-dropzone');
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.add('is-drag');
+});
+document.addEventListener('dragleave', (e) => {
+    const zone = e.target.closest && e.target.closest('#media-dropzone');
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove('is-drag');
+});
+document.addEventListener('drop', (e) => {
+    const zone = e.target.closest && e.target.closest('#media-dropzone');
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.remove('is-drag');
+    uploadFiles(e.dataTransfer.files);
+});
 
 function copyMediaUrl(btn) {
     const url = btn.dataset.url;
@@ -141,16 +168,24 @@ function openMediaCardRedactor(btn) {
         mediaId: btn.dataset.mediaId ? Number(btn.dataset.mediaId) : null,
         showReplaceArticles: true,
         onApplied: function () {
-            setTimeout(() => window.location.reload(), 450);
+            setTimeout(() => window.psgAdminRefresh(window.location.href, { preserveScroll: true }), 220);
         }
     });
 }
 
-function deleteMediaItem(btn) {
-    if (!confirm(`Delete "${btn.dataset.name}" from the Media Library and Cloudflare R2?`)) return;
+async function deleteMediaItem(btn) {
+    const ok = await window.psgAdminConfirm(
+        `Delete "${btn.dataset.name}" from the Media Library and Cloudflare R2?`,
+        { danger: true, title: 'Delete media asset?', confirmLabel: 'Delete' }
+    );
+    if (!ok) return;
     const f = document.getElementById('media-delete-form');
     f.action = btn.dataset.deleteUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('.nr-media-card'),
+        isDelete: true,
+    });
 }
 </script>
 {% endblock %}

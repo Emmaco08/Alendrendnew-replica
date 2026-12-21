@@ -1,4 +1,5 @@
 import os, json
+from urllib.parse import urlsplit
 from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, jsonify
 from flask_login import login_required, current_user
 from slugify import slugify
@@ -29,6 +30,35 @@ from PIL import Image as PILImage
 admin_bp = Blueprint('admin', __name__)
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'pdf'}
 STAFF_ROLES = ('superadmin', 'admin', 'editor', 'author', 'reporter')
+
+
+def _is_async_admin_request():
+    return request.headers.get('X-PSG-Admin-Async') == '1'
+
+
+def _safe_admin_back(endpoint, **values):
+    """Preserve active filters/tabs/page on same-section admin mutations safely."""
+    fallback = url_for(endpoint, **values)
+    fallback_path = urlsplit(fallback).path
+    candidate = (request.headers.get('X-PSG-Return-Url') or '').strip()
+    if not candidate and request.referrer:
+        ref = urlsplit(request.referrer)
+        if not ref.netloc or ref.netloc == request.host:
+            candidate = ref.path + (f'?{ref.query}' if ref.query else '')
+    if candidate:
+        parsed = urlsplit(candidate)
+        if not parsed.scheme and not parsed.netloc and parsed.path == fallback_path:
+            return parsed.path + (f'?{parsed.query}' if parsed.query else '')
+    return fallback
+
+
+def _paginate_clamped(query, page, per_page):
+    """Paginate and clamp back to the last non-empty page if items were deleted."""
+    page = max(1, page or 1)
+    result = query.paginate(page=page, per_page=per_page, error_out=False)
+    if page > result.pages >= 1:
+        result = query.paginate(page=result.pages, per_page=per_page, error_out=False)
+    return result
 
 
 def allowed_file(filename):
@@ -236,10 +266,14 @@ def articles():
     if search:
         query = query.filter(Article.title.ilike(f'%{search}%'))
 
-    articles_page = query.order_by(
-        db.func.coalesce(Article.published_at, Article.created_at).desc(),
-        Article.id.desc(),
-    ).paginate(page=page, per_page=15, error_out=False)
+    articles_page = _paginate_clamped(
+        query.order_by(
+            db.func.coalesce(Article.published_at, Article.created_at).desc(),
+            Article.id.desc(),
+        ),
+        page=page,
+        per_page=15,
+    )
     categories = Category.query.order_by(Category.sort_order, Category.name).all()
 
     article_stats = get_article_stats([a.id for a in articles_page.items])
@@ -271,7 +305,7 @@ def bulk_action():
 
     if not article_ids:
         flash('No articles selected.', 'error')
-        return redirect(url_for('admin.articles'))
+        return redirect(_safe_admin_back('admin.articles'))
 
     selected = Article.query.filter(Article.id.in_(article_ids)).all()
     if current_user.role in ('reporter', 'author'):
@@ -318,7 +352,7 @@ def bulk_action():
             db.session.commit()
             flash(f'Category updated for {len(selected)} story(ies).', 'success')
 
-    return redirect(url_for('admin.articles'))
+    return redirect(_safe_admin_back('admin.articles'))
 
 
 @admin_bp.route('/articles/new', methods=['GET', 'POST'])
@@ -384,6 +418,8 @@ def new_article():
             publish_article(article, current_user)
             log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
             flash('Story published live!', 'success')
+            if _is_async_admin_request():
+                return redirect(url_for('admin.edit_article', article_id=article.id))
             return redirect(url_for('admin.articles'))
         elif action == 'review':
             article.status = 'review'
@@ -475,6 +511,8 @@ def edit_article(article_id):
             publish_article(article, current_user)
             log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
             flash('Story published live!', 'success')
+            if _is_async_admin_request():
+                return redirect(url_for('admin.edit_article', article_id=article.id))
             return redirect(url_for('admin.articles'))
         elif action == 'unpublish' and current_user.can_publish(article):
             unpublish_article(article)
@@ -508,7 +546,7 @@ def publish(article_id):
     publish_article(article, current_user)
     log_activity(current_user.id, 'published', 'article', article.id, f'Published: {article.title}')
     flash('Story published live!', 'success')
-    return redirect(url_for('admin.articles'))
+    return redirect(_safe_admin_back('admin.articles'))
 
 
 @admin_bp.route('/articles/<int:article_id>/unpublish', methods=['POST'])
@@ -520,7 +558,7 @@ def unpublish(article_id):
     unpublish_article(article)
     log_activity(current_user.id, 'unpublished', 'article', article.id, f'Unpublished: {article.title}')
     flash('Story unpublished and moved to draft.', 'info')
-    return redirect(request.referrer or url_for('admin.articles'))
+    return redirect(_safe_admin_back('admin.articles'))
 
 
 @admin_bp.route('/articles/<int:article_id>/revisions/<int:rev_id>/restore', methods=['POST'])
@@ -563,7 +601,7 @@ def delete_article(article_id):
     db.session.delete(article)
     db.session.commit()
     flash('Story deleted permanently.', 'info')
-    return redirect(url_for('admin.articles'))
+    return redirect(_safe_admin_back('admin.articles'))
 
 
 # ===================================================================
@@ -608,7 +646,7 @@ def media_library():
     if search:
         query = query.filter(Media.original_filename.ilike(f'%{search}%'))
 
-    media_items = query.order_by(Media.created_at.desc()).paginate(page=page, per_page=30, error_out=False)
+    media_items = _paginate_clamped(query.order_by(Media.created_at.desc()), page=page, per_page=30)
     return render_template('admin/media.html', media=media_items, search=search)
 
 
@@ -870,7 +908,7 @@ def delete_media(media_id):
     db.session.commit()
     log_activity(current_user.id, 'deleted', 'media', media_id, f'Deleted media: {name}')
     flash(f'Media "{name}" deleted.', 'info')
-    return redirect(url_for('admin.media_library'))
+    return redirect(_safe_admin_back('admin.media_library'))
 
 
 # ===================================================================
@@ -897,7 +935,7 @@ def comments():
         'approved': Comment.query.filter_by(is_approved=True).count(),
     }
 
-    comments_page = query.order_by(Comment.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
+    comments_page = _paginate_clamped(query.order_by(Comment.created_at.desc()), page=page, per_page=20)
     return render_template('admin/comments.html', comments=comments_page, status_filter=status_filter, counts=counts)
 
 
@@ -911,7 +949,7 @@ def delete_comment(comment_id):
     db.session.delete(comment)
     db.session.commit()
     flash('Comment deleted.', 'info')
-    return redirect(request.referrer or url_for('admin.comments'))
+    return redirect(_safe_admin_back('admin.comments'))
 
 
 @admin_bp.route('/comments/<int:comment_id>/approve', methods=['POST'])
@@ -923,7 +961,7 @@ def approve_comment(comment_id):
     comment.is_approved = True
     db.session.commit()
     flash('Comment approved.', 'success')
-    return redirect(request.referrer or url_for('admin.comments'))
+    return redirect(_safe_admin_back('admin.comments'))
 
 
 # ===================================================================
@@ -946,7 +984,7 @@ def users():
     if role_filter:
         query = query.filter_by(role=role_filter)
 
-    users_page = query.order_by(User.created_at.desc()).paginate(page=page, per_page=25, error_out=False)
+    users_page = _paginate_clamped(query.order_by(User.created_at.desc()), page=page, per_page=25)
 
     invites = []
     try:
@@ -958,7 +996,8 @@ def users():
         'admin/users.html',
         users=users_page,
         invites=invites,
-        role_filter=role_filter
+        role_filter=role_filter,
+        search=search,
     )
 
 
@@ -969,11 +1008,11 @@ def update_user_role(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
         flash('You cannot change your own role.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     if user.role == 'superadmin' and not current_user.is_superadmin:
         flash('Only a Super Administrator can modify another Super Administrator.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     new_role = request.form.get('role', 'reader').strip().lower()
     allowed_roles = (
@@ -983,7 +1022,7 @@ def update_user_role(user_id):
     )
     if user.role == 'reader' and new_role != 'reader':
         flash('Invite this reader by email to grant newsroom access.', 'info')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
     if new_role in allowed_roles:
         old_role = user.role
         user.role = new_role
@@ -992,7 +1031,7 @@ def update_user_role(user_id):
         flash(f'{user.name} role updated to {user.get_role_display()}.', 'success')
     else:
         flash('You do not have permission to assign that role.', 'error')
-    return redirect(url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 @admin_bp.route('/profile', methods=['GET', 'POST'])
@@ -1010,7 +1049,7 @@ def update_user_profile(user_id):
     user = User.query.get_or_404(user_id)
     if user.role == 'superadmin' and not current_user.is_superadmin and user.id != current_user.id:
         flash('Only a Super Administrator can edit another Super Administrator profile.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     name = request.form.get('name', '').strip()[:120]
     bio = request.form.get('bio', '').strip()[:500]
@@ -1034,7 +1073,7 @@ def update_user_profile(user_id):
     db.session.commit()
     log_activity(current_user.id, 'updated_profile', 'user', user.id, f'Updated profile for {user.name}')
     flash(f'Profile updated for {user.name}.', 'success')
-    return redirect(url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 @admin_bp.route('/users/<int:user_id>/delete', methods=['POST'])
@@ -1044,11 +1083,11 @@ def delete_user(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
         flash('You cannot delete yourself.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     if user.role == 'superadmin' and not current_user.is_superadmin:
         flash('Only a Super Administrator can delete another Super Administrator.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     Comment.query.filter_by(user_id=user.id).delete()
     ArticleLike.query.filter_by(user_id=user.id).delete()
@@ -1061,7 +1100,7 @@ def delete_user(user_id):
     db.session.commit()
 
     flash(f'User {user.name} deleted. Their articles have been reassigned to you.', 'info')
-    return redirect(url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 @admin_bp.route('/users/<int:user_id>/avatar', methods=['POST'])
@@ -1077,12 +1116,12 @@ def upload_avatar(user_id):
 
     if 'avatar' not in request.files:
         flash('No file selected.', 'error')
-        return redirect(request.referrer or url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     file = request.files['avatar']
     if not file.filename or not allowed_file(file.filename):
         flash('Invalid file type.', 'error')
-        return redirect(request.referrer or url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     from app.utils.r2_helper import upload_to_r2
     try:
@@ -1094,7 +1133,7 @@ def upload_avatar(user_id):
         print(f"R2 avatar upload error: {e}")
         flash('Upload failed. Please try again.', 'error')
 
-    return redirect(request.referrer or url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 @admin_bp.route('/users/invites/create', methods=['POST'])
@@ -1110,11 +1149,11 @@ def create_invite_link():
         abort(403)
     if not EMAIL_RE.fullmatch(email) or len(email) > 155:
         flash('Enter a valid email address.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
     existing = User.query.filter_by(email=email).first()
     if existing and (existing.is_staff or not existing.is_active):
         flash('This address already belongs to staff or a disabled account.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     label = 'mail:' + email
     invite, raw = AdminInviteToken.create_invite(
@@ -1140,7 +1179,7 @@ def create_invite_link():
         db.session.delete(invite)
         db.session.commit()
         flash('Invitation was not sent. Check your email provider settings and retry.', 'error')
-    return redirect(url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 @admin_bp.route('/users/invites/<int:invite_id>/revoke', methods=['POST'])
@@ -1151,18 +1190,18 @@ def revoke_invite_link(invite_id):
     invite = AdminInviteToken.query.get_or_404(invite_id)
     if invite.role == 'superadmin' and not current_user.is_superadmin:
         flash('Only a Super Administrator can revoke a Super Administrator invite.', 'error')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     if invite.is_used:
         flash('This link was already redeemed and cannot be revoked.', 'info')
-        return redirect(url_for('admin.users'))
+        return redirect(_safe_admin_back('admin.users'))
 
     lbl = invite.label or invite.role
     db.session.delete(invite)
     db.session.commit()
     log_activity(current_user.id, 'revoked_invite', 'user', current_user.id, f'Revoked one-time invite: {lbl}')
     flash('One-time invite link revoked.', 'info')
-    return redirect(url_for('admin.users'))
+    return redirect(_safe_admin_back('admin.users'))
 
 
 # ===================================================================
@@ -2161,8 +2200,10 @@ def subscribers():
             )
         )
 
-    pagination = q.order_by(NewsletterSubscriber.subscribed_at.desc()).paginate(
-        page=page, per_page=30, error_out=False
+    pagination = _paginate_clamped(
+        q.order_by(NewsletterSubscriber.subscribed_at.desc()),
+        page=page,
+        per_page=30,
     )
 
     now = datetime.now(timezone.utc)
@@ -2186,8 +2227,11 @@ def subscribers():
     from app.models.studio import Delivery, ensure_studio
     ensure_studio()
     history = Delivery.query.filter(Delivery.created >= now - timedelta(days=30))
-    deliveries = history.order_by(Delivery.created.desc()).paginate(
-        page=max(1, request.args.get('mail_page', 1, type=int)), per_page=12, error_out=False)
+    deliveries = _paginate_clamped(
+        history.order_by(Delivery.created.desc()),
+        page=max(1, request.args.get('mail_page', 1, type=int)),
+        per_page=12,
+    )
     return render_template(
         'admin/subscribers.html', evening=settings, deliveries=deliveries,
         sent_count=history.filter_by(status='sent').count(),
@@ -2224,7 +2268,7 @@ def send_briefing_blast():
     cfg = resolve_brevo_config(settings)
     if not cfg['api_key']:
         flash('Brevo API key is not configured yet. Add it in Site Settings first.', 'error')
-        return redirect(url_for('admin.subscribers'))
+        return redirect(_safe_admin_back('admin.subscribers'))
 
     subject_line = (request.form.get('subject') or '').strip() or f"{cfg['site_name']} Daily News Briefing"
     intro_note = (request.form.get('intro_note') or '').strip()
@@ -2239,7 +2283,7 @@ def send_briefing_blast():
     )
     if not articles:
         flash('No published articles found to include in the briefing.', 'error')
-        return redirect(url_for('admin.subscribers'))
+        return redirect(_safe_admin_back('admin.subscribers'))
 
     base_url = request.url_root.rstrip('/')
 
@@ -2247,7 +2291,7 @@ def send_briefing_blast():
         test_email = (request.form.get('test_email') or current_user.email or '').strip().lower()
         if not test_email or '@' not in test_email:
             flash('Enter a valid test email address to preview the briefing.', 'error')
-            return redirect(url_for('admin.subscribers'))
+            return redirect(_safe_admin_back('admin.subscribers'))
         unsub_url = url_for('main.subscribe', _external=True)
         subj, html_body, text_body = render_newsletter_briefing_email(
             f"[PREVIEW] {subject_line}",
@@ -2271,13 +2315,13 @@ def send_briefing_blast():
             flash(f'Briefing preview sent to {test_email}!', 'success')
         else:
             flash(f'Briefing preview failed: {res.get("error")}', 'error')
-        return redirect(url_for('admin.subscribers'))
+        return redirect(_safe_admin_back('admin.subscribers'))
 
     # Live blast to all active subscribers
     active_subs = NewsletterSubscriber.query.filter_by(is_active=True).all()
     if not active_subs:
         flash('There are no active subscribers to email yet.', 'warning')
-        return redirect(url_for('admin.subscribers'))
+        return redirect(_safe_admin_back('admin.subscribers'))
 
     sent = 0
     failed = 0
@@ -2313,7 +2357,7 @@ def send_briefing_blast():
         flash(f'Briefing sent to {sent} subscriber(s); {failed} delivery error(s).', 'warning')
     else:
         flash(f'BBC Daily Briefing "{subject_line}" delivered to {sent} active subscriber(s)!', 'success')
-    return redirect(url_for('admin.subscribers'))
+    return redirect(_safe_admin_back('admin.subscribers'))
 
 
 @admin_bp.route('/subscribers/<int:sub_id>/toggle', methods=['POST'])
@@ -2326,7 +2370,7 @@ def toggle_subscriber(sub_id):
     sub.unsubscribed_at = None if sub.is_active else datetime.now(timezone.utc)
     db.session.commit()
     flash(f'{sub.email} marked {"active" if sub.is_active else "unsubscribed"}.', 'info')
-    return redirect(request.referrer or url_for('admin.subscribers'))
+    return redirect(_safe_admin_back('admin.subscribers'))
 
 
 @admin_bp.route('/subscribers/<int:sub_id>/delete', methods=['POST'])
@@ -2342,7 +2386,7 @@ def delete_subscriber(sub_id):
     db.session.delete(sub)
     db.session.commit()
     flash(f'Deleted subscriber {email}.', 'info')
-    return redirect(request.referrer or url_for('admin.subscribers'))
+    return redirect(_safe_admin_back('admin.subscribers'))
 
 
 @admin_bp.route('/subscribers/export.csv')

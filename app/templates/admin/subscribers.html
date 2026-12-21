@@ -107,8 +107,8 @@
             </div>
 
             <div style="display:flex;flex-wrap:wrap;gap:0.6rem;padding-top:0.35rem;">
-                <button type="submit" name="mode" value="test" class="nr-btn" {% if not brevo_ready %}disabled{% endif %}>Send Preview to Test Email</button>
-                <button type="submit" name="mode" value="blast" class="nr-btn nr-btn--primary" {% if not brevo_ready or active_count == 0 %}disabled{% endif %} onclick="return confirm('Send this news briefing to all {{ active_count }} active subscriber(s) now?');">
+                <button type="submit" name="mode" value="test" class="nr-btn" data-busy-text="Sending Preview..." {% if not brevo_ready %}disabled{% endif %}>Send Preview to Test Email</button>
+                <button type="submit" name="mode" value="blast" class="nr-btn nr-btn--primary" data-busy-text="Sending Briefing..." {% if not brevo_ready or active_count == 0 %}disabled{% endif %} data-confirm="Send this news briefing to all {{ active_count }} active subscriber(s) now?">
                     Send to {{ active_count }} Active Subscriber(s)
                 </button>
             </div>
@@ -130,9 +130,9 @@
     <section class="nr-card">
         <div class="nr-card-head" style="flex-wrap:wrap;gap:0.65rem;">
             <h2>Subscriber Roster</h2>
-            <form method="GET" action="{{ url_for('admin.subscribers') }}" style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;">
+            <form method="GET" action="{{ url_for('admin.subscribers') }}" data-async-get style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;">
                 <input type="search" name="q" value="{{ search_q }}" placeholder="Filter email or name..." class="nr-input" style="height:34px;width:185px;font-size:0.82rem;">
-                <select aria-label="Filter by subscription status" name="status" class="nr-select" style="height:34px;width:auto;font-size:0.82rem;" onchange="this.form.submit()">
+                <select aria-label="Filter by subscription status" name="status" class="nr-select" style="height:34px;width:auto;font-size:0.82rem;" data-auto-submit>
                     <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All ({{ total_count }})</option>
                     <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active ({{ active_count }})</option>
                     <option value="unsubscribed" {% if status_filter == 'unsubscribed' %}selected{% endif %}>Unsubscribed ({{ unsub_count }})</option>
@@ -184,7 +184,7 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm">{{ 'Pause' if s.is_active else 'Activate' }}</button>
                             </form>
-                            <form method="POST" action="{{ url_for('admin.delete_subscriber', sub_id=s.id) }}" style="display:inline;" onsubmit="return confirm('Delete subscriber {{ s.email }} permanently?');">
+                            <form method="POST" action="{{ url_for('admin.delete_subscriber', sub_id=s.id) }}" style="display:inline;" data-confirm="Delete subscriber {{ s.email }} permanently?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
                             </form>

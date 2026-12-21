@@ -35,7 +35,7 @@
                             <button type="submit" class="nr-btn nr-btn--sm nr-btn--success">Approve</button>
                         </form>
                         {% endif %}
-                        <form method="POST" action="{{ url_for('admin.delete_comment', comment_id=c.id) }}" style="display:inline;" onsubmit="return confirm('Delete this comment permanently?');">
+                        <form method="POST" action="{{ url_for('admin.delete_comment', comment_id=c.id) }}" style="display:inline;" data-confirm="Delete this comment permanently?">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="nr-btn nr-btn--sm nr-btn--danger">Delete</button>
                         </form>

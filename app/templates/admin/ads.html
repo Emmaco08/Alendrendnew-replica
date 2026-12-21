@@ -4,11 +4,11 @@
 {% block page_title %}Ad campaigns{% endblock %}
 
 {% block topbar_actions %}
-<form method="POST" action="{{ url_for('admin.activate_all_ads') }}" style="display:inline;" onsubmit="return confirm('Activate all campaigns within their scheduled dates?')">
+<form method="POST" action="{{ url_for('admin.activate_all_ads') }}" style="display:inline;" data-confirm="Activate all campaigns within their scheduled dates?" data-async-zones="ads-kpi,ads-campaigns,ads-slots">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="nr-btn nr-btn--sm nr-btn--dark">Activate All</button>
 </form>
-<form method="POST" action="{{ url_for('admin.pause_all_ads') }}" class="nr-topbar-secondary" style="display:inline;" onsubmit="return confirm('Pause all currently active advertisements?');">
+<form method="POST" action="{{ url_for('admin.pause_all_ads') }}" class="nr-topbar-secondary" style="display:inline;" data-confirm="Pause all currently active advertisements?" data-async-zones="ads-kpi,ads-campaigns,ads-slots">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="nr-btn nr-btn--sm">Pause All</button>
 </form>
@@ -17,6 +17,7 @@
 {% block content %}
 
 <!-- Commercial KPI Summary -->
+<div data-async-zone="ads-kpi">
 {% if not delivery_enabled %}
 <p role="status">Ad delivery is off for the entire site. <a href="{{ url_for('admin.site_settings') }}">Enable advertising in Settings</a> to display active campaigns.</p>
 {% endif %}
@@ -47,6 +48,7 @@
         <div class="nr-kpi-sub">Clicks per 100 impressions</div>
     </div>
 </div>
+</div>
 
 {% include 'admin/_flyer_studio.html' %}
 
@@ -58,7 +60,7 @@
             <h2>New Ad Campaign</h2>
         </div>
         <div class="nr-card-body">
-            <form id="campaign-create" method="POST" action="{{ url_for('admin.add_ad') }}" style="display:flex;flex-direction:column;gap:0.9rem;">
+            <form id="campaign-create" method="POST" action="{{ url_for('admin.add_ad') }}" data-async-zones="ads-kpi,ads-campaigns,ads-slots" data-async-reset="true" style="display:flex;flex-direction:column;gap:0.9rem;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <div>
@@ -160,7 +162,7 @@
     </div>
 
     <!-- Campaigns Table -->
-    <div class="nr-card">
+    <div class="nr-card" data-async-zone="ads-campaigns">
         <div class="nr-card-head">
             <h2>All Commercial Campaigns ({{ ads|length }})</h2>
         </div>
@@ -225,7 +227,7 @@
                                     "priority": ad.priority or 0,
                                         "edit_url": url_for("admin.edit_ad", ad_id=ad.id)
                                     } | tojson }})'>Edit</button>
-                            <form method="POST" action="{{ url_for('admin.toggle_ad', ad_id=ad.id) }}" style="display:inline;">
+                            <form method="POST" action="{{ url_for('admin.toggle_ad', ad_id=ad.id) }}" data-async-zones="ads-kpi,ads-campaigns,ads-slots" style="display:inline;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="nr-btn nr-btn--sm {% if not ad.is_active %}nr-btn--primary{% endif %}">{% if ad.is_active %}Pause{% else %}Activate{% endif %}</button>
                             </form>
@@ -253,7 +255,7 @@
             <h3>Edit Ad Campaign</h3>
             <button type="button" class="nr-modal-close" onclick="document.getElementById('edit-ad-modal').classList.remove('is-open')">&times;</button>
         </div>
-        <form method="POST" id="edit-ad-form">
+        <form method="POST" id="edit-ad-form" data-async-zones="ads-kpi,ads-campaigns,ads-slots">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="nr-modal-body" style="display:flex;flex-direction:column;gap:0.85rem;">
                 <div>
@@ -310,7 +312,7 @@
     </div>
 </div>
 
-<form method="POST" id="ad-delete-form" style="display:none;">
+<form method="POST" id="ad-delete-form" data-async-zones="ads-kpi,ads-campaigns,ads-slots" style="display:none;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 </form>
 
@@ -352,7 +354,7 @@ async function bindR2Upload(fileId, inputId, msgId, showPreview) {
         const fd = new FormData();
         fd.append('file', f.files[0]);
         fd.append('purpose','advertisement');
-        fd.append('csrf_token', {{ csrf_token() | tojson }});
+        fd.append('csrf_token', document.querySelector('meta[name="studio-csrf"]')?.content || {{ csrf_token() | tojson }});
         try {
             const res = await fetch('{{ url_for("admin.upload_media") }}', { method: 'POST', body: fd });
             const data = await res.json();
@@ -374,6 +376,18 @@ async function bindR2Upload(fileId, inputId, msgId, showPreview) {
 bindR2Upload('ad-banner-file', 'ad-image-url', 'ad-upload-msg', true);
 bindR2Upload('ad-mobile-file', 'ad-mobile-url', 'ad-mobile-msg', false);
 
+document.addEventListener('psg:admin-swapped', (e) => {
+    try { localStorage.setItem('psg-campaign-refresh', String(Date.now())); } catch {}
+    if (e.detail && e.detail.form && e.detail.form.id === 'campaign-create' && !e.detail.hasError) {
+        previewAdImg('');
+        toggleAdFormat('image');
+        const msg1 = document.getElementById('ad-upload-msg');
+        const msg2 = document.getElementById('ad-mobile-msg');
+        if (msg1) msg1.textContent = '';
+        if (msg2) msg2.textContent = '';
+    }
+});
+
 function openEditAdModal(ad) {
     document.getElementById('edit-ad-form').action = ad.edit_url;
     document.getElementById('edit-start').value = ad.starts_at;
@@ -389,11 +403,20 @@ function openEditAdModal(ad) {
     document.getElementById('edit-ad-modal').classList.add('is-open');
 }
 
-function deleteAdRow(btn) {
-    if (!confirm(`Delete ad campaign "${btn.dataset.title}"?`)) return;
+async function deleteAdRow(btn) {
+    const ok = await window.psgAdminConfirm(
+        `Delete ad campaign "${btn.dataset.title}"?`,
+        { danger: true, title: 'Delete campaign?', confirmLabel: 'Delete' }
+    );
+    if (!ok) return;
     const f = document.getElementById('ad-delete-form');
     f.action = btn.dataset.deleteUrl;
-    f.submit();
+    await window.psgAdminSubmit(f, {
+        submitter: btn,
+        targetRow: btn.closest('tr'),
+        isDelete: true,
+        swapZones: ['ads-kpi', 'ads-campaigns', 'ads-slots'],
+    });
 }
 </script>
 {% endblock %}
