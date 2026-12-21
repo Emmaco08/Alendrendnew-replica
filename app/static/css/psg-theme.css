@@ -732,9 +732,9 @@ h1, h2, h3, h4 { text-wrap: balance; }
 
 .bbc-ad-label-row {
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
     max-width: 970px;
-    margin: 0 auto 4px;
+    margin: 0 auto 5px;
 }
 
 .bbc-ad-label {

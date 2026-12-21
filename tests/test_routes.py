@@ -1329,3 +1329,39 @@ def test_shared_ad_slots_have_no_slider_or_popup_card(client, app):
         assert 'data-priority="2"' in pool[position]
         assert 'ad-nav-dot' not in pool[position]
         assert story.count(f'https://example.org/{position}-') == 1
+
+
+def test_shortcut_redirects_and_ui_bugfix_guards(client):
+    expected_redirects = {
+        '/about': '/about-us',
+        '/privacy': '/privacy-policy',
+        '/terms': '/terms-of-service',
+        '/videos': '/category/videos',
+    }
+    for src, target in expected_redirects.items():
+        res = client.get(src, follow_redirects=False)
+        assert res.status_code == 301, f"{src} returned {res.status_code}"
+        assert res.headers['Location'].endswith(target)
+
+    # Verify static UI/player bugfix invariants remain intact
+    from pathlib import Path
+    repo = Path(__file__).resolve().parent.parent
+    player_js = (repo / 'app/static/js/player.js').read_text(encoding='utf-8')
+    edition_css = (repo / 'app/static/css/edition.css').read_text(encoding='utf-8')
+    theme_css = (repo / 'app/static/css/psg-theme.css').read_text(encoding='utf-8')
+
+    # Sticky mini-player immediately refreshes elapsed/total when shown
+    sync_fn = player_js.split('function syncStickyVisibility()', 1)[1].split('function updateProgressUI', 1)[0]
+    assert 'updateProgressUI();' in sync_fn
+    # Dynamically appended podcast episode thumbnails include descriptive alt text
+    assert "image.alt = item.title || 'Podcast episode cover';" in player_js
+    # Mobile hero uses container-matched width instead of 100vw scrollbar overflow
+    assert 'margin-inline:calc(50% - 50vw);width:100vw' not in edition_css
+    assert 'margin-inline:-1rem;width:calc(100% + 2rem)' in edition_css
+    # Desktop topic pills and audio desks wrap cleanly instead of clipping mid-word
+    assert '.ed-topics-list { flex-wrap: wrap; }' in edition_css
+    assert '.bbc-audio-desks-inner {flex-wrap:wrap;overflow-x:visible' in edition_css
+    # Advertisement label centers above centered ad creatives
+    ad_label_rule = theme_css.split('.bbc-ad-label-row {', 1)[1].split('}', 1)[0]
+    assert 'justify-content: center;' in ad_label_rule
+

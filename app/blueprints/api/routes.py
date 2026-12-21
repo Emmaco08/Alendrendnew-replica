@@ -433,7 +433,7 @@ def cron_ai_news():
             current_app.logger.warning('Placement recalibration deferred', exc_info=True)
         try:
             from app.utils.image_redactor import backfill_clean_existing_article_logos
-            backfill_clean_existing_article_logos(limit=8, max_seconds=8.0)
+            backfill_clean_existing_article_logos(limit=18, max_seconds=14.0)
         except Exception:
             db.session.rollback()
             current_app.logger.warning('Logo backfill deferred', exc_info=True)

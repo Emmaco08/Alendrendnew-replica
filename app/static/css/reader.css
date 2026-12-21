@@ -45,6 +45,12 @@ html[data-theme=dark] .bbc-global-alert {background:#181a1d;border-top:1px solid
 .bbc-scroll-top {box-shadow:0 4px 16px rgba(0,0,0,.22)}
 html[data-theme=dark] .bbc-scroll-top {box-shadow:0 4px 18px rgba(0,0,0,.55)}
 body:has(.psg-mini-player:not([hidden])) .bbc-scroll-top {bottom:5.5rem}
+@media(max-width:639px){
+    .bbc-scroll-top {width:34px;height:34px;right:.6rem;bottom:.75rem;border-radius:50%}
+    .bbc-scroll-top.is-visible {opacity:.86}
+    .bbc-scroll-top svg {width:15px;height:15px}
+    body:has(.psg-mini-player:not([hidden])) .bbc-scroll-top {bottom:5rem}
+}
 .flash-inner {display:flex;align-items:center;gap:10px;height:44px;min-height:44px;padding-block:0;overflow:hidden}
 .flash-label,.bbc-global-alert-badge {flex:none;background:#e61c34;color:white;font:800 11px/1 var(--font-sans);letter-spacing:.07em;text-transform:uppercase;padding:6px 9px;animation:breaking-blink 1.45s ease-in-out infinite}
 .flash-window {position:relative;flex:1;min-width:0;height:100%;overflow:hidden;white-space:nowrap}

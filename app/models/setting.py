@@ -80,6 +80,7 @@ DEFAULT_SETTINGS = {
     'ai_nvidia_api_key': '',
     'ai_last_auto_run_at': '',
     'ai_logo_backfill_cursor_v2': '',
+    'ai_logo_backfill_cursor_v3': '',
     'ai_placement_recalibrated_v2': '',
     'ai_tone': 'Authoritative BBC World Service & PSG Global Media broadcast journalism — neutral, sharp, deeply contextual, and globally credible.',
     'ai_training_playbook': (

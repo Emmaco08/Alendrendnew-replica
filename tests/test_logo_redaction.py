@@ -417,3 +417,124 @@ def test_admin_bulk_auto_clean_existing_endpoint(tmp_path, monkeypatch):
         cleaned_img = Image.open(saved_path).convert("RGB")
         r, g, b = cleaned_img.getpixel((1020, 560))
         assert r > 140 and g > 140 and b > 140 and (b - r) < 25
+
+
+def test_validate_public_http_url_allows_public_domains_and_blocks_ssrf(monkeypatch):
+    import socket
+    import pytest
+    from app.utils.image_redactor import _validate_public_http_url
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "pub-test.r2.dev":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("104.18.32.1", port))]
+        if host == "private-rebind.example":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", port))]
+        raise OSError("nxdomain")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+
+    # Public domain names (such as Cloudflare R2 public URLs) MUST pass
+    u, host = _validate_public_http_url("https://pub-test.r2.dev/ai-news/2026/12/hero.webp")
+    assert host == "pub-test.r2.dev"
+    assert u.endswith("hero.webp")
+
+    # Public IP literal MUST pass
+    _, pub_host = _validate_public_http_url("https://8.8.8.8/image.png")
+    assert pub_host == "8.8.8.8"
+
+    # Private / loopback / metadata / local / private-DNS-rebinding MUST be blocked
+    for blocked in (
+        "http://127.0.0.1/img.jpg",
+        "http://10.0.0.1/img.jpg",
+        "http://192.168.1.5/img.jpg",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/img.jpg",
+        "http://localhost/img.jpg",
+        "https://private-rebind.example/img.jpg",
+        "file:///etc/passwd",
+    ):
+        with pytest.raises(ValueError):
+            _validate_public_http_url(blocked)
+
+
+def test_backfill_does_not_advance_cursor_on_systemic_fetch_errors(tmp_path, monkeypatch):
+    from app import create_app
+    from app.models.setting import SiteSetting
+    from app.utils import image_redactor, r2_helper
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/backfill_guard.db")
+    app = create_app("development")
+    app.config.update(
+        TESTING=True,
+        SQLALCHEMY_DATABASE_URI=f"sqlite:///{tmp_path}/backfill_guard.db",
+    )
+
+    with app.app_context():
+        db.create_all()
+        u = User(name="Editor", email="editor-bf@example.com", role="admin", is_active=True)
+        u.set_password("StrongPass123!")
+        cat = Category(name="World", slug="world")
+        db.session.add_all([u, cat])
+        db.session.flush()
+        db.session.add(Article(
+            title="Storm Diane",
+            slug="storm-diane-guard-test",
+            subtitle="Waves hit coast.",
+            content_blocks=[{"type": "paragraph", "content": "Waves hit coast."}],
+            featured_image="https://pub-test.r2.dev/ai-news/storm.webp",
+            author_id=u.id,
+            category_id=cat.id,
+            status="published",
+        ))
+        db.session.commit()
+
+        monkeypatch.setattr(r2_helper, "is_r2_configured", lambda: True)
+        monkeypatch.setattr(
+            image_redactor,
+            "fetch_safe_image_bytes",
+            lambda *a, **kw: (_ for _ in ()).throw(ValueError("simulated outage")),
+        )
+
+        res = image_redactor.backfill_clean_existing_article_logos(limit=5, max_seconds=5.0)
+        assert res["scanned"] == 1
+        assert res["errors"] == 1
+        assert res["cursor"] is None
+        assert SiteSetting.get_all().get("ai_logo_backfill_cursor_v3", "") == ""
+
+
+def test_editorial_image_extractor_rejects_related_cards_and_unrelated_captions():
+    from app.utils.ai_newsroom import _extract_editorial_images
+
+    article_title = "Pastor Bolaji speaks out on Prophet Iginla remarks in Lagos"
+    article_text = (
+        "Pastor Bolaji Idowu addressed worshippers in Lagos on Sunday, responding to comments "
+        "attributed to Prophet Joshua Iginla regarding church leadership and community outreach."
+    )
+    html = """
+    <article>
+      <p>Pastor Bolaji Idowu addressed worshippers in Lagos on Sunday.</p>
+      <div class="td_module_10 post-card">
+        <img src="https://cdn.example.org/photos/trending-card.jpg" width="800" height="500" alt="Trending story">
+      </div>
+      <figure>
+        <img src="https://cdn.example.org/photos/nasboi-portrait.jpg" width="900" height="600" alt="Nasboi">
+        <figcaption>Nasboi</figcaption>
+      </figure>
+      <figure>
+        <img src="https://cdn.example.org/photos/linked-teaser.jpg" width="900" height="600" alt="Pastor Bolaji">
+        <figcaption><a href="https://example.org/another-story">Read more about Pastor Bolaji</a></figcaption>
+      </figure>
+      <figure>
+        <img src="https://cdn.example.org/photos/pastor-bolaji-service.jpg" width="1200" height="720" alt="Pastor Bolaji speaking in Lagos">
+        <figcaption>Pastor Bolaji addressing the congregation in Lagos.</figcaption>
+      </figure>
+    </article>
+    """
+    imgs = _extract_editorial_images(
+        html,
+        "https://example.org/pastor-bolaji-story",
+        article_title=article_title,
+        article_text=article_text,
+    )
+    assert [i["url"] for i in imgs] == ["https://cdn.example.org/photos/pastor-bolaji-service.jpg"]
+

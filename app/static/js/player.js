@@ -307,6 +307,7 @@
             if (show) {
                 stickyBar.querySelector('.psg-mini-title').textContent = activeTitle();
                 stickyBar.querySelector('.psg-mini-play').setAttribute('aria-label', state === 'playing' ? 'Pause podcast' : 'Resume podcast');
+                updateProgressUI();
             }
         }
 
@@ -347,7 +348,7 @@
                 const fill = stickyBar.querySelector('.psg-mini-progress-fill');
                 const timeEl = stickyBar.querySelector('.psg-mini-time');
                 if (fill) fill.style.width = (pct * 100).toFixed(2) + '%';
-                if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+                if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${dur ? fmtTime(dur) : '–:––'}`;
             }
 
         }
@@ -391,7 +392,7 @@
             if (item.image) {
                 const image = new Image();
                 image.loading = 'lazy';
-                image.alt = '';
+                image.alt = item.title || 'Podcast episode cover';
                 image.src = item.image;
                 cover.prepend(image);
             } else {

@@ -112,7 +112,7 @@
     <!-- Stylesheets -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site-fixes.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css', v='23') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/psg-theme.css', v='24') }}">
 
     {% if google_analytics_id and not private_page %}
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ google_analytics_id }}"></script>
@@ -125,8 +125,8 @@
     {% endif %}
 
     {% block extra_head %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v11') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='10') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v12') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='11') }}">
     <script defer src="{{ url_for('static', filename='js/reader.js', v='4') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
@@ -221,7 +221,7 @@
     <script src="{{ url_for('static', filename='js/main.js', v='reader-3') }}"></script>
     <script defer src="{{ url_for('static', filename='js/edition.js', v='bbc-v12') }}"></script>
     {% if enable_audio_briefing and request.endpoint in ('main.article','main.audio','main.index') %}
-    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-14') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/player.js', v='studio-15') }}"></script>
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 

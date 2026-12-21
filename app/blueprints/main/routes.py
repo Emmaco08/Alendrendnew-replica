@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, abort, current_app, jsonify, url_for
+from flask import Blueprint, render_template, request, abort, current_app, jsonify, url_for, redirect
 from sqlalchemy.orm import defer, joinedload, selectinload
 from app.models.article import Article
 from app.models.category import Category
@@ -886,14 +886,34 @@ def privacy_policy():
     return render_template('pages/privacy-policy.html', no_ads=True)
 
 
+@main_bp.route('/privacy')
+def privacy_shortcut():
+    return redirect(url_for('main.privacy_policy'), code=301)
+
+
 @main_bp.route('/terms-of-service')
 def terms_of_service():
     return render_template('pages/terms-of-service.html')
 
 
+@main_bp.route('/terms')
+def terms_shortcut():
+    return redirect(url_for('main.terms_of_service'), code=301)
+
+
 @main_bp.route('/about-us')
 def about_us():
     return render_template('pages/about-us.html')
+
+
+@main_bp.route('/about')
+def about_shortcut():
+    return redirect(url_for('main.about_us'), code=301)
+
+
+@main_bp.route('/videos')
+def videos_shortcut():
+    return redirect(url_for('main.category', slug='videos'), code=301)
 
 
 @main_bp.route('/contact')

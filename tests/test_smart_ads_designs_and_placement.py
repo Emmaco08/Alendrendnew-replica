@@ -452,5 +452,5 @@ def test_backfill_clean_existing_article_logos_cleans_featured_and_inline(tmp_pa
         assert 'logo-clean-' in refreshed.featured_image
         assert 'logo-clean-' in refreshed.content_blocks[1]['url']
         assert db.session.get(Media, media_row.id).filename == refreshed.featured_image
-        assert SiteSetting.get_all().get('ai_logo_backfill_cursor_v2') == 'done'
+        assert SiteSetting.get_all().get('ai_logo_backfill_cursor_v3') == 'done'
 

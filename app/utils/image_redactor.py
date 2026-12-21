@@ -61,14 +61,15 @@ def _validate_public_http_url(url: str) -> tuple[str, str]:
     if not hostname or hostname in ("localhost", "localhost.localdomain") or hostname.endswith(".local"):
         raise ValueError("Private or local hostnames are blocked.")
 
-    # Direct IP literal check
+    # Direct IP literal check (only reject here if hostname actually parses as an IP literal)
     try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass  # Domain name — validate resolved A/AAAA addresses via DNS below
+    else:
         if not _is_public_ip(hostname):
             raise ValueError("Private, loopback, or metadata IP addresses are blocked.")
         return url, hostname
-    except ValueError as exc:
-        if "blocked" in str(exc):
-            raise
 
     # DNS resolution check (all A/AAAA records must be public)
     try:
@@ -1276,9 +1277,9 @@ def auto_clean_corner_logos(
 
 
 def backfill_clean_existing_article_logos(
-    limit: int = 8,
-    max_seconds: float = 8.0,
-    cursor_key: str = "ai_logo_backfill_cursor_v2",
+    limit: int = 18,
+    max_seconds: float = 14.0,
+    cursor_key: str = "ai_logo_backfill_cursor_v3",
 ) -> dict[str, Any]:
     """
     Bounded automatic background backfill that walks existing published articles from newest
@@ -1313,7 +1314,7 @@ def backfill_clean_existing_article_logos(
     )
     if cursor_raw.isdigit():
         q = q.filter(Article.id < int(cursor_raw))
-    rows = q.order_by(Article.id.desc()).limit(max(1, min(15, int(limit)))).all()
+    rows = q.order_by(Article.id.desc()).limit(max(1, min(25, int(limit)))).all()
     if not rows:
         SiteSetting.set_many({cursor_key: "done"})
         return {"ok": True, "done": True, "scanned": 0, "cleaned": 0}
@@ -1324,6 +1325,7 @@ def backfill_clean_existing_article_logos(
 
     scanned = 0
     cleaned_count = 0
+    error_count = 0
     last_id = None
     url_replacements: dict[str, str] = {}
     clean_cache: set[str] = set()
@@ -1390,16 +1392,23 @@ def backfill_clean_existing_article_logos(
                                     blk = {**blk, "url": new_inline}
                                     blocks_changed = True
                                     cleaned_count += 1
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                current_app.logger.warning(
+                                    "Logo backfill skipped inline image for article %s: %s", art.id, exc
+                                )
                     new_blocks.append(blk)
                 if blocks_changed:
                     art.content_blocks = new_blocks
-        except Exception:
+        except Exception as exc:
+            error_count += 1
+            current_app.logger.warning("Logo backfill skipped article %s: %s", art.id, exc)
             continue
 
+    # If every single scanned article errored (e.g. transient network/DNS outage), do NOT advance the cursor!
+    should_advance = last_id is not None and (error_count < scanned or scanned == 0)
+
     try:
-        if last_id is not None:
+        if should_advance:
             has_more = (
                 Article.query
                 .filter(
@@ -1424,6 +1433,7 @@ def backfill_clean_existing_article_logos(
         "ok": True,
         "scanned": scanned,
         "cleaned": cleaned_count,
-        "cursor": last_id,
+        "errors": error_count,
+        "cursor": last_id if should_advance else None,
     }
 

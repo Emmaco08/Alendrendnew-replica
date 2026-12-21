@@ -1003,10 +1003,15 @@ _AD_IMAGE_TEXT_RE = re.compile(
 )
 _NON_EDITORIAL_IMG_CONTAINER_RE = re.compile(
     r'(?:^|[\s_-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?box|ad-?wrap|ad-?container|adsbygoogle|dfp|taboola|outbrain|mgid|'
-    r'sponsored|promoted|promo|recommendations|recommended|related|also-?read|read-?also|read-?more|more-?stories|more-?on|'
-    r'see-?also|trending|most-?read|popular-?posts|cookie|comment|newsletter|subscribe|signup|sign-?up|'
-    r'whatsapp|telegram|social|share|author|avatar|byline|tags|breadcrumb|widget|sidebar|nav|menu|header|footer|'
-    r'card-?list|next-?story|prev-?story|recirculation)(?:$|[\s_-])',
+    r'sponsored|promoted|promo|recommendations?|recommended|related|also-?read|read-?also|read-?more|more-?stories|more-?on|'
+    r'see-?also|trending|most-?read|popular|latest-?posts?|recent-?posts?|top-?stories|featured-?posts?|'
+    r'dont-?miss|don-?t-?miss|must-?read|you-?may-?like|may-?like|keep-?reading|continue-?reading|'
+    r'cookie|comment|newsletter|subscribe|signup|sign-?up|whatsapp|telegram|social|share|author|avatar|byline|'
+    r'tags|breadcrumb|widget|sidebar|nav|menu|header|footer|card-?list|next-?story|prev-?story|post-?navigation|'
+    r'recirculation|carousel|slider|swiper|slick|teaser|post-?card|story-?card|article-?card|news-?card|'
+    r'post-?grid|post-?list|yarpp|jp-?related|crp_related|wp-?block-?latest|wp-?block-?query)(?:$|[\s_-])|'
+    r'(?:related[-_]?posts?|also[-_]?read|more[-_]?stories|post[-_]?card|story[-_]?card|article[-_]?card|'
+    r'td[_-](?:module|block)|mvp[-_](?:related|post[-_]?more|feat)|jp-relatedposts|trending[-_]?(?:posts?|news|stories|box))',
     re.I,
 )
 
@@ -1127,27 +1132,35 @@ class _EditorialImageExtractor(HTMLParser):
         self.seen_stems: set[str] = {self.hero_stem} if self.hero_stem else set()
         self._in_figure = False
         self._fig_img_idx: int | None = None
+        self._fig_has_story_link = False
         self._caption_buf: list[str] = []
 
     def _is_hidden_or_non_editorial(self) -> bool:
         return any(f["blocked"] for f in self.stack)
 
+    @staticmethod
+    def _is_non_image_href(href: str) -> bool:
+        low = (href or "").strip().lower()
+        if not low or low.startswith("#") or low.startswith("javascript:"):
+            return False
+        # Allow lightbox links directly to an image file; treat links to external ads or other stories as risky
+        if re.search(r"\.(?:jpg|jpeg|png|webp|avif)(?:\?|$)", low):
+            return False
+        return True
+
     def _in_risky_anchor(self) -> bool:
         for f in reversed(self.stack):
             if f["tag"] == "a":
-                href = (f.get("href") or "").lower()
-                if not href or href.startswith("#"):
-                    return False
-                # Allow lightbox links directly to an image file; block links to external ads or other stories
-                if re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$)", href):
-                    return False
-                return True
+                return self._is_non_image_href(f.get("href") or "")
         return False
 
     def handle_starttag(self, tag, attrs):
         t = tag.lower()
         adict = {k.lower(): (v or "") for k, v in attrs}
-        attr_blob = f"{adict.get('class', '')} {adict.get('id', '')} {adict.get('data-component', '')} {adict.get('role', '')}"
+        attr_blob = (
+            f"{adict.get('class', '')} {adict.get('id', '')} {adict.get('data-component', '')} "
+            f"{adict.get('data-testid', '')} {adict.get('aria-label', '')} {adict.get('role', '')}"
+        )
         blocked = (
             self._is_hidden_or_non_editorial()
             or t in ("aside", "nav", "footer", "header", "form", "script", "style", "template", "noscript", "button", "svg")
@@ -1156,8 +1169,14 @@ class _EditorialImageExtractor(HTMLParser):
             or bool(_NON_EDITORIAL_IMG_CONTAINER_RE.search(attr_blob))
         )
 
+        # A <figure> that links to another article/promo (e.g. related story card) is never an inline photo of THIS story
+        if t == "a" and self._in_figure and self._is_non_image_href(adict.get("href") or ""):
+            self._fig_has_story_link = True
+            if self._fig_img_idx is not None:
+                self.images[self._fig_img_idx]["_drop"] = True
+
         if t == "img":
-            if blocked or self._in_risky_anchor() or len(self.images) >= 4:
+            if blocked or self._in_risky_anchor() or (self._in_figure and self._fig_has_story_link) or len(self.images) >= 6:
                 return
             raw_src = (
                 adict.get("data-lazy-src")
@@ -1215,6 +1234,7 @@ class _EditorialImageExtractor(HTMLParser):
             if t == "figure" and not blocked:
                 self._in_figure = True
                 self._fig_img_idx = None
+                self._fig_has_story_link = False
                 self._caption_buf = []
             elif t == "figcaption" and self._in_figure and not blocked:
                 self._caption_buf = []
@@ -1235,8 +1255,11 @@ class _EditorialImageExtractor(HTMLParser):
                 self.images[self._fig_img_idx]["_drop"] = True
             self._caption_buf = []
         elif t == "figure":
+            if self._fig_has_story_link and self._fig_img_idx is not None:
+                self.images[self._fig_img_idx]["_drop"] = True
             self._in_figure = False
             self._fig_img_idx = None
+            self._fig_has_story_link = False
             self._caption_buf = []
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i]["tag"] == t:
@@ -1244,14 +1267,68 @@ class _EditorialImageExtractor(HTMLParser):
                 break
 
 
-def _extract_editorial_images(scope_html: str, article_url: str, hero_url: str = "", limit: int = 3) -> list[dict]:
+_INLINE_IMG_META_STOPWORDS = frozenset({
+    "photo", "image", "picture", "credit", "source", "file", "archive", "courtesy",
+    "getty", "reuters", "associated", "press", "twitter", "instagram", "facebook",
+    "youtube", "screenshot", "screengrab", "pictured", "shown", "above", "below",
+    "left", "right", "center", "centre", "illustration", "graphic", "stock", "editorial",
+    "caption", "report", "story", "news", "media", "daily", "times", "post", "watch",
+    "video", "live", "today", "recent", "latest", "breaking", "exclusive", "from",
+    "with", "that", "this", "their", "there", "have", "been", "were", "what", "when",
+    "where", "which", "while", "into", "over", "under", "after", "before", "about",
+    "during", "through", "between", "against", "amid", "around", "also", "more", "most",
+})
+
+
+def _is_inline_image_relevant(img_meta: dict, article_title: str = "", article_text: str = "") -> bool:
+    """Reject unrelated trending/related-card photos (e.g. a celebrity portrait caption with zero overlap to the story)."""
+    ref = f"{article_title or ''} {article_text or ''}".strip()
+    if len(ref) < 30:
+        return True
+    label = f"{img_meta.get('caption') or ''} {img_meta.get('alt') or ''}".strip()
+    if not label:
+        return True
+    label_words = {
+        w for w in re.findall(r"[a-z0-9]{4,}", label.lower())
+        if w not in _INLINE_IMG_META_STOPWORDS and not w.isdigit()
+    }
+    if not label_words:
+        return True
+    ref_words = {
+        w for w in re.findall(r"[a-z0-9]{4,}", ref.lower())
+        if w not in _INLINE_IMG_META_STOPWORDS
+    }
+    if not ref_words:
+        return True
+    if label_words & ref_words:
+        return True
+    for lw in label_words:
+        stem = lw[:5]
+        if len(stem) >= 5 and any(rw.startswith(stem) for rw in ref_words):
+            return True
+    return False
+
+
+def _extract_editorial_images(
+    scope_html: str,
+    article_url: str,
+    hero_url: str = "",
+    limit: int = 3,
+    article_title: str = "",
+    article_text: str = "",
+) -> list[dict]:
     if not scope_html:
         return []
     try:
         parser = _EditorialImageExtractor(article_url, hero_url=hero_url)
         parser.feed(scope_html)
         parser.close()
-        return [img for img in parser.images if not img.get("_drop")][:limit]
+        kept = [
+            img for img in parser.images
+            if not img.get("_drop")
+            and _is_inline_image_relevant(img, article_title=article_title, article_text=article_text)
+        ]
+        return kept[:limit]
     except Exception:
         return []
 
@@ -1621,11 +1698,14 @@ def extract_story_details(
     # Strictly prioritize clean natural/landscape editorial photos over 1:1 crops and branded social-card overlays
     hero_candidates = _rank_hero_candidates(hero_candidates)
     image_url = hero_candidates[0] if hero_candidates else ""
-    if image_url and extra_images:
-        hero_stem = _normalize_image_stem(image_url)
+    if extra_images:
+        hero_stem = _normalize_image_stem(image_url) if image_url else ""
         extra_images = [
             ei for ei in extra_images
-            if isinstance(ei, dict) and ei.get("url") and _normalize_image_stem(ei["url"]) != hero_stem
+            if isinstance(ei, dict)
+            and ei.get("url")
+            and (not hero_stem or _normalize_image_stem(ei["url"]) != hero_stem)
+            and _is_inline_image_relevant(ei, article_title=title, article_text=readable_text)
         ]
 
     primary_label = (source_name or "").strip()
