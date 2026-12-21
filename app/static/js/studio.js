@@ -726,17 +726,26 @@
             [".nr-content a[href*=\"/article/\"]", "Read a leading story", "Open a top performer to review its headline, placement and reporting before planning follow-up coverage."]
         ],
         manage_ads: [
-            ['#flyer-source', 'Start with one flyer', 'Choose the original image here. The studio checks its shape and compares the available advertising spaces.'],
-            ['#flyer-size', 'Create a second size', 'Keep the full image or pair it with a short headline. Choose a still or a GIF and preview it before saving.'],
-            ['#flyer-build', 'Prepare both versions', 'Apply a wide version as the main artwork and a smaller one for phones. Only saving the campaign schedules publication.'],
-            ['.nr-content [name=title]', 'Name the campaign', 'Use the advertiser and campaign dates so the team can find this placement later.'],
-            ['#ad-image-url', 'Add the artwork', 'Upload an image or paste its URL. Check the recommended placement and preview the mobile version.'],
-            ['.nr-content [name=position]', 'Choose where it appears', 'Match the placement to the artwork. Check the destination link and campaign dates before activation.'],
-            ["#ad-mobile-url", "Check mobile artwork", "Supply a separate mobile version when small text on the desktop banner would be hard to read."],
-            ["#preview-mobile", "Preview a narrow screen", "Switch the preview to mobile and check the logo, offer and small print."],
-            ["#ad-link-url", "Verify the destination", "Paste the full sponsor URL. Check that it opens the correct offer before you launch."],
-            [".nr-content [name=starts_at]", "Set the start time", "Confirm the campaign start in UTC against the booking."],
-            [".nr-content [name=ends_at]", "Set the end time", "Stop the placement when the agreement ends. Check that this date follows the start."]
+            ['[data-async-zone="ads-kpi"] .nr-kpi-grid', 'Track live performance', 'Monitor active campaigns, the site-wide ads switch, total impressions, clicks and average CTR. Figures update live after every change.'],
+            ['.nr-topbar form[action*="activate"] button', 'Control all campaigns at once', 'Use Activate All to turn on scheduled campaigns together, or Pause All beside it to halt live advertising immediately with confirmation.'],
+            ['#flyer-source', 'Start with one flyer', 'Upload any JPG, PNG, WebP or GIF flyer up to 4 MB. Flyer Studio inspects its shape and ranks the best-fitting ad placements automatically.'],
+            ['#flyer-layout', 'Choose a design mode', 'Pick Automatic banner for a 1080 × 360 animated strip, Layered remix to animate flyer regions separately, Full artwork to keep it intact, or Add headline for a promo bar.'],
+            ['#flyer-size', 'Set size and output', 'Choose any placement dimension from 1080 × 360 down to 320 × 100 mobile banners, and switch between Still WebP and Animated GIF where supported.'],
+            ['#story-tools', 'Smart AI reading and scenes', 'Multi-pass light and dark OCR reads your flyer while Smart AI cleans typos, prices, links and phone numbers into animated scenes. Toggle Smart AI cleanup, use Re-scan flyer anytime, and review wording, colours or artwork crop below.'],
+            ['#remix-tools', 'Arrange motion layers', 'Detect separate artwork and text regions on your flyer, adjust their bounds, and choose rise, slide, reveal, zoom or still motion for each layer.'],
+            ['#flyer-build', 'Generate and refresh preview', 'Build a live preview without saving anything yet. After editing scenes, colours, layers or headlines, generate again to verify the update.'],
+            ['.flyer-proof', 'Inspect, download or apply', 'View the proof at Full size, replay animated GIFs, download a copy, or apply directly with Use as main and Use on mobile. Applying an Automatic banner also pre-fills empty campaign titles and sponsor links.'],
+            ['#flyer-studio > details > summary', 'Explore all 12 placements', 'Browse every ad space across the homepage, sections, stories, search, podcast page and popup. Each card shows exact dimensions and live counts — click one to target that slot.', 'ads-slots'],
+            ['#campaign-create [name=title]', 'Name the campaign', 'Use the advertiser and dates so your team can find this booking later. Automatic banner pre-fills this automatically when left blank.'],
+            ['#campaign-create .ed-type-switch', 'Choose the format type', 'Select Image / GIF for static or Flyer Studio banners, Entrance effect to animate the entire banner on view, or HTML / AdSense for custom ad snippets.'],
+            ['#ad-image-url', 'Upload or link main artwork', 'Upload directly to Cloudflare R2 or paste an image URL. Uploading here also loads the file into Flyer Studio and recommends the best placement.'],
+            ['#ad-mobile-url', 'Add optional mobile artwork', 'Upload or paste a dedicated 320 × 100 or 300 × 250 banner when fine print on a wide desktop banner would be hard to read on phones.'],
+            ['#preview-mobile', 'Preview a narrow screen', 'Switch the live preview to a 320 px mobile frame and check that the logo, offer and contact details stay sharp.'],
+            ['#ad-link-url', 'Verify the sponsor link', 'Paste the full destination URL. Applying an Automatic banner fills this automatically when a website or WhatsApp number is recognised.'],
+            ['#campaign-create .nr-form-row-2:has([name=position])', 'Choose slot and priority', 'Match the placement to your artwork and set its Priority. Shared slots rotate one campaign per page load, favouring higher priority earlier.'],
+            ['#campaign-create .nr-form-row-2:has([name=starts_at])', 'Schedule your flight window', 'Set optional Start and End times in UTC (Lagos is one hour ahead) so campaigns go live and stop automatically on schedule.'],
+            ['#campaign-create label:has([name=hold])', 'Hold for approval or publish', 'Tick Save paused for approval to stage a campaign before sign-off, or leave it unticked and click Save campaign to publish live without reloading.'],
+            ['[data-async-zone="ads-campaigns"] .nr-card-head', 'Manage live campaigns', 'Review clicks, impressions, CTR and delivery state for every campaign below. Edit details in a modal, pause or activate slots, or delete expired ads — all reload-free.']
         ],
         media_library: [
             ['#media-dropzone', 'Upload media', 'Choose files or drop them here. Check you have permission to publish each image.'],
@@ -787,6 +796,8 @@
         const originalTab = document.querySelector('.ed-insp-tab.is-active,.nr-subtab.is-active');
         const wasOpen = inspector?.classList.contains('is-mobile-open');
         const previousScroll = inspector?.scrollTop;
+        const adsSlotsDetails = page === 'manage_ads' ? document.querySelector('#flyer-studio > details') : null;
+        const wasAdsSlotsOpen = Boolean(adsSlotsDetails?.open);
         const steps = guides[page].filter(([selector,,,pane]) => pane ? document.querySelector(selector) : visible(selector));
         // Use existing tab handlers. Never trigger a form, source scan or publishing action.
         function reveal(pane) {
@@ -800,6 +811,8 @@
             } else if (pane && page === 'ai_newsroom') {
                 const tab = document.querySelector('.nr-subtab[data-tab="' + pane + '"]');
                 if (tab && !tab.classList.contains('is-active')) tab.click();
+            } else if (adsSlotsDetails) {
+                adsSlotsDetails.open = pane === 'ads-slots' ? true : wasAdsSlotsOpen;
             }
         }
         if (!steps.length) return;
@@ -935,6 +948,7 @@
             cancelAnimationFrame(frame);
             observer.disconnect();
             if (originalTab && !originalTab.classList.contains('is-active')) originalTab.click();
+            if (adsSlotsDetails) adsSlotsDetails.open = wasAdsSlotsOpen;
             if (inspector) {
                 inspector.classList.toggle('is-mobile-open', wasOpen);
                 inspector.scrollTop = previousScroll;

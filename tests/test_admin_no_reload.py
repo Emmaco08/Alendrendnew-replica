@@ -132,7 +132,7 @@ def test_studio_async_engine_assets_present_and_versioned(auth_client):
     resp = auth_client.get('/admin/articles')
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert 'studio.js?v=6' in html
+    assert 'studio.js?v=7' in html
     assert 'studio.css?v=6' in html
     assert 'id="nr-async-bar"' in html
     assert 'data-async-zone="topbar-actions"' in html

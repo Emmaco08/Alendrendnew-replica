@@ -190,3 +190,33 @@ def test_render_story_handles_long_heading_single_scene_and_light_custom_panel()
         assert ImageChops.difference(first, mid).getbbox()
         # Persistent contact strip (y=300..360) stays pixel-identical
         assert first.crop((0, 300, 1080, 360)).tobytes() == mid.crop((0, 300, 1080, 360)).tobytes()
+
+
+def test_manage_ads_tour_covers_all_features():
+    from pathlib import Path
+    studio_js = (Path(__file__).resolve().parents[1] / 'app/static/js/studio.js').read_text(encoding='utf-8')
+    block = studio_js.split('manage_ads: [', 1)[1].split('media_library: [', 1)[0]
+    for required_token in (
+        '[data-async-zone="ads-kpi"] .nr-kpi-grid',
+        '.nr-topbar form[action*="activate"] button',
+        '#flyer-source',
+        '#flyer-layout',
+        '#flyer-size',
+        '#story-tools',
+        '#remix-tools',
+        '#flyer-build',
+        '.flyer-proof',
+        '#flyer-studio > details > summary',
+        'ads-slots',
+        '#campaign-create .ed-type-switch',
+        '#ad-image-url',
+        '#ad-mobile-url',
+        '#preview-mobile',
+        '#ad-link-url',
+        '[name=position]',
+        '[name=starts_at]',
+        '[name=hold]',
+        '[data-async-zone="ads-campaigns"] .nr-card-head',
+    ):
+        assert required_token in block, f'Missing {required_token} in manage_ads page tour'
+

@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='audio-v2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/desk.css', v='desk-ai-v22') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css', v='6') }}">
-    <script defer src="{{ url_for('static', filename='js/studio.js', v='6') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/studio.js', v='7') }}"></script>
     <meta name="studio-csrf" content="{{ csrf_token() }}">
 </head>
 <body data-studio-page="{{ request.endpoint.split('.')[-1] }}" data-tour="{{ 'yes' if show_page_tour else 'no' }}">
