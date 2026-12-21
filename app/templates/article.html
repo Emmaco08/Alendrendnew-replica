@@ -21,11 +21,16 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="{{ article.featured_image_alt or article.display_title }}">
 
-<meta property="article:published_time" content="{{ article.published_at.isoformat() if article.published_at else '' }}">
-<meta property="article:modified_time" content="{{ article.updated_at.isoformat() if article.updated_at else '' }}">
+<meta property="article:published_time" content="{{ article.published_at|iso_utc if article.published_at else '' }}">
+<meta property="article:modified_time" content="{{ (article.updated_at or article.published_at)|iso_utc if (article.updated_at or article.published_at) else '' }}">
 <meta property="article:author" content="{{ site_url }}/author/{{ article.author.id }}">
 {% if article.category %}
 <meta property="article:section" content="{{ article.category.name }}">
+{% endif %}
+{% if article.public_tags %}
+{% for _tag in article.public_tags[:6] %}
+<meta property="article:tag" content="{{ _tag }}">
+{% endfor %}
 {% endif %}
 
 <meta name="twitter:card" content="summary_large_image">
@@ -35,6 +40,7 @@
 <meta name="twitter:image" content="{{ _og_card_url }}">
 <meta name="twitter:image:alt" content="{{ article.featured_image_alt or article.display_title }}">
 
+{%- set _art_video = article.primary_video_url -%}
 <script type="application/ld+json">
 {
     "@context": "https://schema.org",
@@ -42,18 +48,44 @@
     "@id": {{ (canonical ~ '#report')|tojson }},
     "url": {{ canonical|tojson }},
     "isAccessibleForFree": true,
+    "isPartOf": {"@id": {{ (site_url ~ '/#website') | tojson }}},
     {% if article.ai_summary %}"abstract": {{ article.ai_summary|tojson }},{% endif %}
     {% if article.public_tags %}"keywords": {{ article.public_tags|tojson }},{% endif %}
-    "headline": {{ article.display_title | tojson }},
+    "headline": {{ article.display_title[:110] | tojson }},
     "description": {{ article.get_excerpt(200) | tojson }},
+    "wordCount": {{ article.get_word_count() }},
+    "thumbnailUrl": {{ (article.featured_image or _og_card_url) | tojson }},
     "image": [{{ _og_card_url | tojson }}{% if article.featured_image %}, {{ article.featured_image | tojson }}{% endif %}],
-    "datePublished": {{ (article.published_at.isoformat() if article.published_at else '') | tojson }},
-    "dateModified": {{ ((article.updated_at or article.published_at).isoformat() if article.updated_at or article.published_at else '') | tojson }},
+    "datePublished": {{ (article.published_at|iso_utc if article.published_at else '') | tojson }},
+    "dateModified": {{ ((article.updated_at or article.published_at)|iso_utc if article.updated_at or article.published_at else '') | tojson }},
     "articleSection": {{ (article.category.name if article.category else 'News') | tojson }},
     "inLanguage": "en",
+    "speakable": {
+        "@type": "SpeakableSpecification",
+        "cssSelector": [".bbc-article-headline", ".bbc-article-standfirst", ".bbc-highlights-lead", ".bbc-highlights-list"]
+    },
+    {% if enable_audio_briefing %}
+    "audio": {
+        "@type": "AudioObject",
+        "name": {{ ('Listen: ' ~ article.display_title) | tojson }},
+        "encodingFormat": "audio/mpeg",
+        "contentUrl": {{ (site_url ~ '/api/audio/article/' ~ article.slug) | tojson }}
+    },
+    {% endif %}
+    {% if _art_video %}
+    "video": {
+        "@type": "VideoObject",
+        "name": {{ article.display_title | tojson }},
+        "description": {{ article.get_excerpt(180) | tojson }},
+        "thumbnailUrl": {{ (article.featured_image or _og_card_url) | tojson }},
+        "uploadDate": {{ (article.published_at|iso_utc if article.published_at else '') | tojson }},
+        "embedUrl": {{ _art_video | tojson }}
+    },
+    {% endif %}
     "author": {
         "@type": "Person",
         "name": {{ article.author.name | tojson }},
+        "jobTitle": {{ article.author.get_role_display() | tojson }},
         "url": {{ (site_url ~ '/author/' ~ article.author.id) | tojson }}
     },
     "publisher": {
@@ -63,12 +95,14 @@
         "url": {{ site_url | tojson }},
         "logo": {
             "@type": "ImageObject",
-            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }}
+            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }},
+            "width": 180,
+            "height": 180
         }
     },
     "mainEntityOfPage": {
         "@type": "WebPage",
-        "@id": {{ (site_url ~ request.path) | tojson }}
+        "@id": {{ canonical | tojson }}
     }
 }
 </script>
@@ -79,8 +113,8 @@
     "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}}{% if article.category %},
         {"@type": "ListItem", "position": 2, "name": {{ article.category.name | tojson }}, "item": {{ (site_url ~ '/category/' ~ article.category.slug) | tojson }}},
-        {"@type": "ListItem", "position": 3, "name": {{ article.display_title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% else %},
-        {"@type": "ListItem", "position": 2, "name": {{ article.display_title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% endif %}
+        {"@type": "ListItem", "position": 3, "name": {{ article.display_title[:80] | tojson }}, "item": {{ canonical | tojson }}}{% else %},
+        {"@type": "ListItem", "position": 2, "name": {{ article.display_title[:80] | tojson }}, "item": {{ canonical | tojson }}}{% endif %}
     ]
 }
 </script>

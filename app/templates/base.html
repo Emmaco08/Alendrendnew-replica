@@ -13,6 +13,16 @@
     </script>
     {% endif %}
 
+    {% if google_site_verification %}
+    <meta name="google-site-verification" content="{{ google_site_verification }}">
+    {% endif %}
+    {% if bing_site_verification %}
+    <meta name="msvalidate.01" content="{{ bing_site_verification }}">
+    {% endif %}
+    {% if yandex_site_verification %}
+    <meta name="yandex-verification" content="{{ yandex_site_verification }}">
+    {% endif %}
+
     {% set private_page = request.blueprint in ('account', 'auth') or request.endpoint in ('main.search','main.unsubscribe') %}
     {% set canonical = site_url ~ request.path ~ (('?page=' ~ page) if page is defined and page > 1 and not private_page else '') %}
     {% block seo %}
@@ -50,20 +60,34 @@
         "@context": "https://schema.org",
         "@type": "NewsMediaOrganization",
         "@id": {{ (site_url ~ '/#publisher') | tojson }},
-        "publishingPrinciples": {{ (site_url ~ '/editorial-policy') | tojson }},
-        "correctionsPolicy": {{ (site_url ~ '/corrections') | tojson }},
-        "sameAs": {{ social_links | map(attribute='url') | list | tojson }},
         "name": {{ site_name | tojson }},
+        "alternateName": ["PSG News", "PSG World Media"],
+        "description": {{ site_description | tojson }},
         "url": {{ site_url | tojson }},
+        "publishingPrinciples": {{ (site_url ~ '/editorial-policy') | tojson }},
+        "ethicsPolicy": {{ (site_url ~ '/editorial-policy') | tojson }},
+        "correctionsPolicy": {{ (site_url ~ '/corrections') | tojson }},
+        "masthead": {{ (site_url ~ '/about-us') | tojson }},
+        "actionableFeedbackPolicy": {{ (site_url ~ '/contact') | tojson }},
+        "foundingLocation": {
+            "@type": "Place",
+            "name": {{ site_office | tojson }}
+        },
+        "areaServed": ["NG", "Africa", "Worldwide"],
+        "sameAs": {{ social_links | map(attribute='url') | list | tojson }},
         "logo": {
             "@type": "ImageObject",
-            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }}
+            "url": {{ (site_url ~ '/static/images/apple-touch-icon.png') | tojson }},
+            "width": 180,
+            "height": 180
         },
         "contactPoint": {
             "@type": "ContactPoint",
             "telephone": {{ site_phone_primary | tojson }},
             "email": {{ site_email | tojson }},
-            "contactType": "editorial"
+            "contactType": "editorial",
+            "areaServed": ["NG", "Africa", "Worldwide"],
+            "availableLanguage": ["English"]
         }
     }
     </script>
@@ -75,6 +99,7 @@
         "publisher": {"@id": {{ (site_url ~ '/#publisher') | tojson }}},
         "name": {{ site_name | tojson }},
         "url": {{ site_url | tojson }},
+        "inLanguage": "en",
         "potentialAction": {
             "@type": "SearchAction",
             "target": {{ (site_url ~ '/search?q={search_term_string}') | tojson }},
@@ -95,8 +120,13 @@
     {% endif %}
     <title>{% block title %}{{ site_name }}{% endblock %}{% if page is defined and page > 1 %} – Page {{ page }}{% endif %} | {{ site_name }}</title>
 
-    <!-- Canonical URL -->
-    <link rel="alternate" type="application/rss+xml" title="{{ site_name }}" href="{{ site_url }}/feed.xml">
+    <!-- Canonical, Feed, Hreflang & AI Guide Discovery -->
+    <link rel="alternate" type="application/rss+xml" title="{{ site_name }} RSS Feed" href="{{ site_url }}/feed.xml">
+    <link rel="alternate" type="text/plain" title="{{ site_name }} LLMs Guide" href="{{ site_url }}/llms.txt">
+    {% if not private_page %}
+    <link rel="alternate" hreflang="en" href="{{ canonical }}">
+    <link rel="alternate" hreflang="x-default" href="{{ canonical }}">
+    {% endif %}
     <link rel="canonical" href="{{ canonical }}">
 
 

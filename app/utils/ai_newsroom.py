@@ -3881,7 +3881,9 @@ def _persist_generated_story(
     db.session.commit()
     if auto_publish:
         from app.utils.ttl_cache import ttl_invalidate
+        from app.utils.seo_helper import ping_indexnow_for_article
         ttl_invalidate("breaking_strip")
+        ping_indexnow_for_article(article.slug)
 
     return {
         "id": article.id,

@@ -47,6 +47,21 @@
     ]
 }
 </script>
+{% set _section_list = ([lead] if lead else []) + (grid_articles[:11] if grid_articles is defined and grid_articles else []) %}
+{% if _section_list %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    "name": {{ (category.name ~ ' latest stories') | tojson }},
+    "itemListElement": [
+        {% for item in _section_list %}
+        {"@type": "ListItem", "position": {{ loop.index }}, "name": {{ item.display_title | tojson }}, "url": {{ (site_url ~ '/article/' ~ item.slug) | tojson }}}{{ "," if not loop.last }}
+        {% endfor %}
+    ]
+}
+</script>
+{% endif %}
 {% endblock %}
 
 {% block content %}

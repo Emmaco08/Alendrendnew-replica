@@ -1801,6 +1801,8 @@ def site_settings():
             'social_tiktok', 'social_linkedin', 'social_whatsapp_channel', 'social_telegram',
             'breaking_alert_text', 'breaking_alert_url',
             'ads_txt_content', 'google_analytics_id', 'og_card_style', 'footer_note',
+            # Search Engine Verification & IndexNow
+            'google_site_verification', 'bing_site_verification', 'yandex_site_verification', 'indexnow_key',
             # Brevo & Subscribe Popup non-secret settings
             'brevo_sender_email', 'brevo_sender_name', 'brevo_reply_to', 'brevo_list_id',
             'google_client_id',
@@ -1827,6 +1829,17 @@ def site_settings():
             elif sk in request.form and request.form.get(sk, '').strip():
                 updates[sk] = request.form.get(sk, '').strip()
 
+        from app.utils.seo_helper import (
+            DEFAULT_INDEXNOW_KEY,
+            normalize_indexnow_key,
+            normalize_verification_token,
+        )
+        for vk in ('google_site_verification', 'bing_site_verification', 'yandex_site_verification'):
+            if vk in updates:
+                updates[vk] = normalize_verification_token(updates[vk])
+        if 'indexnow_key' in updates:
+            updates['indexnow_key'] = normalize_indexnow_key(updates['indexnow_key']) or DEFAULT_INDEXNOW_KEY
+
         # Clamp subscribe popup delay between 8 and 180 seconds
         if 'subscribe_popup_delay_sec' in updates:
             try:
@@ -1842,7 +1855,7 @@ def site_settings():
             updates[tk] = '1' if request.form.get(tk) == 'on' else '0'
 
         SiteSetting.set_many(updates)
-        log_activity(current_user.id, 'updated_settings', 'settings', 0, 'Updated site settings, email & auth channels')
+        log_activity(current_user.id, 'updated_settings', 'settings', 0, 'Updated site settings, SEO verification & auth channels')
         flash('Site settings updated live across the entire website!', 'success')
         return redirect(url_for('admin.site_settings'))
 
@@ -1861,6 +1874,33 @@ def site_settings():
         google_secret_db_set=google_secret_db_set,
         google_id_effective=google_id_effective,
     )
+
+
+@admin_bp.route('/settings/ping-indexnow', methods=['POST'])
+@login_required
+@admin_required
+def ping_indexnow():
+    """Submit homepage, audio hub, and latest 20 published stories to IndexNow (Bing, Yandex, Naver, Seznam)."""
+    from app.models.setting import SiteSetting
+    from app.utils.seo_helper import DEFAULT_INDEXNOW_KEY, normalize_indexnow_key, submit_indexnow_urls
+
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
+    key = normalize_indexnow_key(settings.get('indexnow_key') or DEFAULT_INDEXNOW_KEY)
+    latest = (
+        Article.query
+        .with_entities(Article.slug)
+        .filter_by(status='published')
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(20)
+        .all()
+    )
+    urls = [f'{site_url}/', f'{site_url}/audio', f'{site_url}/news-sitemap.xml'] + [
+        f'{site_url}/article/{row.slug}' for row in latest
+    ]
+    ok, _code, msg = submit_indexnow_urls(urls, site_url=site_url, key=key, timeout=6.0)
+    flash(msg, 'success' if ok else 'error')
+    return redirect(url_for('admin.site_settings'))
 
 
 @admin_bp.route('/settings/test-brevo', methods=['POST'])

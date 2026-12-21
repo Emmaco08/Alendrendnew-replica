@@ -160,6 +160,8 @@ def create_app(config_name=None):
         'api.api_audio_voices': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
         'main.news_feed': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
         'main.llms_txt': ('public, max-age=300', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
+        'main.llms_full_txt': ('public, max-age=300', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
+        'main.indexnow_key_file': ('public, max-age=3600', 'public, s-maxage=86400, stale-while-revalidate=86400', 'public, s-maxage=86400, stale-while-revalidate=86400'),
         'main.sitemap': ('public, max-age=300, must-revalidate', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
         'main.news_sitemap': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
         'main.robots': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
@@ -180,6 +182,8 @@ def create_app(config_name=None):
     @app.after_request
     def apply_cache_and_security_headers(response):
         is_logged_in = '_user_id' in session
+        if request.blueprint in ('admin', 'account', 'auth', 'api'):
+            response.headers.setdefault('X-Robots-Tag', 'noindex, nofollow')
         if request.blueprint in ('admin', 'account', 'auth') or (
             request.blueprint in ('main', 'api') and is_logged_in
         ):
@@ -369,6 +373,9 @@ def create_app(config_name=None):
             'breaking_alert_text': settings.get('breaking_alert_text', '').strip(),
             'breaking_alert_url': settings.get('breaking_alert_url', '').strip(),
             'google_analytics_id': settings.get('google_analytics_id', '').strip(),
+            'google_site_verification': settings.get('google_site_verification', '').strip(),
+            'bing_site_verification': settings.get('bing_site_verification', '').strip(),
+            'yandex_site_verification': settings.get('yandex_site_verification', '').strip(),
             'footer_note': settings.get('footer_note', '').strip(),
             'categories': cats,
             'current_year': now.year,
@@ -389,6 +396,7 @@ def create_app(config_name=None):
 
     # Template filters
     from app.utils.helpers import format_datetime, time_ago, make_excerpt, strip_html, reading_time
+    from app.utils.seo_helper import format_iso_utc
     from app.utils.audio_narrator import (
         VOICE_CATALOG,
         DEFAULT_VOICE_ID,
@@ -404,6 +412,7 @@ def create_app(config_name=None):
     app.template_filter('excerpt')(make_excerpt)
     app.template_filter('striptags')(strip_html)
     app.template_filter('reading_time')(reading_time)
+    app.template_filter('iso_utc')(format_iso_utc)
     app.template_filter('audio_seconds')(lambda art: estimate_audio_duration(art, mode='full'))
     app.template_filter('audio_duration')(lambda art: format_duration(estimate_audio_duration(art, mode='full')))
     app.template_filter('fmt_duration')(format_duration)

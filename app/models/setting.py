@@ -42,6 +42,10 @@ DEFAULT_SETTINGS = {
     'show_article_follow_card': '1',
     'ads_txt_content': '# PSG Global Media (psgglobalmedia.com.ng) authorized digital sellers\n# Add your Google AdSense publisher line below once issued.',
     'google_analytics_id': '',
+    'google_site_verification': '',
+    'bing_site_verification': '',
+    'yandex_site_verification': '',
+    'indexnow_key': '9f4c2a8e1d7b6035a9e2c4f8b1d0e7c3',
     'og_card_style': 'auto',
     'footer_note': 'Independent journalism covering Nigeria, Africa, and the world.',
 

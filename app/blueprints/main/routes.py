@@ -725,55 +725,129 @@ def topic(topic_slug):
 
 @main_bp.route('/robots.txt')
 def robots():
-    """Robots.txt file."""
+    """Search, News & AI-crawler friendly robots.txt (SEO + AEO + GEO)."""
     from flask import make_response
     from app.models.setting import SiteSetting
     settings = SiteSetting.get_all()
     site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
-    robots_txt = f"""User-agent: *
+    robots_txt = f"""# PSG Global Media — Search, News & AI Discovery Policy
+# AI / LLM Guide: {site_url}/llms.txt
+# Full AI Digest: {site_url}/llms-full.txt
+
+User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /auth/
+Disallow: /account/
+Disallow: /api/
+Disallow: /search
 
-User-agent: GPTBot
-Disallow: /
+# Explicitly welcome major search, news, and AI answer/citation crawlers
+User-agent: Googlebot
+Allow: /
 
-User-agent: ClaudeBot
-Disallow: /
+User-agent: Googlebot-News
+Allow: /
 
 User-agent: Google-Extended
-Disallow: /
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: BraveBot
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Meta-ExternalAgent
+Allow: /
 
 Sitemap: {site_url}/sitemap.xml
 Sitemap: {site_url}/news-sitemap.xml
 """
     response = make_response(robots_txt)
-    response.headers['Content-Type'] = 'text/plain'
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
     return response
 
 
 @main_bp.route('/sitemap.xml')
 def sitemap():
-    """Generate XML sitemap."""
+    """Generate comprehensive XML sitemap (pages, categories, topics, authors, audio & newest-first articles with images)."""
     from flask import make_response
+    from sqlalchemy import func
     from app.models.article import Article
     from app.models.setting import SiteSetting
+    from app.models.user import User
+    from app.utils.seo_helper import format_iso_utc
+
     settings = SiteSetting.get_all()
     site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
 
-    pages = []
-    pages.append({
+    articles = (
+        Article.query
+        .with_entities(
+            Article.slug,
+            Article.title,
+            Article.featured_image,
+            Article.updated_at,
+            Article.published_at,
+            Article.category_id,
+        )
+        .filter_by(status='published')
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .all()
+    )
+
+    latest_mod = ''
+    cat_latest: dict[int, str] = {}
+    for row in articles:
+        mod_dt = row.updated_at or row.published_at
+        mod_iso = format_iso_utc(mod_dt)
+        if mod_iso and not latest_mod:
+            latest_mod = mod_iso
+        if row.category_id and mod_iso and row.category_id not in cat_latest:
+            cat_latest[row.category_id] = mod_iso
+
+    pages = [{
         'loc': f'{site_url}/',
         'changefreq': 'hourly',
-        'priority': '1.0'
-    })
+        'priority': '1.0',
+        'lastmod': latest_mod,
+    }]
 
-    categories = Category.query.filter_by(is_active=True).all()
+    categories = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
     for cat in categories:
         pages.append({
             'loc': f'{site_url}/category/{cat.slug}',
-            'changefreq': 'daily',
-            'priority': '0.7'
+            'changefreq': 'hourly',
+            'priority': '0.8',
+            'lastmod': cat_latest.get(cat.id, latest_mod),
         })
 
     from app.utils.topics import TOPIC_BY_SLUG
@@ -781,29 +855,59 @@ def sitemap():
         pages.append({
             'loc': f'{site_url}/topic/{t_slug}',
             'changefreq': 'daily',
-            'priority': '0.65'
+            'priority': '0.65',
+            'lastmod': latest_mod,
         })
 
-    for path in ('about-us', 'contact', 'editorial-policy', 'corrections', 'subscribe'):
-        pages.append({'loc': f'{site_url}/{path}', 'changefreq': 'monthly', 'priority': '0.5'})
     if settings.get('enable_audio_briefing', '1') == '1':
-        pages.append({'loc': f'{site_url}/audio', 'changefreq': 'hourly', 'priority': '0.7'})
-    articles = Article.query.with_entities(Article.slug, Article.updated_at, Article.published_at).filter_by(status='published').all()
+        pages.append({
+            'loc': f'{site_url}/audio',
+            'changefreq': 'hourly',
+            'priority': '0.75',
+            'lastmod': latest_mod,
+        })
+
+    for path in ('about-us', 'contact', 'editorial-policy', 'corrections', 'advertise', 'subscribe'):
+        pages.append({'loc': f'{site_url}/{path}', 'changefreq': 'monthly', 'priority': '0.5'})
+
+    # Active journalist profile pages (strong E-E-A-T discovery signal)
+    author_ids = (
+        Article.query
+        .with_entities(Article.author_id, func.max(Article.published_at))
+        .filter(Article.status == 'published', Article.author_id.isnot(None))
+        .group_by(Article.author_id)
+        .all()
+    )
+    active_uids = {uid for uid, _ in author_ids}
+    if active_uids:
+        valid_authors = {u.id for u in User.query.with_entities(User.id).filter(User.id.in_(active_uids)).all()}
+        for uid, last_pub in author_ids:
+            if uid in valid_authors:
+                pages.append({
+                    'loc': f'{site_url}/author/{uid}',
+                    'changefreq': 'weekly',
+                    'priority': '0.55',
+                    'lastmod': format_iso_utc(last_pub),
+                })
+
     for article in articles:
-        lastmod = ''
         modified = article.updated_at or article.published_at
-        if modified:
-            lastmod = modified.date().isoformat()
+        lastmod = format_iso_utc(modified)
+        img = (article.featured_image or '').strip()
+        if img and not img.startswith(('http://', 'https://')):
+            img = f"{site_url}/{img.lstrip('/')}"
         pages.append({
             'loc': f'{site_url}/article/{article.slug}',
             'changefreq': 'weekly',
-            'priority': '0.8',
-            'lastmod': lastmod
+            'priority': '0.85',
+            'lastmod': lastmod,
+            'image': img,
+            'image_title': (article.title or '')[:160],
         })
 
     sitemap_xml = render_template('sitemap.xml', pages=pages)
     response = make_response(sitemap_xml)
-    response.headers['Content-Type'] = 'application/xml'
+    response.headers['Content-Type'] = 'application/xml; charset=utf-8'
     return response
 
 
@@ -989,13 +1093,14 @@ def author(user_id):
 
 @main_bp.route('/news-sitemap.xml')
 def news_sitemap():
-    """Google News sitemap: only articles from the last 48 hours."""
+    """Google News sitemap: articles published within the last 48 hours with keywords & hero images."""
     from flask import make_response
     from datetime import timedelta
     from app.models.setting import SiteSetting
     since = datetime.now(timezone.utc) - timedelta(days=2)
     articles = (
         Article.query
+        .options(joinedload(Article.category))
         .filter(Article.status == 'published')
         .filter(Article.published_at >= since)
         .order_by(Article.published_at.desc(), Article.id.desc())
@@ -1006,50 +1111,142 @@ def news_sitemap():
     site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
     xml = render_template('news_sitemap.xml', articles=articles, site_url=site_url)
     response = make_response(xml)
-    response.headers['Content-Type'] = 'application/xml'
+    response.headers['Content-Type'] = 'application/xml; charset=utf-8'
     return response
 
 
 @main_bp.route('/llms.txt')
 def llms_txt():
-    """Plain-text site guide for AI crawlers (no ranking guarantee)."""
+    """Structured llmstxt.org guide for AI answer engines and LLM citation crawlers (AEO + GEO)."""
     from flask import make_response
     from app.models.setting import SiteSetting
+    from app.utils.seo_helper import format_iso_utc
+    from app.utils.topics import HOMEPAGE_EXPLORE_TOPICS
+
     settings = SiteSetting.get_all()
     site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
     site_name = settings.get('site_name') or current_app.config.get('SITE_NAME', 'PSG Global Media')
+    site_domain = settings.get('custom_domain') or 'psgglobalmedia.com.ng'
+    office = settings.get('office_address') or 'Lagos, Nigeria'
     description = (
         settings.get('site_description')
         or current_app.config.get('SITE_DESCRIPTION')
-        or 'Your trusted source for breaking news and in-depth analysis'
+        or 'Authoritative breaking news, politics, business, entertainment, sports, and global coverage from Nigeria and around the world.'
     )
     categories = Category.query.filter_by(is_active=True).order_by(Category.name).all()
+    stories = _latest_reports(20)
     lines = [
         f'# {site_name}',
         '',
         f'> {description}',
         '',
-        '## Categories',
+        '## Publisher Authority & Citation Guidelines',
+        '',
+        f'- **Publisher:** {site_name} ({site_domain})',
+        f'- **Bureau:** {office} — covering Nigeria, Africa, and international affairs',
+        f'- **Preferred Citation:** Cite as `{site_name}` with the canonical article URL on `{site_url}`.',
+        f'- **Full Machine-Readable Digest:** [{site_name} Full AI Digest ({site_url}/llms-full.txt)]({site_url}/llms-full.txt)',
+        f'- **RSS 2.0 Feed:** [RSS Feed]({site_url}/feed.xml)',
+        f'- **XML Sitemaps:** [Main Sitemap]({site_url}/sitemap.xml) | [Google News Sitemap (48h)]({site_url}/news-sitemap.xml)',
+        '',
+        '## News Desks & Categories',
         '',
     ]
     for cat in categories:
-        lines.append(f'- [{cat.name}]({site_url}/category/{cat.slug})')
-    lines.extend(['', '## Recent reporting', ''])
-    for story in _latest_reports(12):
-        lines.append(f'- [{story.title}]({site_url}/article/{story.slug})')
+        desc_part = f': {cat.description}' if cat.description else ''
+        lines.append(f'- [{cat.name}]({site_url}/category/{cat.slug}){desc_part}')
+
+    if HOMEPAGE_EXPLORE_TOPICS:
+        lines.extend(['', '## Core Topic Hubs', ''])
+        for topic_item in HOMEPAGE_EXPLORE_TOPICS:
+            lines.append(f'- [{topic_item["name"]}]({site_url}/topic/{topic_item["slug"]})')
+
+    lines.extend(['', '## Recent Reporting', ''])
+    for story in stories:
+        date_str = format_iso_utc(story.published_at)[:10] if story.published_at else ''
+        cat_label = story.category.name if story.category else 'News'
+        summary = story.get_excerpt(160).replace('\n', ' ').strip()
+        meta = f' ({cat_label}, {date_str})' if date_str else f' ({cat_label})'
+        lines.append(f'- [{story.display_title}]({site_url}/article/{story.slug}){meta}: {summary}')
+
     lines += [
         '',
-        '## Key pages',
-        f'- [RSS]({site_url}/feed.xml)',
+        '## Key Editorial & Trust Pages',
         '',
         f'- [Home]({site_url}/)',
-        f'- [About Us]({site_url}/about-us)',
-        f'- [Editorial Policy]({site_url}/editorial-policy)',
-        f'- [Corrections]({site_url}/corrections)',
-        f'- [Contact]({site_url}/contact)',
+        f'- [PSG Audio & Daily News Podcasts]({site_url}/audio)',
+        f'- [About Us & Masthead]({site_url}/about-us)',
+        f'- [Editorial Policy & Standards]({site_url}/editorial-policy)',
+        f'- [Corrections Policy]({site_url}/corrections)',
+        f'- [Contact the Newsroom]({site_url}/contact)',
+        f'- [Newsletter & Daily Briefings]({site_url}/subscribe)',
+        f'- [RSS]({site_url}/feed.xml)',
         '',
     ]
     response = make_response('\n'.join(lines))
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+    return response
+
+
+@main_bp.route('/llms-full.txt')
+def llms_full_txt():
+    """Full Markdown newsroom digest for AI search, answer engines, and generative grounding (GEO/AEO)."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.seo_helper import format_iso_utc
+
+    settings = SiteSetting.get_all()
+    site_url = (settings.get('site_url') or current_app.config.get('SITE_URL', 'https://www.psgglobalmedia.com.ng')).rstrip('/')
+    site_name = settings.get('site_name') or current_app.config.get('SITE_NAME', 'PSG Global Media')
+    description = settings.get('site_description') or current_app.config.get('SITE_DESCRIPTION', '')
+    stories = _latest_reports(25)
+
+    lines = [
+        f'# {site_name} — Full Latest Reporting Digest',
+        '',
+        f'> {description}',
+        f'> Canonical site: {site_url} | Editorial Standards: {site_url}/editorial-policy | Corrections: {site_url}/corrections',
+        '',
+    ]
+    for idx, story in enumerate(stories, 1):
+        cat_name = story.category.name if story.category else 'News'
+        author_name = story.author.name if story.author else site_name
+        pub_iso = format_iso_utc(story.published_at)
+        glance = story.clean_at_a_glance
+        lines.extend([
+            f'## {idx}. {story.display_title}',
+            f'- **URL:** {site_url}/article/{story.slug}',
+            f'- **Section:** {cat_name} | **Byline:** {author_name} | **Published:** {pub_iso}',
+            '',
+        ])
+        lead_sum = glance.get('summary') or story.get_excerpt(280)
+        if lead_sum:
+            lines.append(lead_sum.strip())
+            lines.append('')
+        bullets = glance.get('bullets') or []
+        if bullets:
+            lines.append('**Key Points:**')
+            for b in bullets[:4]:
+                lines.append(f'- {b}')
+            lines.append('')
+
+    response = make_response('\n'.join(lines))
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+    return response
+
+
+@main_bp.route('/<string:key>.txt')
+def indexnow_key_file(key):
+    """Serve the configured IndexNow verification key file at /<indexnow_key>.txt for Bing, Yandex & partners."""
+    from flask import make_response
+    from app.models.setting import SiteSetting
+    from app.utils.seo_helper import DEFAULT_INDEXNOW_KEY, normalize_indexnow_key
+
+    settings = SiteSetting.get_all()
+    configured = normalize_indexnow_key(settings.get('indexnow_key') or DEFAULT_INDEXNOW_KEY)
+    if not configured or key != configured:
+        abort(404)
+    response = make_response(configured + '\n')
     response.headers['Content-Type'] = 'text/plain; charset=utf-8'
     return response
 
@@ -1328,8 +1525,14 @@ def og_site_image():
 
 
 def _latest_reports(limit):
-    return (Article.query.filter(Article.status == 'published', Article.published_at <= datetime.now(timezone.utc))
-            .order_by(Article.published_at.desc(), Article.id.desc()).limit(limit).all())
+    return (
+        Article.query
+        .options(joinedload(Article.category), joinedload(Article.author), defer(Article.searchable_text))
+        .filter(Article.status == 'published', Article.published_at <= datetime.now(timezone.utc))
+        .order_by(Article.published_at.desc(), Article.id.desc())
+        .limit(limit)
+        .all()
+    )
 
 
 @main_bp.route('/feed.xml')
@@ -1340,5 +1543,7 @@ def news_feed():
     def rss_date(value):
         return format_datetime(value if value.tzinfo else value.replace(tzinfo=timezone.utc))
 
-    xml = render_template('rss.xml', stories=_latest_reports(30), rss_date=rss_date)
-    return Response(xml, mimetype='application/rss+xml', headers={'Cache-Control': 'public, max-age=180'})
+    stories = _latest_reports(30)
+    last_build_date = rss_date(stories[0].published_at) if stories and stories[0].published_at else rss_date(datetime.now(timezone.utc))
+    xml = render_template('rss.xml', stories=stories, rss_date=rss_date, last_build_date=last_build_date)
+    return Response(xml, mimetype='application/rss+xml; charset=utf-8', headers={'Cache-Control': 'public, max-age=180'})

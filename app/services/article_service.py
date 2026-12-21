@@ -29,6 +29,8 @@ def publish_article(article, user):
     db.session.add(revision)
     db.session.commit()
     ttl_invalidate('breaking_strip')
+    from app.utils.seo_helper import ping_indexnow_for_article
+    ping_indexnow_for_article(article.slug)
 
     return article
 

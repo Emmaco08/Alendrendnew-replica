@@ -316,19 +316,35 @@ class Article(db.Model):
             return text[:length].rsplit(' ', 1)[0] + '...'
         return text.strip() or self.display_subtitle or ''
     
-    def get_reading_time(self):
-        """Calculate reading time."""
-        word_count = 0
+    def get_word_count(self):
+        """Return total editorial word count across title, subtitle, and public content blocks."""
+        word_count = len((self.title or '').split()) + len((self.subtitle or '').split())
         if self.content_blocks:
-            for block in self.content_blocks:
-                if block.get('type') in ('paragraph', 'text', 'heading'):
-                    word_count += len(block.get('content', '').split())
-                elif block.get('type') == 'list':
+            for block in self.public_content_blocks:
+                btype = block.get('type', '')
+                if btype in ('paragraph', 'text', 'heading', 'pullquote'):
+                    word_count += len((block.get('content') or '').split())
+                elif btype == 'quote':
+                    word_count += len((block.get('text') or '').split())
+                elif btype == 'list':
                     items = block.get('items', [])
                     if isinstance(items, list):
                         for item in items:
                             if isinstance(item, str):
                                 word_count += len(item.split())
+        return word_count
+
+    @property
+    def primary_video_url(self):
+        """Return the first valid embedded video URL in content_blocks, if any."""
+        for block in self.public_content_blocks:
+            if block.get('type') == 'video' and block.get('url'):
+                return str(block.get('url')).strip()
+        return ''
+
+    def get_reading_time(self):
+        """Calculate reading time."""
+        word_count = self.get_word_count()
         minutes = max(1, (word_count + 100) // 200)
         return f'{minutes} min read'
     

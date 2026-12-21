@@ -335,6 +335,46 @@
         </div>
     </section>
 
+    <!-- Search Engines, AEO & IndexNow -->
+    <section class="nr-card nr-settings-section" id="seo-discovery-settings">
+        <div class="nr-card-head">
+            <h2>Search engines, AEO &amp; IndexNow</h2>
+            <span class="nr-badge nr-badge--published">SEO · AEO · GEO Ready</span>
+        </div>
+        <div class="nr-card-body nr-form-grid">
+            <div class="nr-field">
+                <label class="nr-label" for="google_site_verification">Google Search Console Verification Code</label>
+                <input type="text" id="google_site_verification" name="google_site_verification" class="nr-input" value="{{ settings.google_site_verification }}" placeholder="Paste token or full &lt;meta name=&quot;google-site-verification&quot; ...&gt;">
+                <span class="nr-help">From Google Search Console &rarr; HTML tag method. You can paste either the raw token or full meta tag.</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="bing_site_verification">Bing Webmaster Tools Verification Code</label>
+                <input type="text" id="bing_site_verification" name="bing_site_verification" class="nr-input" value="{{ settings.bing_site_verification }}" placeholder="Paste token or full &lt;meta name=&quot;msvalidate.01&quot; ...&gt;">
+                <span class="nr-help">From Bing Webmaster Tools &rarr; HTML Meta Tag (<code>msvalidate.01</code>).</span>
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="yandex_site_verification">Yandex Webmaster Verification Code (Optional)</label>
+                <input type="text" id="yandex_site_verification" name="yandex_site_verification" class="nr-input" value="{{ settings.yandex_site_verification }}" placeholder="Optional yandex-verification token">
+            </div>
+            <div class="nr-field">
+                <label class="nr-label" for="indexnow_key">IndexNow Instant Indexing Key (Bing / Yandex)</label>
+                <input type="text" id="indexnow_key" name="indexnow_key" class="nr-input" value="{{ settings.indexnow_key }}" placeholder="9f4c2a8e1d7b6035a9e2c4f8b1d0e7c3">
+                <span class="nr-help">Auto-hosted at <a href="{{ site_url }}/{{ settings.indexnow_key }}.txt" target="_blank" rel="noopener">/{{ settings.indexnow_key }}.txt</a> and pinged automatically on publish.</span>
+            </div>
+            <div class="nr-field nr-field--full">
+                <label class="nr-label">Live Search, News &amp; AI Crawler Endpoints</label>
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem 1rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:0.75rem 0.9rem;font-size:0.84rem;">
+                    <a href="{{ url_for('main.robots') }}" target="_blank" rel="noopener">/robots.txt</a>
+                    <a href="{{ url_for('main.sitemap') }}" target="_blank" rel="noopener">/sitemap.xml</a>
+                    <a href="{{ url_for('main.news_sitemap') }}" target="_blank" rel="noopener">/news-sitemap.xml</a>
+                    <a href="{{ url_for('main.news_feed') }}" target="_blank" rel="noopener">/feed.xml (RSS)</a>
+                    <a href="{{ url_for('main.llms_txt') }}" target="_blank" rel="noopener">/llms.txt</a>
+                    <a href="{{ url_for('main.llms_full_txt') }}" target="_blank" rel="noopener">/llms-full.txt</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- Monetization & Analytics -->
     <section class="nr-card nr-settings-section">
         <div class="nr-card-head">
@@ -385,6 +425,19 @@
         <button type="submit" class="nr-btn nr-btn--primary">Save All Site Settings</button>
     </div>
 </form>
+
+<!-- 1-Click IndexNow Instant Indexing Ping -->
+<section class="nr-card nr-settings-section" style="margin-top:1.25rem;">
+    <div class="nr-card-head">
+        <h2>Instant Search Indexing (IndexNow)</h2>
+        <span class="nr-muted-note">Notifies Bing, Yandex, Naver, Seznam &amp; Yep of your latest 20 live reports immediately</span>
+    </div>
+    <form method="POST" action="{{ url_for('admin.ping_indexnow') }}" class="nr-card-body" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="nr-help" style="margin:0;">Key file live at <code>{{ site_url }}/{{ settings.indexnow_key }}.txt</code></span>
+        <button type="submit" class="nr-btn nr-btn--primary" style="height:40px;">Ping IndexNow Now</button>
+    </form>
+</section>
 
 <!-- 1-Click Brevo Live Delivery Tester (Separate Form so Save Changes isn't mixed) -->
 <section class="nr-card nr-settings-section" style="margin-top:1.25rem;">
