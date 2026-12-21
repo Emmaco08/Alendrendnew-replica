@@ -1,6 +1,6 @@
-<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=2) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=3) }}">
 <section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
-    <header><h2>Flyer studio</h2><p>Separate a flyer into visual layers, adjust the motion and export a new size.</p></header>
+    <header><h2>Flyer studio</h2><p>Upload a flyer to create a 1080 × 360 animated banner. Check the wording, then download or use it in a campaign.</p></header>
     <div class="flyer-work">
         <div class="flyer-settings">
             <label>Original flyer<input id="flyer-source" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
@@ -8,14 +8,43 @@
             <div id="flyer-matches" hidden><strong>Recommended placements</strong><p></p><div></div></div>
             <label>Ad size<select id="flyer-size" class="nr-select">
                 {% for size, (w,h) in sizes.items() %}
-                    <option value="{{ size }}">{{ w }} × {{ h }} · {{ {'970x250':'Billboard','728x90':'Leaderboard','300x600':'Half page','600x338':'In story','300x250':'Rectangle','320x100':'Mobile banner','600x600':'Square','540x960':'Portrait'}[size] }}</option>
+                    <option value="{{ size }}" {% if size=="1080x360" %}selected{% endif %}>{{ w }} × {{ h }} · {{ {'1080x360':'Wide animated banner','970x250':'Billboard','728x90':'Leaderboard','300x600':'Half page','600x338':'In story','300x250':'Rectangle','320x100':'Mobile banner','600x600':'Square','540x960':'Portrait'}[size] }}</option>
                 {% endfor %}
             </select></label>
             <div class="flyer-pair">
-                <label>Design<select id="flyer-layout" class="nr-select"><option value="layers">Layered remix</option><option value="fit">Full artwork</option><option value="poster">Add headline</option></select></label>
+                <label>Design<select id="flyer-layout" class="nr-select"><option value="story">Automatic banner</option><option value="layers">Layered remix</option><option value="fit">Full artwork</option><option value="poster">Add headline</option></select></label>
                 <label>Output<select id="flyer-output" class="nr-select"><option value="webp">Still · WebP</option><option value="gif" selected>Animated GIF</option></select></label>
             </div>
-            <div id="remix-tools">
+            <div id="story-tools">
+                <strong>Automatic banner</strong>
+                <p id="story-progress" role="status">English text recognition runs on your device. Use a clear original for the best results.</p>
+                <div id="story-editor" hidden>
+                    <p>Check spelling, prices and contact numbers against the original. Recognition can miss small or decorative text.</p>
+                    <details>
+                        <summary>Brand and contact strip</summary>
+                        <label>Brand<input class="nr-input" id="story-brand" placeholder="Use original logo if detected" maxlength="80"></label>
+                        <label>Call to action<input class="nr-input" id="story-action" maxlength="24"></label>
+                        <label>Website or email<input class="nr-input" id="story-site" maxlength="100"></label>
+                        <label>Phone numbers · one per line<textarea class="nr-input" rows="3" id="story-phones"></textarea></label>
+                    </details>
+                    <details><summary>Animated scenes</summary>
+                        <p>Each scene has a heading and one point per line. Long lists continue on a new scene.</p>
+                        <div id="story-scenes"></div>
+                        <button type="button" id="story-add" class="nr-btn">+ Add scene</button>
+                    </details>
+                    <details><summary>Artwork and colours</summary>
+                        <div id="story-palette">
+                        {% for key in ['Panel','Accent','Detail'] %}<label>{{ key }}<input type="color"></label>{% endfor %}
+                        </div>
+                        <div id="story-original"><img alt="Original flyer"><span></span></div>
+                        <div id="story-crop">
+                        {% for edge in ['Left','Top','Right','Bottom'] %}<label>{{ edge }} %<input type="number" min="0" max="100" step=".1" class="nr-input"></label>{% endfor %}
+                        </div>
+                    </details>
+                    <details><summary>All recognised text</summary><p id="story-uncertain"></p><p id="story-raw"></p></details>
+                </div>
+            </div>
+            <div id="remix-tools" hidden>
                 <strong>Motion layers</strong>
                 <p id="layer-note" role="status">Choose a flyer to detect groups of text, artwork and branding.</p>
                 <div id="layer-controls" hidden>
@@ -52,7 +81,11 @@
                 <img id="flyer-result" hidden alt="Campaign artwork preview">
             </div>
             <p id="flyer-status" role="status">The original flyer stays intact.</p>
+            <dialog id="story-full" aria-label="Full size campaign preview">
+                <button type="button" class="nr-btn">Close preview ×</button><img alt="Animated campaign preview" />
+            </dialog>
             <div id="flyer-actions" hidden>
+                <button class="nr-btn" type="button" id="flyer-enlarge">Full size</button>
                 <button class="nr-btn nr-btn--primary" type="button" data-apply="main">Use as main</button>
                 <button class="nr-btn" type="button" data-apply="mobile">Use on mobile</button>
                 <a class="nr-btn" id="flyer-save" download>Download</a>
@@ -69,4 +102,5 @@
     </div></details>
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=2) }}"></script>
+<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=1) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=3) }}"></script>

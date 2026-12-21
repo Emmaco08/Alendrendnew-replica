@@ -305,3 +305,6 @@ html[data-theme=dark] .bbc-related-card-desk {color:#ff909b!important}
     @keyframes brief-route {from {stroke-dashoffset:500} to {stroke-dashoffset:0}}
     @keyframes brief-arrive {from {opacity:0;transform:translateY(9px)}}
 }
+
+.bbc-ad-wrapper:has(.story-banner.active) {max-width:1080px!important}
+.bbc-ad-band .bbc-ad-slide.ad-slide-link.story-banner img {max-height:360px!important}

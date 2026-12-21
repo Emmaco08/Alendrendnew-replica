@@ -1260,3 +1260,47 @@ def test_detect_and_recompose_layers(client):
     assert send('gif', regions*3).status_code == 400
     regions[0]['box'][0] = -1
     assert send('gif', regions).status_code == 400
+
+
+def test_automatic_banner_uses_source_details_and_preserves_contact_strip(client):
+    import json
+    from PIL import ImageDraw, ImageChops
+    sign_in(client)
+    art = Image.new('RGB', (540, 810), 'white')
+    draw = ImageDraw.Draw(art)
+    draw.rectangle((30, 100, 510, 400), fill='#050b60')
+    draw.rectangle((140, 190, 490, 230), fill='#ffb516')
+    stream = io.BytesIO()
+    art.save(stream, 'PNG')
+
+    def submit(**fields):
+        return client.post('/admin/ads/artwork', data={
+            'layout': 'story', 'size': '1080x360', 'file': (io.BytesIO(stream.getvalue()), 'event.png'), **fields})
+
+    copy = ['Academy', 'Training', 'Design', 'Finance', 'Apply now', 'example.org',
+            '08012345678', '07012345678', '12 River Street']
+    lines = [dict(text=t, box=[0.1, y, .7, y+.02], confidence=94)
+             for t,y in zip(copy,[.04,.22,.58,.61,.67,.70,.76,.83,.90])]
+    script = submit(output='analyse', lines=json.dumps(lines)).json
+    assert script['brand'] == 'Academy'
+    assert script['action'] == 'Apply now'
+    assert script['site'] == 'example.org'
+    assert script['phones'] == copy[6:8]
+    assert script['pages'][0]['items'] == ['Design', 'Finance']
+    assert script['pages'][1]['items'] == ['12 River Street']
+    assert script['palette'][0] != script['palette'][1]
+    assert script['hero'][1] < .22 < script['hero'][3] < .58
+    script['pages'][1]['items'] = ['A corrected address']
+    reply = submit(output='gif', story=json.dumps(script))
+    assert reply.status_code == 200 and reply.cache_control.no_store
+    assert reply.mimetype == 'image/gif'
+    with Image.open(io.BytesIO(reply.data)) as gif:
+        assert gif.size == (1080,360)
+        first = gif.convert('RGB')
+        assert gif.info['duration'] >= 4000
+        gif.seek(gif.n_frames//2)
+        second = gif.convert('RGB')
+        assert ImageChops.difference(first, second).getbbox()
+        assert first.crop((0,300,1080,360)).tobytes() == second.crop((0,300,1080,360)).tobytes()
+    for changes in ({'palette':['red']}, {'hero':[-1,0,1,1]}, {'pages':[]}, {'phones':42}):
+        assert submit(output='gif', story=json.dumps(dict(script,**changes))).status_code == 400

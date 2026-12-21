@@ -126,7 +126,7 @@
 
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v11') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='7') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='8') }}">
     <script defer src="{{ url_for('static', filename='js/reader.js', v='4') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
@@ -227,6 +227,6 @@
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 
-    {% if not no_ads %}<script defer src="{{ url_for('static', filename='js/placements.js', v=1) }}"></script>{% endif %}
+    {% if not no_ads %}<script defer src="{{ url_for('static', filename='js/placements.js', v=2) }}"></script>{% endif %}
 </body>
 </html>

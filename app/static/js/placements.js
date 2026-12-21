@@ -30,7 +30,8 @@
         });
         const slides = [...slot.querySelectorAll('.bbc-ad-slide[data-ad-id]')];
         const dots = [...slot.querySelectorAll('.bbc-ad-dot')];
-        const state = {html, slides, index:0, popup, select(index) {
+        const state = {html, slides, index:0, popup, elapsed:0, select(index) {
+            state.elapsed = 0;
             state.index = index;
             slides.forEach((el,i) => el.classList.toggle('active', i === index));
             dots.forEach((dot,i) => dot.classList.toggle('active', i === index));
@@ -42,6 +43,8 @@
             const image = slide.querySelector('img');
             if (!image) continue;
             const fit = () => {
+                const wide = image.naturalWidth === 1080 && image.naturalHeight === 360;
+                slide.classList.toggle('story-banner', wide);
                 const vertical = image.naturalHeight > image.naturalWidth;
                 slide.classList.toggle('portrait-creative', vertical);
                 if (vertical) slide.style.setProperty('--creative','url(' + JSON.stringify(image.currentSrc) + ')');
@@ -77,6 +80,9 @@
         if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         for (const [slot, state] of active) {
             if (state.popup || state.slides.length < 2 || slot.matches(':hover,:focus-within')) continue;
+            // Give multi-scene banners time to show the whole offer.
+            const slide = state.slides[state.index];
+            if (slide.classList.contains('story-banner') && (state.elapsed += 5) < 30) continue;
             state.select((state.index + 1) % state.slides.length);
         }
     }, 5000);

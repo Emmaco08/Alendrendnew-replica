@@ -20,7 +20,7 @@ SLOTS = {
     'popup': ('Popup · once per session', 540, 960),
 }
 SIZES = {f'{w}x{h}': (w, h) for _, w, h in SLOTS.values()}
-SIZES.update({'320x100': (320, 100), '600x600': (600, 600)})
+SIZES.update({'1080x360': (1080, 360), '320x100': (320, 100), '600x600': (600, 600)})
 FONTS = Path(__file__).resolve().parents[1] / 'static' / 'fonts'
 
 

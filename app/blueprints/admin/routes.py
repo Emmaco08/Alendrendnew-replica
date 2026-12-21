@@ -1291,13 +1291,26 @@ def ad_artwork():
     animated = request.form.get('output') == 'gif'
     size = request.form.get('size', '')
     try:
-        if request.form.get('output') == 'detect':
+        if request.form.get('layout') == 'story':
+            from app.utils.ad_artwork import read_art
+            from app.utils.ad_story import analyse, render_story
+            art = read_art(flyer.stream)
+            if request.form.get('output') == 'analyse':
+                result = analyse(art, request.form.get('lines', '[]'))
+                return jsonify(result), 200, {'Cache-Control': 'private, no-store'}
+            if size != '1080x360' or not animated:
+                raise ValueError('Choose animated GIF at 1080 × 360 for automatic layout.')
+            data = render_story(art, request.form.get('story'))
+        elif request.form.get('output') == 'detect':
             from app.utils.ad_artwork import read_art
             from app.utils.flyer_layers import detect_layers
             return jsonify(layers=detect_layers(read_art(flyer.stream)))
-        data = render_flyer(flyer.stream, size, request.form.get('layout'),
-                            request.form.get('headline', '').strip(), request.form.get('cta', '').strip(), animated,
-                            request.form.get('layers'))
+        else:
+            data = render_flyer(flyer.stream, size, request.form.get('layout'),
+                                request.form.get('headline', '').strip(), request.form.get('cta', '').strip(), animated,
+                                request.form.get('layers'))
+    except (KeyError, AttributeError, TypeError, RecursionError, OverflowError):
+        return jsonify(error='Check the artwork and recognised details.'), 400
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     ext = 'gif' if animated else 'webp'

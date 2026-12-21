@@ -32,8 +32,22 @@
         clearPreview();
         if (source) show(source);
     });
+    const story = window.automaticBanner(send, clearPreview);
+    function syncLayout() {
+        const automatic = layout.value === 'story';
+        get('story-tools').hidden = !automatic;
+        get('remix-tools').hidden = layout.value !== 'layers';
+        get('flyer-copy').hidden = layout.value !== 'poster';
+        output.disabled = automatic;
+        if (automatic) {
+            size.value = '1080x360';
+            output.value = 'gif';
+        }
+    }
+    syncLayout();
     function recommend(image, updateList = true) {
-        const ratio = image.naturalWidth / image.naturalHeight;
+        const wide = layout.value === 'story';
+        const ratio = wide ? 3 : image.naturalWidth / image.naturalHeight;
         const score = button => {
             const [w,h] = button.dataset.size.split('x').map(Number);
             // Prefer less crowded rotations.
@@ -42,8 +56,9 @@
         };
         const best = [...slots].sort((a,b) => score(a)-score(b)).slice(0,3);
         if (!updateList) return best[0];
-        matches.querySelector('p').textContent = image.naturalWidth + ' × ' + image.naturalHeight +
-            ' · Ranked by shape and live campaigns. Choose a placement to set the ad size.';
+        matches.querySelector('p').textContent = (wide ? '1080 × 360' : image.naturalWidth + ' × ' + image.naturalHeight) +
+            (wide ? ' · Ranked by banner shape and current campaigns.' :
+                ' · Ranked by shape and live campaigns. Choose a placement to set the ad size.');
         matches.querySelector('div').replaceChildren(...best.map(node => node.cloneNode(true)));
         matches.hidden = false;
         return best[0];
@@ -52,8 +67,9 @@
         if (!button) return;
         if (!automatic) placementChosen = true;
         position.value = button.dataset.slot;
-        size.value = button.dataset.size;
+        if (layout.value !== 'story') size.value = button.dataset.size;
         studio.querySelectorAll('[data-slot]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.slot === position.value)));
+        if (layout.value === 'story' && (result || build.disabled)) return;
         clearPreview();
         if (source) show(source);
         status.textContent = 'Selected ' + button.querySelector('b').textContent + '. Generate a preview, then apply it below.';
@@ -63,6 +79,7 @@
     window.prepareFlyer = file => {
         if (!file) return;
         clearPreview();
+        story.reset();
         source = file;
         matches.hidden = true;
         if (file.size > 4000000) {
@@ -70,17 +87,24 @@
             source = null;
             return;
         }
-        layers.detect(file);
+        if (layout.value === 'layers') layers.detect(file);
         preview.onload = () => {
             preview.onload = null;
             const best = recommend(preview);
-            const selected = placementChosen ? slots.find(b => b.dataset.slot === position.value) : best;
+            const selected = placementChosen || layout.value === 'story' ? slots.find(b => b.dataset.slot === position.value) : best;
             choose(selected, true);
+            if (layout.value === 'story') createAutomaticBanner();
         };
         preview.onerror = () => { status.textContent = 'This file could not be displayed.'; };
         show(file);
     };
     get('flyer-source').onchange = e => window.prepareFlyer(e.target.files[0]);
+    const full = get('story-full');
+    get('flyer-enlarge').onclick = () => {
+        full.querySelector('img').src = objectURL;
+        full.showModal();
+    };
+    full.querySelector('button').onclick = () => full.close();
     const raw = get('ad-live-preview-img'), pick = get('recommend-slot');
     raw.onload = () => {
         const best = recommend(raw, !source);
@@ -90,10 +114,15 @@
     };
     raw.onerror = () => pick.hidden = true;
     studio.querySelectorAll('.flyer-settings > label select, .flyer-pair select, #flyer-copy input').forEach(el => el.addEventListener('input', () => {
-        get('remix-tools').hidden = layout.value !== 'layers';
-        get('flyer-copy').hidden = layout.value !== 'poster';
+        if (el === size && layout.value === 'story' && size.value !== '1080x360') layout.value = 'fit';
+        if (el === layout && layout.value === 'layers' && source) layers.detect(source);
+        syncLayout();
         clearPreview();
-        if (source) show(source);
+        if (source) {
+            preview.onload = () => { preview.onload=null; recommend(preview); };
+            show(source);
+        }
+        if (source && layout.value === 'story') createAutomaticBanner();
         const [w,h] = size.value.split('x').map(Number);
         if (layout.value === 'fit' && w/h > 2) {
             status.textContent = 'For a tall flyer, choose “Add headline” to make the offer readable in a wide banner.';
@@ -108,6 +137,16 @@
         }
         return response;
     }
+    async function createAutomaticBanner() {
+        const file = source;
+        status.textContent = 'Reading the original flyer…';
+        build.disabled = true;
+        const ok = await story.scan(file);
+        if (file !== source || layout.value !== 'story') return;
+        build.disabled = false;
+        if (ok) build.click();
+        else status.textContent = 'Review the details before generating your banner.';
+    }
     build.onclick = async () => {
         if (!source) {
             status.textContent = 'Choose an original flyer first.';
@@ -119,6 +158,9 @@
         build.disabled = true;
         status.textContent = 'Preparing artwork…';
         const data = new FormData();
+        if (layout.value === 'story') {
+            data.append('story', JSON.stringify(story.read()));
+        }
         if (layout.value === 'layers') {
             const regions = layers.read();
             if (regions.length < 2 || (output.value === 'gif' && regions.every(r => r.effect === 'still'))) {
