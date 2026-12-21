@@ -416,7 +416,11 @@ def cron_ai_news():
         evening_tick()
     force = request.args.get('force') == '1' and is_admin
     result = run_scheduler_tick(force_scheduled=force, site_origin=request.url_root.rstrip('/'))
-    if (sig_ok or secret_ok) and result.get('action') == 'waiting' and result.get('seconds_remaining', 0) > 60:
+    is_idle_tick = (
+        result.get('action') == 'idle'
+        or (result.get('action') == 'waiting' and result.get('seconds_remaining', 0) > 60)
+    )
+    if (sig_ok or secret_ok) and is_idle_tick:
         from flask import current_app
         from app.models.setting import SiteSetting
         try:
