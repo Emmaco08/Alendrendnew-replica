@@ -42,14 +42,40 @@ _NEWSROOM_CREDIT_RE = re.compile(
     re.I,
 )
 
+# Raw tabloid / wire prefixes (PSG Global Media already displays dedicated BBC Breaking badges)
+_WIRE_HEADLINE_PREFIX_RE = re.compile(
+    r'^\s*(?:'
+    r'[\[(]\s*(?:just\s+in|breaking(?:\s+news)?|watch|video|photos?|updated?|exclusive|developing|flash|alert|trending)\s*[\])]\s*[:\-–—]?\s*'
+    r'|(?:just\s+in|breaking(?:\s+news)?|watch\s+live|watch|video|photos?|updated?|exclusive|developing|flash|alert|trending)\s*[:\-–—]\s*'
+    r')+',
+    re.I,
+)
+
+
+def strip_wire_headline_prefix(title: str | None) -> str:
+    """Remove raw wire/blog prefixes like 'JUST IN:' or 'BREAKING:' without harming real headlines."""
+    raw = (title or '').strip()
+    if not raw:
+        return ''
+    cleaned = _WIRE_HEADLINE_PREFIX_RE.sub('', raw).strip()
+    return cleaned if len(_words(cleaned)) >= 3 else raw
+
+
 # Inline advert / promo / rival-outlet spam glued onto the end of sentences
 _INLINE_JUNK_SPLIT_RE = re.compile(
     r'(?:'
     r'(?:\s*Advertisement){1,3}\s*$'
     r'|\s*Make\s+PUNCH\s+part\s+of\b.*$'
-    r'|\s*Follow\s+(?:The\s+)?(?:Punch|Vanguard|Premium\s+Times|Daily\s+Post|Channels|Guardian|BBC|CNN)\b.*$'
+    r'|\s*We[’\']ve\s+got\s+the\s+edge\.\s*Get\s+real-?time\s+reports?\b.*$'
+    r'|\s*Don[’\']t\s+settle\s+for\s+stale\s+news\b.*$'
+    r'|\s*Join\s+(?:our|us|the\s+)?[A-Za-z0-9\s.&\'’-]{0,45}\s+on\s+(?:WhatsApp|Telegram|Facebook|Twitter|Instagram|TikTok|Google\s+News)\b.*$'
+    r'|\s*Follow\s+(?:The\s+)?(?:Punch|Vanguard|Leadership|Premium\s+Times|Daily\s+Post|Daily\s+Trust|Channels(?:\s*TV)?|Arise(?:\s*News)?|ThisDay|The\s+Nation|Tribune|Nairametrics|BusinessDay|Guardian|Sahara\s+Reporters|BBC|CNN|Al\s+Jazeera|Sky\s+News|DW|Reuters)\b.*$'
     r'|\s*Stay\s+(?:informed|in\s+the\s+know)[\s—–-]+(?:and\s+ahead|fast\.|get\s+instant).*$'
     r'|\s*(?:Read\s+Also|Also\s+Read|Related\s+News|Related\s+Stories|See\s+Also|More\s+on\s+this\s+story)\s*:.*$'
+    r'|\s*All\s+content\s+is\s+Copyrighted\b.*$'
+    r'|\s*(?:Copyright(?:ed)?\s*(?:©|\(c\)|\d{4})|©\s*(?:19|20)\d{2})\b.*$'
+    r'|\s*To\s+view\s+this\s+video\s+please\s+enable\s+JavaScript\b.*$'
+    r'|\s*The\s+post\s+.{4,140}\s+appeared\s+first\s+on\b.*$'
     r'|\s*Photo\s+credit\s*:.*$'
     r'|\s*Image\s+source\s*[,:].*$'
     r'|\s*Kindly\s+share\s+this\s+story\b.*$'
@@ -57,39 +83,92 @@ _INLINE_JUNK_SPLIT_RE = re.compile(
     re.I | re.S,
 )
 
-# Whole paragraphs that are adverts, affiliate spam, newsletter plugs, or other sites' related-link teasers
+# Whole paragraphs that are adverts, affiliate spam, WhatsApp/Telegram plugs,
+# publisher copyright/casino footers, broken JS video fallbacks, or other sites' related-link teasers.
+# Carefully written with multi-word / structural phrases so legitimate journalism mentioning
+# words like "WhatsApp", "donated", "copyright", or "Bet9ja" is NEVER falsely dropped.
 _DROP_PARAGRAPH_RE = re.compile(
     r'(?:'
-    r'^\s*(?:read\s+also|also\s+read|read\s+more|also\s+watch|see\s+also|related\s+(?:news|stories|articles|topics|posts)|'
-    r'more\s+on\s+this\s+story|more\s+from\s+(?:bbc|cnn|punch|vanguard|guardian|channels|sky)|'
+    r'^\s*(?:read\s+also|also\s+read|read\s+more|also\s+watch|watch\s+also|see\s+also|'
+    r'related\s+(?:news|stories|articles|topics|posts)|'
+    r'more\s+on\s+this\s+story|more\s+from\s+(?:bbc|cnn|punch|vanguard|guardian|channels|sky|leadership|premium\s+times|thisday|daily\s+post|nairametrics|arise|al\s+jazeera|dw)|'
     r'share\s+this|subscribe\s+to|sign\s+(?:in|up)\s+(?:to|for)|continue\s+reading|'
     r'advertisement|sponsored\s+content|promoted\s+content|all\s+rights\s+reserved|'
     r'follow\s+us\s+on|read\s+the\s+full\s+story|click\s+here|photo\s+credit|image\s+source|file\s+photo|'
-    r'watch\s+live|listen\s+live|watch\s*:|listen\s*:|live\s+text)\b'
+    r'watch\s+live|listen\s+live|watch\s*:|listen\s*:|live\s+text|'
+    r'for\s+more\s+(?:news|stories|updates),?\s+(?:visit|follow|check|go\s+to)|'
+    r'(?:this\s+(?:article|story|report)\s+)?(?:originally\s+(?:appeared|published)|first\s+published)\s+(?:on|in|by))\b'
+    # Nigerian & global newspaper WhatsApp / Telegram / social / app promo CTAs
+    r'|we[’\']ve\s+got\s+the\s+edge\.\s*get\s+real-?time\s+reports?'
+    r'|don[’\']t\s+settle\s+for\s+stale\s+news'
+    r'|get\s+real-?time\s+reports?\s*,\s*breaking\s+scoops?'
+    r'|delivered\s+straight\s+to\s+your\s+(?:phone|inbox|whatsapp|device)'
+    r'|\bfor\s+24/7\s+(?:news\s+)?updates?\b'
+    r'|\bjoin\s+(?:our|us|the\s+)?[a-z0-9\s.&\'’-]{0,45}\s+on\s+(?:whatsapp|telegram|facebook|twitter|instagram|tiktok|google\s+news)\b'
+    r'|\b(?:join|follow|subscribe\s+to)\s+(?:our|the)?\s*(?:official\s+)?(?:whatsapp|telegram|youtube|facebook|instagram|tiktok)\s+(?:channel|group|community|page|updates?)\b'
+    r'|\bfollow\s+(?:the\s+)?(?:punch|vanguard|leadership|premium\s+times|daily\s+post|daily\s+trust|channels\s*tv|arise\s*news|thisday|the\s+nation|tribune|nairametrics|businessday|guardian|sahara\s+reporters|bbc|cnn|sky\s+news|al\s+jazeera|reuters)\s+(?:news(?:paper)?\s+)?on\s+(?:whatsapp|telegram|facebook|twitter|x|instagram|tiktok|google\s+news)\b'
+    r'|\bclick\s+here\s+to\s+(?:join|follow|subscribe|read|download|watch|sign\s+up)\b'
+    r'|punch\s+news\s+app\b|download\s+(?:our|the)\s+(?:free\s+)?(?:bbc|punch|vanguard|channels|cnn|leadership|guardian|arise|mobile|news)?\s*(?:news\s+)?app\b'
+    r'|download\s+now\s+and\s+never\s+miss\s+a\s+beat'
+    r'|never\s+miss\s+a\s+(?:beat|scoop|breaking\s+news\s+update)\b'
+    # Copyright, rights-reserved, and SEO casino/gambling footer spam
+    r'|\ball\s+content\s+is\s+copyrighted\b'
+    r'|\bcopyright(?:ed)?\s*(?:©|\(c\)|(?:19|20)\d{2})\b'
+    r'|©\s*(?:19|20)\d{2}\b|(?:19|20)\d{2}\s*©'
+    r'|\b(?:polskie\s+kasyno|kasyno\s+online|slot\s+gacor|judi\s+online|non[\s-]?gamstop)\b'
+    r'|(?:online\s+casino\s*\||\|\s*online\s+casino)'
+    r'|\|\s*(?:hausa|yoruba|igbo|terms\s+of\s+use|privacy\s+policy|advertise\s+with\s+us|cookie\s+policy)\s*(?:\||\.|$)'
+    # Video.js / HTML5 player / JavaScript / browser fallback messages
+    r'|to\s+view\s+this\s+video\s+please\s+enable\s+javascript'
+    r'|consider\s+upgrading\s+to\s+a\s+web\s+browser\s+that\s+supports\s+html5\s+video'
+    r'|please\s+enable\s+javascript\s+to\s+(?:view|watch|play|see)\b'
+    r'|your\s+browser\s+does\s+not\s+support\s+(?:the\s+)?(?:video|audio|html5)\b'
+    r'|media\s+playback\s+is\s+unsupported\s+on\s+your\s+device'
+    # Affiliate / forex spam & newsletter / support / syndication plugs
     r'|news\s+flash\s*:\s*nigerians\s+can\s+now\s+earn'
     r'|profitable\s+forex\s*,\s*crypto\s+and\s+binary\s+trading'
     r'|premium\s+domains\s*,\s*monthly\s+salary\s+is\s+no\s+longer\s+enough'
     r'|manage\s+your\s+forex\s*,\s*cryptocurrency\s+and\s+binary\s+options'
-    r'|follow\s+the\s+punch\s+newspaper\s+on\s+whatsapp'
-    r'|join\s+our\s+(?:whatsapp|telegram)\s+channel'
-    r'|punch\s+news\s+app\b|download\s+the\s+(?:bbc|punch|vanguard|channels|cnn)\s+(?:news\s+)?app'
-    r'|download\s+now\s+and\s+never\s+miss\s+a\s+beat'
     r'|bbc\s+is\s+not\s+responsible\s+for\s+the\s+content\s+of\s+external\s+sites'
-    r'|get\s+the\s+latest\s+(?:breaking\s+)?news\s+delivered\s+to\s+your\s+inbox'
-    r'|sign\s+up\s+for\s+(?:our|the)\s+(?:free\s+)?(?:morning|daily|weekly)?\s*newsletter'
+    r'|get\s+the\s+latest\s+(?:breaking\s+)?news\s+delivered\s+(?:straight\s+)?to\s+your\s+(?:inbox|phone|email)'
+    r'|sign\s+up\s+(?:for|to)\s+(?:our|the)\s+(?:free\s+)?(?:[a-z]+\s+){0,3}(?:newsletter|briefing|alerts?)\b'
+    r'|subscribe\s+to\s+(?:our|the)\s+(?:free\s+)?(?:[a-z]+\s+){0,3}(?:newsletter|youtube\s+channel|whatsapp|telegram)\b'
+    r'|(?:support|fund)\s+(?:our\s+)?(?:independent\s+|free\s+|quality\s+)?journalism\b'
+    r'|donate\s+(?:now|today)\s+to\s+(?:support|help|keep)\b'
     r'|you\s+may\s+also\s+(?:like|be\s+interested\s+in)\b'
-    r'|kindly\s+share\s+this\s+story'
-    r'|copyright\s*©|©\s*\d{4}\s+(?:punch|vanguard|bbc|cnn|channels|premium\s+times|thisday|guardian)'
+    r'|kindly\s+share\s+this\s+(?:story|article|post)\b'
+    r'|(?:leave\s+a\s+(?:reply|comment)|comments?\s+(?:are|is)\s+closed|drop\s+your\s+(?:thoughts|comments?)\s+(?:below|in\s+the\s+comment))'
+    r'|\bthe\s+post\s+.{4,140}\s+appeared\s+first\s+on\b'
     r')',
     re.I,
 )
+
+_ALL_RIGHTS_RESERVED_RE = re.compile(r'\ball\s+rights\s+reserved\b', re.I)
+
+
+def is_boilerplate_paragraph(text: str | None) -> bool:
+    """Return True when a paragraph is publisher promo, copyright/casino footer, or player/ad noise."""
+    plain = _plain(text)
+    if not plain:
+        return True
+    if _NEWSROOM_CREDIT_RE.search(plain) or _DROP_PARAGRAPH_RE.search(plain):
+        return True
+    # Catch standalone or footer 'All Rights Reserved' lines anywhere in the paragraph
+    if _ALL_RIGHTS_RESERVED_RE.search(plain):
+        if len(_words(plain)) <= 32 or any(tok in plain.lower() for tok in ('©', '(c)', '|', 'media group', 'newspapers', 'limited', 'ltd', 'published by')):
+            return True
+    # Catch short promo CTA lines ending with '→' (e.g. 'Join ... on WhatsApp →', 'Follow us →')
+    if plain.rstrip().endswith(('→', '»')) and len(_words(plain)) <= 35:
+        if re.search(r'\b(?:join|follow|subscribe|whatsapp|telegram|updates?|scoops?|click|tap|sign\s+up|download|read\s+more)\b', plain, re.I):
+            return True
+    return False
 
 
 _KICKER_ELLIPSIS_RE = re.compile(r'^(?:\.{2,}|…)\s*')
 
 
 def scrub_editorial_paragraph(text: str) -> str:
-    """Strip inline adverts, newsletter plugs, rival-site related links, and broken sub-kickers from prose."""
+    """Strip inline adverts, newsletter/WhatsApp plugs, copyright/casino footers, and broken sub-kickers from prose."""
     cleaned = _plain(text)
     if not cleaned:
         return ''
@@ -99,14 +178,127 @@ def scrub_editorial_paragraph(text: str) -> str:
         if len(_words(stripped_k)) <= 18 or re.search(r'[—–-]\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s*$', stripped_k):
             return ''
         cleaned = stripped_k
-    if _NEWSROOM_CREDIT_RE.search(cleaned) or _DROP_PARAGRAPH_RE.search(cleaned):
-        return ''
-    # Remove glued ad markers like '...Nigeria.”AdvertisementAdvertisement'
+    # Strip glued inline ad markers and promo/copyright tails FIRST so genuine reporting survives intact
     cleaned = re.sub(r'(?<=[.!?…”"\'\)])\s*(?:Advertisement)+(?=\s|$)', '', cleaned, flags=re.I)
     cleaned = _INLINE_JUNK_SPLIT_RE.sub('', cleaned).strip()
-    if not cleaned or _DROP_PARAGRAPH_RE.search(cleaned):
+    if not cleaned or is_boilerplate_paragraph(cleaned):
         return ''
     return cleaned
+
+
+_TAG_NOISE_WORDS = frozenset({
+    # Wire / blog labels
+    'just', 'breaking', 'update', 'updated', 'updates', 'watch', 'video', 'videos',
+    'photo', 'photos', 'picture', 'pictures', 'exclusive', 'developing', 'alert', 'flash',
+    'trending', 'latest', 'news', 'report', 'reports', 'story', 'stories', 'article',
+    'articles', 'review', 'live', 'read', 'more', 'full', 'list', 'details', 'here',
+    # Generic pronouns / determiners / conjunctions / prepositions / adverbs
+    'others', 'other', 'another', 'some', 'many', 'most', 'much', 'several', 'both',
+    'each', 'every', 'either', 'neither', 'such', 'same', 'very', 'also', 'only', 'even',
+    'still', 'already', 'again', 'always', 'never', 'often', 'soon', 'then', 'than',
+    'that', 'this', 'these', 'those', 'their', 'there', 'they', 'them', 'what', 'when',
+    'where', 'which', 'while', 'with', 'without', 'within', 'from', 'into', 'onto',
+    'over', 'under', 'amid', 'amidst', 'after', 'before', 'during', 'since', 'until',
+    'between', 'among', 'through', 'throughout', 'against', 'about', 'around', 'across',
+    'along', 'behind', 'beyond', 'toward', 'towards', 'despite', 'following', 'including',
+    'according', 'however', 'meanwhile', 'further', 'because', 'although', 'though',
+    # Common headline verbs & generic modifiers that appear Title-Cased in Nigerian wires
+    'joint', 'postpone', 'postpones', 'postponed', 'delay', 'delays', 'delayed',
+    'announce', 'announces', 'announced', 'reveal', 'reveals', 'revealed',
+    'say', 'says', 'said', 'tell', 'tells', 'told', 'speak', 'speaks', 'spoke',
+    'urge', 'urges', 'urged', 'call', 'calls', 'called', 'warn', 'warns', 'warned',
+    'vow', 'vows', 'vowed', 'plan', 'plans', 'planned', 'seek', 'seeks', 'sought',
+    'back', 'backs', 'backed', 'slam', 'slams', 'slammed', 'target', 'targets', 'targeted',
+    'lead', 'leads', 'face', 'faces', 'faced', 'move', 'moves', 'moved',
+    'boost', 'boosts', 'boosted', 'struggle', 'struggles', 'rename', 'renames', 'renamed',
+    'introduce', 'introduces', 'introduced', 'confirm', 'confirms', 'confirmed',
+    'deny', 'denies', 'denied', 'reject', 'rejects', 'rejected', 'approve', 'approves', 'approved',
+    'suspend', 'suspends', 'suspended', 'cancel', 'cancels', 'cancelled', 'canceled',
+    'begin', 'begins', 'began', 'start', 'starts', 'started', 'open', 'opens', 'opened',
+    'close', 'closes', 'closed', 'end', 'ends', 'ended', 'launch', 'launches', 'launched',
+    'unveil', 'unveils', 'unveiled', 'deploy', 'deploys', 'deployed', 'meet', 'meets',
+    'visit', 'visits', 'visited', 'host', 'hosts', 'hosted', 'sign', 'signs', 'signed',
+    'order', 'orders', 'ordered', 'probe', 'probes', 'probed', 'blame', 'blames', 'blamed',
+    'accuse', 'accuses', 'accused', 'arrest', 'arrests', 'arrested', 'kill', 'kills', 'killed',
+    'die', 'dies', 'died', 'dead', 'win', 'wins', 'lose', 'loses', 'lost', 'beat', 'beats',
+    'rise', 'rises', 'rose', 'fall', 'falls', 'fell', 'drop', 'drops', 'dropped',
+    'surge', 'surges', 'surged', 'hit', 'hits', 'make', 'makes', 'made', 'take', 'takes', 'took',
+    'give', 'gives', 'gave', 'keep', 'keeps', 'kept', 'hold', 'holds', 'held',
+    'show', 'shows', 'shown', 'come', 'comes', 'came', 'goes', 'went', 'become', 'becomes',
+    'remain', 'remains', 'stay', 'stays', 'join', 'joins', 'joined', 'leave', 'leaves', 'left',
+    'return', 'returns', 'returned', 'resign', 'resigns', 'resigned', 'sack', 'sacks', 'sacked',
+    'name', 'names', 'named', 'pick', 'picks', 'picked', 'must', 'will', 'would', 'could', 'should',
+    'first', 'second', 'third', 'last', 'next', 'high', 'low', 'good', 'best', 'better',
+    'major', 'real', 'time', 'things', 'know', 'official', 'officials', 'public', 'local',
+    'today', 'yesterday', 'tomorrow', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday',
+    'saturday', 'sunday', 'january', 'february', 'march', 'april', 'june', 'july', 'august',
+    'september', 'october', 'november', 'december',
+    # Rival outlet names should never be our topic chips
+    'leadership', 'punch', 'vanguard', 'thisday', 'nairametrics', 'daily post', 'premium times',
+})
+
+
+def sanitize_article_tags(
+    tags,
+    category_name: str = '',
+    title: str = '',
+    max_tags: int = 5,
+) -> list[str]:
+    """
+    Filter noisy wire/verb/stopword chips ('JUST', 'Others', 'Postpone', 'Joint') from topic tags,
+    and gracefully backfill meaningful entities (acronyms, places, desk name) when needed.
+    """
+    cleaned: list[str] = []
+    seen: set[str] = set()
+
+    def _try_add(raw_tag: str) -> None:
+        t = _plain(str(raw_tag or '')).strip('.,:;!?\"\'()[]–—- ')
+        if not t or len(t) < 2 or len(t) > 40:
+            return
+        # Drop pure numbers or single-letter junk
+        if t.isdigit():
+            return
+        low = t.casefold()
+        if low in _TAG_NOISE_WORDS:
+            return
+        # Multi-word tag: skip if every word is noise
+        parts = [p.casefold() for p in _words(t)]
+        if not parts or all(p in _TAG_NOISE_WORDS for p in parts):
+            return
+        if low in seen:
+            return
+        seen.add(low)
+        cleaned.append(t)
+
+    if isinstance(tags, (list, tuple)):
+        for item in tags:
+            _try_add(item)
+            if len(cleaned) >= max_tags:
+                return cleaned[:max_tags]
+
+    # If filtering removed noisy legacy tags (leaving < 2 tags), extract high-signal entities from title
+    if len(cleaned) < 2 and title:
+        clean_t = strip_wire_headline_prefix(title)
+        # 1. All-caps acronyms (ADC, NDC, APM, CBN, INEC, NPFL, OPEC, EFCC, NATO, UN, UK, US)
+        for m in re.finditer(r'\b([A-Z]{2,6})\b', clean_t):
+            tok = m.group(1)
+            if tok.casefold() not in _TAG_NOISE_WORDS and tok not in ('IN', 'ON', 'AT', 'TO', 'BY', 'OF', 'AS', 'IS', 'IT', 'OR', 'AN', 'NO', 'SO', 'UP', 'IF'):
+                _try_add(tok)
+                if len(cleaned) >= max_tags:
+                    break
+        # 2. Clean capitalized proper nouns (excluding noise verbs/modifiers)
+        if len(cleaned) < 3:
+            for w in clean_t.split():
+                tok = w.strip(".,:;!?\"'()[]‘’“”")
+                if len(tok) >= 4 and tok[0].isupper() and not tok.isupper():
+                    _try_add(tok)
+                    if len(cleaned) >= max_tags:
+                        break
+
+    if len(cleaned) < 2 and category_name:
+        _try_add(category_name)
+
+    return cleaned[:max_tags]
 
 
 def clean_editor_block(block):
@@ -147,28 +339,58 @@ def public_story_blocks(blocks):
         if kind == 'paragraph':
             raw_content = block.get('content')
             plain = _plain(raw_content)
-            if _NEWSROOM_CREDIT_RE.search(plain) or _DROP_PARAGRAPH_RE.search(plain):
+            # Strip glued inline advert/promo/copyright tails FIRST so genuine reporting survives intact
+            if isinstance(raw_content, str) and (
+                _INLINE_JUNK_SPLIT_RE.search(plain)
+                or re.search(r'(?<=[.!?…”"\'\)])\s*(?:Advertisement)+(?=\s|$)', plain, flags=re.I)
+            ):
+                stripped = re.sub(r'(?<=[.!?…”"\'\)])\s*(?:Advertisement)+(?=\s|$)', '', raw_content, flags=re.I)
+                stripped = _INLINE_JUNK_SPLIT_RE.sub('', stripped).strip()
+                plain = _plain(stripped)
+                if not plain or is_boilerplate_paragraph(plain):
+                    continue
+                block = dict(block, content=stripped)
+            elif is_boilerplate_paragraph(plain):
                 continue
-        if kind in ('quote', 'pullquote'):
+        elif kind == 'heading':
+            plain = _plain(block.get('content'))
+            if not plain or _PROMO_HEADING_RE.search(plain) or is_boilerplate_paragraph(plain):
+                continue
+        elif kind in ('quote', 'pullquote'):
             text = block.get('text' if kind == 'quote' else 'content')
-            if not _plain(text) or is_quote_placeholder(text):
+            plain = _plain(text)
+            if not plain or is_quote_placeholder(plain) or is_boilerplate_paragraph(plain):
                 continue
             if kind == 'quote' and is_quote_placeholder(block.get('attribution')):
                 block = {k: v for k, v in block.items() if k != 'attribution'}
+        elif kind == 'list' and isinstance(block.get('items'), list):
+            clean_items = [
+                item for item in block['items']
+                if isinstance(item, str) and not is_boilerplate_paragraph(_plain(item))
+            ]
+            if not clean_items:
+                continue
+            if len(clean_items) != len(block['items']):
+                block = dict(block, items=clean_items)
         yield clean_editor_block(block)
 
 
 _SKIP_TAGS = frozenset({'aside', 'footer', 'header', 'nav', 'script', 'style', 'template',
-                       'iframe', 'noscript', 'form', 'svg', 'button', 'dialog', 'figure', 'figcaption'})
+                       'iframe', 'noscript', 'form', 'svg', 'button', 'dialog', 'figure', 'figcaption',
+                       'video', 'audio'})
 _VOID_TAGS = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
                        'meta', 'param', 'source', 'track', 'wbr'})
 _NON_EDITORIAL = re.compile(
     r'(?:^|[\s_-])(?:advert(?:isement)?|adslot|ad-?unit|ad-?box|ad-?wrap|ad-?container|adsbygoogle|dfp|taboola|outbrain|mgid|'
-    r'sponsored|promoted|promo|recommendations|recommended|related|also-?read|read-?also|read-?more|more-?stories|more-?on|'
-    r'see-?also|trending|most-?read|popular-?posts|cookie-?banner|comment-?section|comments|newsletter|subscribe|signup|sign-?up|'
-    r'paywall-?content|paywalled-?content|registration-?wall|whatsapp|telegram|social-?share|share-?bar|share-?buttons|'
-    r'author-?bio|author-?box|post-?tags|tag-?list|topic-?list|breadcrumb|widget|sidebar|inline-?link|links-?list|'
-    r'media-?caption|image-?caption|caption)(?:$|[\s_-])', re.I
+    r'sponsored|promoted|promo|promo-?box|inline-?promo|in-?article-?promo|recommendations|recommended|related|related-?posts|'
+    r'also-?read|read-?also|read-?more|more-?stories|more-?on|see-?also|trending|most-?read|popular-?posts|'
+    r'footer|site-?footer|entry-?footer|article-?footer|copyright|masthead|site-?header|bottom-?bar|disclaimer|'
+    r'cookie|cookie-?banner|consent|gdpr|comment-?section|comments|newsletter|subscribe|signup|sign-?up|'
+    r'paywall|paywall-?content|paywalled-?content|registration-?wall|membership|donate|donation|support-?box|'
+    r'whatsapp|telegram|channel-?promo|cta-?box|cta-?banner|callout|app-?banner|app-?download|mobile-?app|'
+    r'vjs-no-js|video-?js|social-?share|share-?bar|share-?buttons|author-?bio|author-?box|'
+    r'post-?tags|tag-?list|topic-?list|breadcrumb|widget|sidebar|inline-?link|links-?list|'
+    r'media-?caption|image-?caption|caption|after-?content|below-?content)(?:$|[\s_-])', re.I
 )
 _BOILERPLATE = _DROP_PARAGRAPH_RE
 

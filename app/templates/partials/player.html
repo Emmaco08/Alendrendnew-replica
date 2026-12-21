@@ -12,7 +12,7 @@
      data-mode="{{ 'full' if single else 'roundup' }}"
      {% if single %}
      data-slug="{{ article.slug }}"
-     data-title="{{ article.title }}"
+     data-title="{{ article.display_title }}"
      data-category="{{ article.category.name if article.category else 'News' }}"
      data-image="{{ article.featured_image or '' }}"
      {% else %}

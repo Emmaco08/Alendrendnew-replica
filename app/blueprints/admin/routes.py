@@ -355,6 +355,99 @@ def bulk_action():
     return redirect(_safe_admin_back('admin.articles'))
 
 
+@admin_bp.route('/articles/sanitize-existing', methods=['POST'])
+@login_required
+@editor_required
+def sanitize_existing_articles():
+    """
+    Fast pure-Python bulk cleaner for stored articles:
+    permanently removes leaked publisher promos/WhatsApp CTAs, copyright/casino footers,
+    broken JS video fallbacks, raw wire headline prefixes ('JUST IN:', 'BREAKING:'), and
+    low-quality tags ('JUST', 'Others', 'Postpone', 'Joint') while preserving article slugs.
+    """
+    from sqlalchemy.orm import joinedload
+    from app.utils.story_quality import (
+        is_boilerplate_paragraph, public_story_blocks,
+        sanitize_article_tags, strip_wire_headline_prefix,
+    )
+    from app.utils.ttl_cache import ttl_invalidate
+
+    articles = (
+        Article.query
+        .options(joinedload(Article.category))
+        .order_by(Article.id.desc())
+        .limit(400)
+        .all()
+    )
+
+    scanned = 0
+    cleaned_articles = 0
+    blocks_removed = 0
+    titles_cleaned = 0
+    tags_cleaned = 0
+
+    for art in articles:
+        scanned += 1
+        changed = False
+
+        # 1. Strip raw wire prefixes (keep slug unchanged so live URLs never 404)
+        clean_title = strip_wire_headline_prefix(art.title)
+        if clean_title and clean_title != (art.title or ''):
+            art.title = clean_title
+            titles_cleaned += 1
+            changed = True
+
+        # 2. Scrub boilerplate / promo / copyright / casino / JS video blocks
+        raw_blocks = art.content_blocks if isinstance(art.content_blocks, list) else []
+        if raw_blocks:
+            clean_blocks = list(public_story_blocks(raw_blocks))
+            if clean_blocks != raw_blocks and clean_blocks:
+                diff = max(0, len(raw_blocks) - len(clean_blocks))
+                blocks_removed += diff
+                art.content_blocks = clean_blocks
+                changed = True
+
+        # 3. Drop boilerplate subtitle if one leaked in
+        if art.subtitle and is_boilerplate_paragraph(art.subtitle):
+            art.subtitle = None
+            changed = True
+
+        # 4. Sanitize noisy fallback tags (e.g. 'JUST', 'Others', 'Postpone', 'Joint')
+        raw_tags = art.ai_tags if isinstance(art.ai_tags, list) else []
+        if raw_tags:
+            cat_name = art.category.name if art.category else ''
+            clean_tags = sanitize_article_tags(raw_tags, category_name=cat_name, title=art.title or '', max_tags=5)
+            if clean_tags != raw_tags:
+                art.ai_tags = clean_tags
+                tags_cleaned += 1
+                changed = True
+
+        if changed:
+            art.update_searchable_text()
+            cleaned_articles += 1
+
+    if cleaned_articles > 0:
+        db.session.commit()
+        ttl_invalidate()
+        log_activity(
+            current_user.id,
+            'sanitized_articles',
+            'article',
+            None,
+            f'Cleaned {cleaned_articles} story(ies): {blocks_removed} promo/footer block(s) removed, '
+            f'{titles_cleaned} headline prefix(es) stripped, {tags_cleaned} tag set(s) cleaned',
+        )
+
+    return jsonify({
+        'success': True,
+        'scanned': scanned,
+        'cleaned_articles': cleaned_articles,
+        'blocks_removed': blocks_removed,
+        'titles_cleaned': titles_cleaned,
+        'tags_cleaned': tags_cleaned,
+    })
+
+
 @admin_bp.route('/articles/new', methods=['GET', 'POST'])
 @login_required
 def new_article():

@@ -121,6 +121,19 @@ class Article(db.Model):
         return list(public_story_blocks(self.content_blocks))
 
     @property
+    def display_title(self) -> str:
+        from app.utils.story_quality import strip_wire_headline_prefix
+
+        return strip_wire_headline_prefix(self.title)
+
+    @property
+    def public_tags(self) -> list[str]:
+        from app.utils.story_quality import sanitize_article_tags
+
+        cat_name = self.category.name if getattr(self, 'category', None) else ''
+        return sanitize_article_tags(self.ai_tags, category_name=cat_name, title=self.title or '', max_tags=5)
+
+    @property
     def has_video(self) -> bool:
         for b in (self.content_blocks or ()):
             if isinstance(b, dict) and b.get('type') == 'video' and str(b.get('url') or '').strip():

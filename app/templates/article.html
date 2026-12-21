@@ -10,7 +10,7 @@
 {%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug) -%}
 <meta property="og:site_name" content="{{ site_name }}">
 <meta property="og:type" content="article">
-<meta property="og:title" content="{{ article.title }}">
+<meta property="og:title" content="{{ article.display_title }}">
 <meta property="og:description" content="{{ article.get_excerpt(200) }}">
 <meta property="og:url" content="{{ site_url }}{{ request.path }}">
 <meta property="og:locale" content="en_GB">
@@ -19,7 +19,7 @@
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="{{ article.featured_image_alt or article.title }}">
+<meta property="og:image:alt" content="{{ article.featured_image_alt or article.display_title }}">
 
 <meta property="article:published_time" content="{{ article.published_at.isoformat() if article.published_at else '' }}">
 <meta property="article:modified_time" content="{{ article.updated_at.isoformat() if article.updated_at else '' }}">
@@ -29,11 +29,11 @@
 {% endif %}
 
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{ article.title }}">
+<meta name="twitter:title" content="{{ article.display_title }}">
 <meta name="twitter:description" content="{{ article.get_excerpt(200) }}">
 <meta name="twitter:image:src" content="{{ _og_card_url }}">
 <meta name="twitter:image" content="{{ _og_card_url }}">
-<meta name="twitter:image:alt" content="{{ article.featured_image_alt or article.title }}">
+<meta name="twitter:image:alt" content="{{ article.featured_image_alt or article.display_title }}">
 
 <script type="application/ld+json">
 {
@@ -43,8 +43,8 @@
     "url": {{ canonical|tojson }},
     "isAccessibleForFree": true,
     {% if article.ai_summary %}"abstract": {{ article.ai_summary|tojson }},{% endif %}
-    {% if article.ai_tags %}"keywords": {{ article.ai_tags|tojson }},{% endif %}
-    "headline": {{ article.title | tojson }},
+    {% if article.public_tags %}"keywords": {{ article.public_tags|tojson }},{% endif %}
+    "headline": {{ article.display_title | tojson }},
     "description": {{ article.get_excerpt(200) | tojson }},
     "image": [{{ _og_card_url | tojson }}{% if article.featured_image %}, {{ article.featured_image | tojson }}{% endif %}],
     "datePublished": {{ (article.published_at.isoformat() if article.published_at else '') | tojson }},
@@ -79,14 +79,14 @@
     "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Home", "item": {{ (site_url ~ '/') | tojson }}}{% if article.category %},
         {"@type": "ListItem", "position": 2, "name": {{ article.category.name | tojson }}, "item": {{ (site_url ~ '/category/' ~ article.category.slug) | tojson }}},
-        {"@type": "ListItem", "position": 3, "name": {{ article.title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% else %},
-        {"@type": "ListItem", "position": 2, "name": {{ article.title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% endif %}
+        {"@type": "ListItem", "position": 3, "name": {{ article.display_title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% else %},
+        {"@type": "ListItem", "position": 2, "name": {{ article.display_title[:80] | tojson }}, "item": {{ (site_url ~ request.path) | tojson }}}{% endif %}
     ]
 }
 </script>
 {% endblock %}
 
-{% block title %}{{ article.title }}{% endblock %}
+{% block title %}{{ article.display_title }}{% endblock %}
 
 {% block content %}
 {% set liked = article.is_liked_by(current_user) %}
@@ -108,7 +108,7 @@
             <span class="bbc-breaking-badge bbc-breaking-badge--article">Breaking</span>
         </div>
         {% endif %}
-        <h1 class="bbc-article-headline">{{ article.title }}</h1>
+        <h1 class="bbc-article-headline">{{ article.display_title }}</h1>
 
         {% if article.subtitle %}
         <p class="bbc-article-standfirst">{{ article.subtitle }}</p>
@@ -318,12 +318,11 @@
         {% endfor %}
 
         <!-- Exact BBC Monochrome Rectangular Topic Chips -->
-        {% if article.ai_tags and article.ai_tags is iterable and article.ai_tags is not string and article.ai_tags|length > 0 %}
+        {% set display_tags = article.public_tags %}
+        {% if display_tags %}
         <div class="bbc-topic-chips" aria-label="Related topics">
-            {% for tag in article.ai_tags %}
-            {% if tag %}
+            {% for tag in display_tags %}
             <a href="{{ url_for('main.search', q=tag) }}" class="bbc-topic-chip">{{ tag }}</a>
-            {% endif %}
             {% endfor %}
         </div>
         {% endif %}
@@ -468,7 +467,7 @@
 <script>
 const articleCsrf = {{ (csrf_token() if (current_user.is_authenticated or config.get('WTF_CSRF_ENABLED')) else '') | tojson }};
 const articleId = {{ article.id }};
-const articleTitleText = {{ article.title | tojson }};
+const articleTitleText = {{ article.display_title | tojson }};
 window.psgArticleId = articleId;
 window.psgIsAuthenticated = {{ 'true' if current_user.is_authenticated else 'false' }};
 window.psgArticleCsrf = articleCsrf;

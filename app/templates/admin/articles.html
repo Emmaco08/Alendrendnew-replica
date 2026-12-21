@@ -5,6 +5,7 @@
 
 {% block topbar_actions %}
 {% if current_user.role in ('superadmin', 'admin', 'editor') %}
+<button type="button" class="nr-btn nr-btn--dark nr-btn--sm" id="sanitize-stories-btn" onclick="sanitizeExistingStories(this)">Clean Boilerplate</button>
 <a href="{{ url_for('admin.export_articles_csv') }}" class="nr-btn nr-btn--sm">Export CSV ↓</a>
 {% endif %}
 <a href="{{ url_for('admin.new_article') }}" class="nr-btn nr-btn--primary">+ Write New Story</a>
@@ -258,6 +259,51 @@ async function deleteStoryRow(btn) {
         targetRow: btn.closest('tr'),
         isDelete: true,
     });
+}
+
+async function sanitizeExistingStories(btn) {
+    const ok = await window.psgAdminConfirm(
+        'Scrub rival publisher WhatsApp promos, copyright/casino footers, broken JS video notes, raw JUST IN:/BREAKING: headline prefixes, and noisy topic tags across stored stories?',
+        { title: 'Clean story boilerplate & tags?', confirmLabel: 'Clean Now' }
+    );
+    if (!ok) return;
+
+    const endpoint = {{ url_for('admin.sanitize_existing_articles') | tojson }};
+    const csrf = document.querySelector('meta[name="studio-csrf"]')?.content || {{ csrf_token() | tojson }};
+    const origText = btn ? btn.textContent : 'Clean Boilerplate';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Cleaning...';
+    }
+    try {
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Cleanup failed.');
+        if (window.nrToast) {
+            if (data.cleaned_articles > 0) {
+                window.nrToast(
+                    `Cleaned ${data.cleaned_articles} story(ies) — ${data.blocks_removed} footer/promo block(s), ${data.titles_cleaned} prefix(es), ${data.tags_cleaned} tag set(s).`,
+                    'success'
+                );
+            } else {
+                window.nrToast(`Checked ${data.scanned} stories — everything is already clean!`, 'success');
+            }
+        }
+        if (data.cleaned_articles > 0 && typeof window.psgAdminRefresh === 'function') {
+            await window.psgAdminRefresh(window.location.href, { preserveScroll: true });
+        }
+    } catch (err) {
+        if (window.nrToast) window.nrToast(err.message || 'Story cleanup failed.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = origText;
+        }
+    }
 }
 </script>
 {% endblock %}

@@ -36,8 +36,8 @@ from slugify import slugify
 from app.utils.story_quality import (
     EditorialReviewRequired, build_clean_at_a_glance, deduplicate_article_blocks,
     depth_gap, editorial_depth, extract_jsonld_article_body, extract_readable_story,
-    has_enough_source, prepare_ai_blocks, sanitize_polished_blocks,
-    scrub_editorial_paragraph, verify_confirmed_quote,
+    has_enough_source, prepare_ai_blocks, sanitize_article_tags, sanitize_polished_blocks,
+    scrub_editorial_paragraph, strip_wire_headline_prefix, verify_confirmed_quote,
 )
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -132,11 +132,11 @@ def get_nvidia_api_key(settings: dict | None = None) -> str:
 
 
 def _editorial_headline(value: str, source_title: str = "") -> str:
-    """Give a generated headline a sentence-case opening without title-casing it."""
+    """Give a generated headline a sentence-case opening without title-casing it or leaking wire prefixes."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("AI returned an empty or invalid headline.")
-    title = value.strip()
-    source = (source_title or "").strip()
+    title = strip_wire_headline_prefix(value.strip())
+    source = strip_wire_headline_prefix((source_title or "").strip())
     # When the same words occur in the source, prefer its real spelling (e.g.
     # iPhone, Tinubu, BBC). An all-caps wire title is not a casing reference.
     if title.islower() and not source.isupper() and title.casefold() == source.casefold():
@@ -2872,12 +2872,7 @@ def _build_verbatim_fallback_doc(
     else:
         score, placement = 62, "standard"
 
-    tag_words = [
-        w.strip(".,:;!?\"'()[]")
-        for w in headline.split()
-        if len(w.strip(".,:;!?\"'()[]")) >= 4 and w[0].isupper()
-    ]
-    tags = list(dict.fromkeys(tag_words))[:5] or [desk_slug.title(), "News"]
+    tags = sanitize_article_tags([], category_name=desk_slug.title(), title=headline, max_tags=5) or [desk_slug.title()]
 
     return {
         "title": headline,
@@ -3632,7 +3627,12 @@ def _persist_generated_story(
         featured_image_credit=((details.get("_resolved_hero_credit") or source_name) if (hero_img and add_photo_credit) else None),
         ai_summary=glance["summary"][:450] if glance["summary"] else None,
         ai_bullets=glance["bullets"][:3],
-        ai_tags=[str(x).strip() for x in (ai_doc.get("tags") or []) if str(x).strip()][:6],
+        ai_tags=sanitize_article_tags(
+            ai_doc.get("tags") or [],
+            category_name=(cat_obj.name if cat_obj else ""),
+            title=headline,
+            max_tags=5,
+        ),
         status="published" if auto_publish else "draft",
         is_featured=is_featured,
         is_editors_pick=is_editors_pick,
