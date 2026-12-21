@@ -261,7 +261,7 @@ def _build_vision_messages(art: Image.Image, ocr_lines: list[dict[str, Any]]) ->
         for line in ocr_lines[:45] if line.get('text')
     )
     prompt = (
-        'You are an expert commercial ad director reading a promotional flyer to build a 1080x360 animated web banner.\n'
+        'You are an executive creative director reading a promotional flyer to build an agency-grade 1080x360 animated web banner.\n'
         'Read ALL text directly from the image — including stylized display headlines, white/gold text on dark panels, '
         'badges, prices (preserve ₦/NGN/$/% OFF accurately), dates, venues, handles, websites, and Nigerian/international phone numbers.\n'
         'Return STRICT JSON ONLY with this exact schema:\n'
@@ -273,6 +273,8 @@ def _build_vision_messages(art: Image.Image, ocr_lines: list[dict[str, Any]]) ->
         '  "pages": [\n'
         '    {"title": "Punchy scene heading (max 42 chars)", "items": ["concise bullet 1 (max 88 chars)", "concise bullet 2"]}\n'
         '  ],\n'
+        '  "design": "one of: editorial_split | mirror_stage | cinematic_spotlight | swiss_magazine | angled_editorial | bento_cards",\n'
+        '  "palette": ["#panel_hex", "#accent_hex", "#detail_hex"],\n'
         '  "campaign_title": "short internal campaign title combining brand + core offer (max 68 chars)",\n'
         '  "all_text": ["clean line-by-line transcription of all readable text on the flyer"]\n'
         '}\n'
@@ -281,6 +283,8 @@ def _build_vision_messages(art: Image.Image, ocr_lines: list[dict[str, Any]]) ->
         '- NEVER invent details, prices, dates, websites, or phone numbers not visible on the flyer.\n'
         '- Do NOT repeat phone numbers or the primary website inside scene bullets (they already appear on the persistent bottom bar).\n'
         '- Fix obvious OCR errors only when visually confirmed on the flyer.\n'
+        '- DESIGN SELECTION: Pick the best-fitting layout from the 6 advanced templates (luxury/hospitality/finance -> editorial_split or mirror_stage; events/concerts/food -> cinematic_spotlight; tech/SaaS/education/products -> bento_cards or swiss_magazine; retail/promo/automotive -> angled_editorial).\n'
+        '- STRICT ANTI-SLOP COLOR TASTE: NEVER output generic AI-slop colors (no neon purple/indigo #6366f1/#8b5cf6, no electric cyan #00ffff, no acid lime/fluorescent green #045f00/#edf26d, no hot neon pink, no garish highlighter yellow). Choose either a refined low-saturation luxury dark surface (Obsidian #111317, Deep Forest #0e1d17, Midnight Navy #0f1826, Espresso #1b1411, Bordeaux #211015) paired with champagne/warm linen/burnished amber/sage, OR warm archival paper (#f5f2eb / #f2f2ef) paired with deep carbon/pine ink and a restrained editorial accent.\n'
     )
     if ocr_hint:
         prompt += f'\nOptional noisy local OCR hints (verify visually against the image):\n{ocr_hint}\n'
@@ -310,12 +314,13 @@ def _build_director_messages(
         'action': base_script.get('action', ''),
         'site': base_script.get('site', ''),
         'phones': base_script.get('phones', []),
+        'brand_palette': base_script.get('palette', []),
     }
     prompt = (
-        'You are an expert ad copy editor structuring noisy OCR text from a promotional flyer into a crisp 1080x360 animated banner.\n'
+        'You are an executive ad copy & art director structuring noisy OCR text from a promotional flyer into an agency-grade 1080x360 animated banner.\n'
         'Input lines include bounding-box coordinates (x%, y% from top-left) and OCR confidence.\n\n'
         f'OCR LINES:\n{lines_block}\n\n'
-        f'PRE-EXTRACTED CONTACTS (for reference):\n{json.dumps(pre, ensure_ascii=False)}\n\n'
+        f'PRE-EXTRACTED CONTACTS & BRAND PALETTE (for reference):\n{json.dumps(pre, ensure_ascii=False)}\n\n'
         'Return STRICT JSON ONLY with this schema:\n'
         '{\n'
         '  "brand": "organizer or brand name (max 45 chars, empty if absent)",\n'
@@ -325,6 +330,8 @@ def _build_director_messages(
         '  "pages": [\n'
         '    {"title": "Short clear scene heading (max 42 chars)", "items": ["clean concise bullet (max 88 chars)"]}\n'
         '  ],\n'
+        '  "design": "one of: editorial_split | mirror_stage | cinematic_spotlight | swiss_magazine | angled_editorial | bento_cards",\n'
+        '  "palette": ["#panel_hex", "#accent_hex", "#detail_hex"],\n'
         '  "campaign_title": "Brand — Core Offer (max 68 chars)"\n'
         '}\n\n'
         'Strict Rules:\n'
@@ -336,6 +343,8 @@ def _build_director_messages(
         '(e.g. main offer/headline, services/courses/products, event date & venue, pricing/discounts). Do NOT repeat the brand name inside a scene title because the brand already appears directly above the heading.\n'
         '5. NO DUPLICATION: Do NOT repeat the phone numbers or primary website inside scene bullets — they stay in the persistent footer strip.\n'
         '6. If the flyer has a strong main headline/offer that sits in the center, make sure the offer/discount/tagline is clearly represented in Scene 1.\n'
+        '7. DESIGN & ANTI-SLOP COLOR DIRECTION: Pick the most suitable design layout for the brand category (vary across the 6 options). '
+        'For palette, NEVER pick AI-slop colors (no neon purple/indigo, electric cyan, acid lime/green, or highlighter yellow). Keep the harmonized brand_palette or pick an understated editorial colorway (deep obsidian/forest/navy/espresso or warm archival ivory #f5f2eb with refined metallic/editorial accents).\n'
     )
     return [{'role': 'user', 'content': prompt}]
 
@@ -347,7 +356,9 @@ def _merge_ai_result(
     *,
     is_vision: bool,
 ) -> dict[str, Any] | None:
-    """Validate and merge AI output into base_script with strict contact grounding."""
+    """Validate and merge AI output into base_script with strict contact grounding & anti-slop palette check."""
+    from app.utils import ad_story
+
     brand = _clean_text(parsed.get('brand', ''), 60) or base_script.get('brand', '')
     action = _clean_cta(parsed.get('action', '')) or base_script.get('action', '')
 
@@ -397,6 +408,18 @@ def _merge_ai_result(
     result['pages'] = pages
     result['campaign_title'] = campaign_title[:80]
     result['campaign_url'] = _normalize_campaign_url(site, phones)
+
+    ai_design = str(parsed.get('design') or '').strip().lower()
+    if ai_design in ad_story.DESIGN_IDS:
+        result['design'] = ai_design
+
+    ai_palette = parsed.get('palette')
+    if (
+        isinstance(ai_palette, list)
+        and len(ai_palette) == 3
+        and all(isinstance(c, str) and re.fullmatch(r'#[a-fA-F0-9]{6}', c.strip()) for c in ai_palette)
+    ):
+        result['palette'] = ad_story.sanitize_anti_slop_palette(ai_palette, allow_light=True)
 
     if is_vision and isinstance(parsed.get('all_text'), list):
         vis_lines = [_clean_text(t, 180) for t in parsed['all_text'] if _clean_text(t, 180)]

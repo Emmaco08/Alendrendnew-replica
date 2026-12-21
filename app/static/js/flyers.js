@@ -32,7 +32,9 @@
         clearPreview();
         if (source) show(source);
     });
-    const story = window.automaticBanner(send, clearPreview);
+    const story = window.automaticBanner(send, clearPreview, () => {
+        if (source && layout.value === 'story' && !build.disabled) build.click();
+    });
     function syncLayout() {
         const automatic = layout.value === 'story';
         get('story-tools').hidden = !automatic;
@@ -150,6 +152,9 @@
     }
     const rescanBtn = get('story-rescan');
     if (rescanBtn) rescanBtn.onclick = () => createAutomaticBanner(true);
+    const shuffleBtn = get('story-shuffle'), previewShuffleBtn = get('flyer-shuffle');
+    if (shuffleBtn) shuffleBtn.onclick = () => story.shuffle && story.shuffle();
+    if (previewShuffleBtn) previewShuffleBtn.onclick = () => story.shuffle && story.shuffle();
     build.onclick = async () => {
         if (!source) {
             status.textContent = 'Choose an original flyer first.';
@@ -185,9 +190,12 @@
             show(result);
             actions.hidden = false;
             get('flyer-replay').hidden = output.value !== 'gif';
+            if (previewShuffleBtn) previewShuffleBtn.hidden = layout.value !== 'story';
             save.href = objectURL;
             save.download = 'campaign-' + size.value + '.' + output.value;
-            status.textContent = size.value.replace('x',' × ') + ' · ' + output.value.toUpperCase() +
+            const styleSuffix = (layout.value === 'story' && story.meta && story.meta().design_label)
+                ? ' · ' + story.meta().design_label : '';
+            status.textContent = size.value.replace('x',' × ') + ' · ' + output.value.toUpperCase() + styleSuffix +
                 ' · ' + Math.ceil(blob.size/1024) + ' KB. Download or add to your campaign.';
         } catch (err) {
             if (token === revision) status.textContent = err.message;

@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=4) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=5) }}">
 <section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
     <header><h2>Flyer studio</h2><p>Upload a flyer to create a 1080 × 360 animated banner. Check the wording, then download or use it in a campaign.</p></header>
     <div class="flyer-work">
@@ -27,6 +27,18 @@
                 </div>
                 <div id="story-editor" hidden>
                     <p>Review spelling, prices and contact numbers against the original before publishing.</p>
+                    <div class="story-style-bar">
+                        <label>Banner style<select id="story-design" class="nr-select">
+                            <option value="auto">Auto · Fresh design each time</option>
+                            <option value="editorial_split">Editorial Luxe · Serif &amp; gallery card</option>
+                            <option value="mirror_stage">Mirror Asymmetric · Right artwork &amp; numerals</option>
+                            <option value="cinematic_spotlight">Cinematic Spotlight · Floating card</option>
+                            <option value="swiss_magazine">Swiss Grid Magazine · Numbered 01–03</option>
+                            <option value="angled_editorial">Diagonal Kinetic · Angled split</option>
+                            <option value="bento_cards">Modern Studio Bento · Highlight tiles</option>
+                        </select></label>
+                        <button type="button" id="story-shuffle" class="nr-btn nr-btn--sm">Shuffle design &amp; palette</button>
+                    </div>
                     <details>
                         <summary>Brand and contact strip</summary>
                         <label>Brand<input class="nr-input" id="story-brand" placeholder="Use original logo if detected" maxlength="80"></label>
@@ -40,6 +52,8 @@
                         <button type="button" id="story-add" class="nr-btn">+ Add scene</button>
                     </details>
                     <details><summary>Artwork and colours</summary>
+                        <p>Curated editorial colourways — zero neon or AI-slop tones. Click any swatch or fine-tune below.</p>
+                        <div id="story-swatches" class="story-swatches" role="group" aria-label="Curated editorial palettes"></div>
                         <div id="story-palette">
                         {% for key in ['Panel','Accent','Detail'] %}<label>{{ key }}<input type="color"></label>{% endfor %}
                         </div>
@@ -93,6 +107,7 @@
             </dialog>
             <div id="flyer-actions" hidden>
                 <button class="nr-btn" type="button" id="flyer-enlarge">Full size</button>
+                <button class="nr-btn" type="button" id="flyer-shuffle" hidden>New design</button>
                 <button class="nr-btn nr-btn--primary" type="button" data-apply="main">Use as main</button>
                 <button class="nr-btn" type="button" data-apply="mobile">Use on mobile</button>
                 <a class="nr-btn" id="flyer-save" download>Download</a>
@@ -109,5 +124,5 @@
     </div></details>
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=2) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=5) }}"></script>
+<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=3) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=6) }}"></script>

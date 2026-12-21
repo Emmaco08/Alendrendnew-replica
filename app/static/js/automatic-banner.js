@@ -1,15 +1,41 @@
 // Smart Multi-Pass OCR + AI Flyer Director for Automatic Banner (1080 x 360).
-window.automaticBanner = function (send, invalidate) {
+window.automaticBanner = function (send, invalidate, onRebuild) {
     const get = id => document.getElementById(id);
     const editor = get('story-editor'), progress = get('story-progress');
     const badge = get('story-mode-badge'), aiToggle = get('story-ai-toggle');
-    const rescanBtn = get('story-rescan');
+    const rescanBtn = get('story-rescan'), designSelect = get('story-design');
+    const swatchesEl = get('story-swatches');
     const list = get('story-scenes'), colors = [...editor.querySelectorAll('[type=color]')];
     const edges = [...editor.querySelectorAll('[type=number]')];
     const single = ['brand', 'action', 'site'];
+    const DESIGN_IDS = [
+        'editorial_split',
+        'mirror_stage',
+        'cinematic_spotlight',
+        'swiss_magazine',
+        'angled_editorial',
+        'bento_cards',
+    ];
+    const DESIGN_LABELS = {
+        editorial_split: 'Editorial Luxe',
+        mirror_stage: 'Mirror Asymmetric',
+        cinematic_spotlight: 'Cinematic Spotlight',
+        swiss_magazine: 'Swiss Grid Magazine',
+        angled_editorial: 'Diagonal Kinetic',
+        bento_cards: 'Modern Studio Bento',
+    };
+    const STORAGE_KEY = 'psg-smart-ad-last-design';
     let token = 0, worker, loading, original, ready, lastMeta = {};
+    let availablePalettes = [], currentDesign = 'editorial_split', variationCounter = 0;
 
     const byLine = text => text.split('\n').map(line => line.trim()).filter(Boolean);
+    const getStoredDesign = () => {
+        try { return localStorage.getItem(STORAGE_KEY) || ''; } catch { return ''; }
+    };
+    const setStoredDesign = id => {
+        if (!id || id === 'auto') return;
+        try { localStorage.setItem(STORAGE_KEY, id); } catch {}
+    };
 
     function addScene(title = '', items = []) {
         const row = document.createElement('section');
@@ -34,7 +60,61 @@ window.automaticBanner = function (send, invalidate) {
             { left: x + '%', top: y + '%', width: Math.max(0, r - x) + '%', height: Math.max(0, b - y) + '%' });
     }
 
-    editor.addEventListener('input', () => { drawCrop(); invalidate(); });
+    function applyPalette(pal, triggerRebuild = false) {
+        if (!Array.isArray(pal) || pal.length !== 3) return;
+        colors.forEach((input, i) => { if (pal[i]) input.value = pal[i]; });
+        syncActiveSwatch();
+        invalidate();
+        if (triggerRebuild && onRebuild) onRebuild();
+    }
+
+    function syncActiveSwatch() {
+        if (!swatchesEl) return;
+        const activeKey = colors.map(i => (i.value || '').toLowerCase()).join(',');
+        swatchesEl.querySelectorAll('[data-palette]').forEach(btn => {
+            btn.setAttribute('aria-pressed', String(btn.dataset.palette === activeKey));
+        });
+    }
+
+    function renderSwatches(brandPalette, presets) {
+        if (!swatchesEl) return;
+        const listItems = [];
+        if (Array.isArray(brandPalette) && brandPalette.length === 3) {
+            listItems.push({ id: 'brand_match', name: 'Brand Match', palette: brandPalette });
+        }
+        (presets || []).forEach(p => {
+            if (p && Array.isArray(p.palette) && p.palette.length === 3) listItems.push(p);
+        });
+        availablePalettes = listItems;
+        swatchesEl.replaceChildren();
+        listItems.forEach(item => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'story-swatch';
+            btn.dataset.palette = item.palette.map(c => c.toLowerCase()).join(',');
+            btn.title = item.name;
+            const dots = item.palette.map(c => `<i style="background:${c}"></i>`).join('');
+            btn.innerHTML = `<span class="story-swatch-dots">${dots}</span><span>${item.name}</span>`;
+            btn.onclick = () => applyPalette(item.palette, true);
+            swatchesEl.append(btn);
+        });
+        syncActiveSwatch();
+    }
+
+    editor.addEventListener('input', e => {
+        if (e.target === designSelect) {
+            if (designSelect.value !== 'auto') {
+                currentDesign = designSelect.value;
+                setStoredDesign(currentDesign);
+            }
+            invalidate();
+            if (ready && onRebuild) onRebuild();
+            return;
+        }
+        if (e.target && e.target.type === 'color') syncActiveSwatch();
+        drawCrop();
+        invalidate();
+    });
 
     function populate(data) {
         single.forEach(key => { get('story-' + key).value = data[key] || ''; });
@@ -49,10 +129,24 @@ window.automaticBanner = function (send, invalidate) {
         colors.forEach((input, i) => { if (data.palette && data.palette[i]) input.value = data.palette[i]; });
         edges.forEach((input, i) => { if (data.hero && data.hero[i] != null) input.value = (data.hero[i] * 100).toFixed(1); });
         drawCrop();
+
+        // Pick a fresh design that differs from the previously rendered one
+        const prev = getStoredDesign();
+        let chosen = (data.design && DESIGN_IDS.includes(data.design)) ? data.design : DESIGN_IDS[0];
+        if (prev && chosen === prev) {
+            chosen = DESIGN_IDS[(DESIGN_IDS.indexOf(chosen) + 1) % DESIGN_IDS.length];
+        }
+        currentDesign = chosen;
+        setStoredDesign(currentDesign);
+        if (designSelect) designSelect.value = currentDesign;
+
+        renderSwatches(data.brand_palette || data.palette, data.palette_presets || []);
+
         lastMeta = {
             brand: data.brand || '',
             site: data.site || '',
             phones: data.phones || [],
+            design: currentDesign,
             campaign_title: data.campaign_title || '',
             campaign_url: data.campaign_url || '',
             reader_mode: data.reader_mode || 'ocr_smart',
@@ -64,18 +158,59 @@ window.automaticBanner = function (send, invalidate) {
                 ai_director: 'Smart AI + Multi-Pass OCR',
                 ocr_smart: 'Multi-Pass OCR',
             };
-            badge.textContent = labels[lastMeta.reader_mode] || 'Smart Read';
+            badge.textContent = (labels[lastMeta.reader_mode] || 'Smart Read') + ' · ' + (DESIGN_LABELS[currentDesign] || 'Editorial');
             badge.hidden = false;
         }
         editor.hidden = false;
     }
 
+    function shuffle() {
+        if (!ready) return;
+        const currIdx = Math.max(0, DESIGN_IDS.indexOf(currentDesign));
+        const nextDesign = DESIGN_IDS[(currIdx + 1) % DESIGN_IDS.length];
+        currentDesign = nextDesign;
+        variationCounter++;
+        setStoredDesign(currentDesign);
+        if (designSelect) designSelect.value = currentDesign;
+        lastMeta.design = currentDesign;
+
+        // Also cycle cleanly to a fresh curated anti-slop colorway
+        if (availablePalettes.length > 1) {
+            const activeKey = colors.map(i => (i.value || '').toLowerCase()).join(',');
+            const curPalIdx = availablePalettes.findIndex(p => p.palette.map(c => c.toLowerCase()).join(',') === activeKey);
+            const nextPal = availablePalettes[(curPalIdx + 1 + availablePalettes.length) % availablePalettes.length];
+            if (nextPal) colors.forEach((input, i) => { input.value = nextPal.palette[i]; });
+            syncActiveSwatch();
+        }
+        if (badge) {
+            const modeLabel = badge.textContent.split(' · ')[0] || 'Smart Read';
+            badge.textContent = modeLabel + ' · ' + (DESIGN_LABELS[currentDesign] || 'Editorial');
+            badge.hidden = false;
+        }
+        invalidate();
+        if (onRebuild) onRebuild();
+    }
+
     function read() {
+        let design = designSelect ? designSelect.value : currentDesign;
+        if (design === 'auto') {
+            variationCounter++;
+            const prev = getStoredDesign();
+            const currIdx = Math.max(0, DESIGN_IDS.indexOf(prev || currentDesign));
+            design = DESIGN_IDS[(currIdx + 1) % DESIGN_IDS.length];
+            currentDesign = design;
+            setStoredDesign(design);
+        } else if (DESIGN_IDS.includes(design)) {
+            currentDesign = design;
+            setStoredDesign(design);
+        }
         return {
             ...Object.fromEntries(single.map(key => [key, get('story-' + key).value])),
             phones: byLine(get('story-phones').value),
             palette: colors.map(input => input.value),
             hero: edges.map(input => Number(input.value) / 100),
+            design: currentDesign,
+            variation: variationCounter,
             pages: [...list.children].map(row => ({
                 title: row.querySelector('input').value,
                 items: byLine(row.querySelector('textarea').value),
@@ -84,7 +219,7 @@ window.automaticBanner = function (send, invalidate) {
     }
 
     function meta() {
-        return { ...lastMeta };
+        return { ...lastMeta, design: currentDesign, design_label: DESIGN_LABELS[currentDesign] || 'Editorial Luxe' };
     }
 
     // --- Multi-Pass Canvas Preprocessing for Flyers ---
@@ -385,11 +520,13 @@ window.automaticBanner = function (send, invalidate) {
         worker = null;
         ready = null;
         lastMeta = {};
+        availablePalettes = [];
         if (original) URL.revokeObjectURL(original);
         original = null;
         editor.hidden = true;
         if (badge) badge.hidden = true;
         if (rescanBtn) rescanBtn.hidden = true;
+        if (swatchesEl) swatchesEl.replaceChildren();
         list.replaceChildren();
     }
 
@@ -414,6 +551,8 @@ window.automaticBanner = function (send, invalidate) {
             form.append('file', file);
             form.append('lines', JSON.stringify(lines));
             if (useAi) form.append('ai_assist', '1');
+            const prevDesign = getStoredDesign();
+            if (prevDesign) form.append('exclude_design', prevDesign);
             const data = await (await send(get('flyer-studio').dataset.render, form)).json();
             if (id !== token) return false;
             populate(data);
@@ -438,5 +577,5 @@ window.automaticBanner = function (send, invalidate) {
         }
     }
 
-    return { read, scan, reset, meta };
+    return { read, scan, reset, meta, shuffle };
 };

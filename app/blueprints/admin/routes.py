@@ -1577,7 +1577,8 @@ def ad_artwork():
                     ai_flag == 'force'
                     or (ai_flag in ('1', 'true', 'yes', 'on') and not current_app.config.get('TESTING'))
                 )
-                result = analyse(art, request.form.get('lines', '[]'), use_ai=use_ai)
+                exclude_design = (request.form.get('exclude_design') or '').strip().lower() or None
+                result = analyse(art, request.form.get('lines', '[]'), use_ai=use_ai, exclude_design=exclude_design)
                 return jsonify(result), 200, {'Cache-Control': 'private, no-store'}
             if size != '1080x360' or not animated:
                 raise ValueError('Choose animated GIF at 1080 × 360 for automatic layout.')

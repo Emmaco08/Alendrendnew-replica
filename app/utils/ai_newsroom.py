@@ -506,13 +506,20 @@ def _annotate_flagship_lead_signals(items: list[dict], now_ts: float | None = No
         src_low = src.lower()
         is_flagship_wire = any(sig in src_low for sig in _FLAGSHIP_LEAD_OUTLETS)
         rank = int(it.get("feed_rank", 4))
-        text_low = f"{it.get('title', '')} {it.get('description', '')[:160]}".lower()
+        title_str = str(it.get("title") or "")
+        text_low = f"{title_str} {it.get('description', '')[:160]}".lower()
         has_break_kw = any(w in text_low for w in _BREAKING_SIGNAL_WORDS)
+        is_feature_title = bool(_NON_BREAKING_HEADLINE_RE.search(title_str))
+        cat_low = str(it.get("category_slug") or "").lower()
+        is_hard_news_desk = cat_low in ("", "news", "world", "politics", "africa", "business", "security")
 
         is_flagship_lead = (
-            (consensus_count >= 2 and age_hrs <= 12.0)
-            or (is_flagship_wire and rank == 0 and age_hrs <= 8.0)
-            or (is_flagship_wire and rank <= 1 and has_break_kw and age_hrs <= 10.0)
+            not is_feature_title
+            and (
+                (consensus_count >= 2 and age_hrs <= 10.0)
+                or (is_flagship_wire and is_hard_news_desk and rank == 0 and age_hrs <= 4.0)
+                or (is_flagship_wire and rank <= 1 and has_break_kw and age_hrs <= 8.0)
+            )
         )
         it["is_flagship_lead"] = bool(is_flagship_lead)
 
@@ -2580,6 +2587,17 @@ _BREAKING_SIGNAL_WORDS = (
     "subversion", "coup", "impeach", "assassination", "hostage", "massacre",
 )
 
+# Headlines & styles that are features, explainers, opinions, or routine recaps — NEVER breaking news
+_NON_BREAKING_HEADLINE_RE = re.compile(
+    r"^(?:why\s+(?:are|is|do|does|did|have|has|the|we|so\s+many)|"
+    r"how\s+(?:to|a|the|did|does|do)|"
+    r"opinion[:\s-]|analysis[:\s-]|explainer[:\s-]|review[:\s-]|watch[:\s-]|podcast[:\s-]|"
+    r"feature[:\s-]|profile[:\s-]|guide[:\s-]|what\s+(?:is|are|to\s+know)|in\s+pictures|quiz[:\s-])|"
+    r"\b(?:university\s+ranking|rankings|handball|roundup|predictions?|match\s+preview|recap|"
+    r"highlights|lifestyle|gossip|travel\s+guide|structural\s+problems|top\s+\d+\s+(?:ways|tips|things))\b",
+    re.I,
+)
+
 
 def _resolve_placement(
     ai_doc: dict,
@@ -2593,31 +2611,41 @@ def _resolve_placement(
     consensus_count: int = 1,
 ) -> tuple[str, int, bool, bool, bool, datetime | None]:
     """
-    Compute final placement tier, score, and Article flags with live front-page awareness
-    & BBC/CNN/Nigeria Flagship Lead Radar:
-    - Breaking News (84-100): fresh (<14h) high-impact crises or multi-outlet breaking consensus
-    - Hero Lead & Left Hero Pair (74-83): major fresh flagship leads from BBC/CNN/Nigeria wires
-      (automatically rotates Center Hero Lead whenever a newer lead arrives!)
+    Compute final placement tier, score, and Article flags with calibrated BBC newsroom discipline:
+    - Breaking News (86-100): strictly rare, fresh (<12h) urgent crises or multi-wire front-page consensus;
+      never explainers, opinions, features, or sports recaps; capped at 1 per batch and 2 active live.
+    - Hero Lead & Left Hero Pair (76-85): top 1-2 commanding fresh hard-news dispatches per batch.
     - Only from PSG Global Media (content_type='feature'/'article'/'opinion')
-    - Must Read & Spotlight (64-73): high-interest dark band
-    - Standard (1-63): Latest right-rail wire & desk grids
+    - Must Read & Spotlight (64-75): high-interest dark band
+    - Standard (1-63): default right-rail Latest feed & category desks (~65-75% of volume).
     """
     now = datetime.now(timezone.utc)
     try:
-        score = max(1, min(100, int(ai_doc.get("importance_score") or 60)))
+        score = max(1, min(100, int(ai_doc.get("importance_score") or 58)))
     except Exception:
-        score = 60
+        score = 58
 
     smart_on = settings.get("ai_smart_placement", "1") == "1"
-    # Keep breaking threshold responsive (cap legacy 88 down to 84 so real breaking news isn't starved)
-    brk_thresh = min(84, int(settings.get("ai_breaking_threshold") or 84))
-    hero_thresh = min(74, int(settings.get("ai_hero_threshold") or 74))
+    # Respect admin-configured thresholds (default 86 breaking / 76 hero) instead of secretly lowering them
+    brk_thresh = max(75, min(98, int(settings.get("ai_breaking_threshold") or 86)))
+    hero_thresh = max(66, min(95, int(settings.get("ai_hero_threshold") or 76)))
 
     ctx = site_ctx or {}
     age_hrs = max(0.0, (time.time() - published_ts) / 3600.0) if published_ts > 0 else 4.0
-    is_fresh = age_hrs <= 14.0
-    title_low = str(ai_doc.get("title") or "").lower()
-    has_urgent_signal = any(w in title_low for w in _BREAKING_SIGNAL_WORDS)
+    is_fresh = age_hrs <= 12.0
+    title_str = str(ai_doc.get("title") or "")
+    title_low = title_str.lower()
+    ctype = str(ai_doc.get("content_type") or "news").strip().lower()
+    is_feature_like = (ctype in ("feature", "opinion")) or bool(_NON_BREAKING_HEADLINE_RE.search(title_str))
+    has_urgent_signal = (not is_feature_like) and any(w in title_low for w in _BREAKING_SIGNAL_WORDS)
+    active_breaking = int(ctx.get("active_breaking_count", 0))
+    hero_in_batch = int(ctx.get("hero_in_batch", 0))
+    can_break_now = (
+        is_fresh
+        and not is_feature_like
+        and breaking_already_in_batch < 1
+        and (active_breaking < 2 or (has_urgent_signal and score >= 90))
+    )
 
     if placement_override and placement_override != "auto":
         tier = placement_override
@@ -2625,42 +2653,40 @@ def _resolve_placement(
         tier = "standard"
     else:
         raw_tier = str(ai_doc.get("placement") or "standard").strip().lower()
-        # 1. Cross-outlet breaking consensus (2+ major wires leading with the same fresh story!)
+        # 1. Genuine cross-wire front-page consensus (2+ independent RSS wires leading with the same fresh news event)
         if (
-            is_fresh
+            can_break_now
             and consensus_count >= 2
             and has_image
-            and breaking_already_in_batch < 2
-            and (has_urgent_signal or score >= 76 or raw_tier in ("breaking", "hero_lead"))
+            and (has_urgent_signal or (is_flagship_lead and score >= 78) or (raw_tier == "breaking" and score >= 84))
         ):
             tier = "breaking"
             score = max(score, 90)
-        # 2. Deterministic breaking safeguard: genuinely urgent fresh breaking stories promote cleanly
+        # 2. Deterministic breaking safeguard: genuinely urgent fresh crises promote cleanly when slots allow
         elif (
-            is_fresh
+            can_break_now
             and has_urgent_signal
-            and breaking_already_in_batch < 2
             and (
                 (raw_tier == "breaking" and score >= brk_thresh - 2)
-                or (is_flagship_lead and score >= 78)
-                or (score >= 82 and int(ctx.get("active_breaking_count", 0)) < 2)
+                or (is_flagship_lead and score >= 82)
+                or (score >= 83 and active_breaking < 1)
             )
         ):
             tier = "breaking"
             score = max(score, 86)
-        elif raw_tier == "breaking" and score >= brk_thresh and breaking_already_in_batch < 2 and is_fresh:
+        elif can_break_now and raw_tier == "breaking" and score >= brk_thresh and (has_urgent_signal or is_flagship_lead or score >= 90):
             tier = "breaking"
-        # 3. Fresh #1 Flagship Lead from BBC, CNN, Al Jazeera, Channels TV, Punch, Premium Times, etc.
-        elif is_fresh and is_flagship_lead and has_image and score >= 68:
+        # 3. Commanding fresh #1 Flagship Lead (capped at 2 hero leads per batch so standard desks stay healthy)
+        elif is_fresh and not is_feature_like and is_flagship_lead and has_image and score >= hero_thresh and hero_in_batch < 2:
             tier = "hero_lead"
-            score = max(score, 80)
-        elif (raw_tier in ("breaking", "hero_lead")) and score >= hero_thresh:
+            score = max(score, 78)
+        elif not is_feature_like and raw_tier in ("breaking", "hero_lead") and score >= hero_thresh and hero_in_batch < 2:
             tier = "hero_lead"
-        elif is_fresh and has_image and ctx.get("hero_needs_refresh") and score >= 70:
-            # Automatically refresh stale Center Lead or Left Hero Pair so homepage hero never goes days old
+        elif is_fresh and not is_feature_like and has_image and ctx.get("hero_needs_refresh") and score >= 74 and hero_in_batch < 1:
+            # Refresh stale Center Lead only when a genuinely strong hard-news dispatch arrives
             tier = "hero_lead"
             score = max(score, 76)
-        elif raw_tier == "spotlight" or (64 <= score < hero_thresh):
+        elif raw_tier == "spotlight" or (64 <= score < hero_thresh) or (raw_tier in ("breaking", "hero_lead") and score >= 64):
             tier = "spotlight"
         else:
             tier = "standard"
@@ -2673,7 +2699,7 @@ def _resolve_placement(
     if tier == "breaking":
         is_breaking = True
         is_featured = True
-        hrs = max(3, min(10, int(ai_doc.get("breaking_hours") or 6)))
+        hrs = max(3, min(8, int(ai_doc.get("breaking_hours") or 5)))
         breaking_until = now + timedelta(hours=hrs)
     elif tier == "hero_lead":
         is_featured = True
@@ -2720,29 +2746,119 @@ def _rotate_center_lead(new_article_id: int, new_tier: str) -> int:
     return rotated
 
 
-def _enforce_breaking_cap(max_active_breaking: int = 3):
-    """Keep the breaking news ticker sharp by expiring surplus or stale (>18h) breaking flags."""
+def _enforce_breaking_cap(max_active_breaking: int = 2, max_active_featured: int = 6):
+    """Keep breaking ticker & featured hero pool razor-sharp by expiring stale, feature-style, or surplus flags."""
     from app.models.article import Article
 
     now = datetime.now(timezone.utc)
-    stale_cut = now - timedelta(hours=18)
-    # Expire any stale breaking flags older than 18h automatically
+    stale_cut = now - timedelta(hours=12)
+    # Expire any stale breaking flags older than 12h automatically
     Article.query.filter(
         Article.is_breaking == True,
         Article.published_at < stale_cut,
     ).update({"is_breaking": False, "breaking_until": None}, synchronize_session=False)
 
-    active = (
+    # Strip bogus breaking flags from explainers, features, opinions, or expired breaking_until rows
+    flagged_breaking = (
         Article.query
-        .filter(Article.status == "published", Article.is_breaking == True, Article.breaking_until > now)
+        .filter(Article.status == "published", Article.is_breaking == True)
         .order_by(Article.published_at.desc())
         .all()
     )
-    if len(active) > max_active_breaking:
-        for old_art in active[max_active_breaking:]:
+    valid_breaking = []
+    for art in flagged_breaking:
+        expired = bool(art.breaking_until and art.breaking_until <= now)
+        feature_like = (art.content_type in ("feature", "opinion")) or bool(
+            _NON_BREAKING_HEADLINE_RE.search(art.title or "")
+        )
+        if expired or feature_like:
+            art.is_breaking = False
+            art.breaking_until = None
+            if feature_like:
+                art.is_featured = False
+        else:
+            valid_breaking.append(art)
+
+    if len(valid_breaking) > max_active_breaking:
+        for old_art in valid_breaking[max_active_breaking:]:
             old_art.is_breaking = False
             old_art.breaking_until = None
-            old_art.is_featured = True
+
+    # Keep active featured hero pool lean (top 6 freshest non-breaking/breaking leads) so standard news isn't drowned
+    featured_rows = (
+        Article.query
+        .filter(Article.status == "published", Article.is_featured == True)
+        .order_by(Article.is_breaking.desc(), Article.published_at.desc())
+        .all()
+    )
+    if len(featured_rows) > max_active_featured:
+        for old_feat in featured_rows[max_active_featured:]:
+            if not old_feat.is_breaking:
+                old_feat.is_featured = False
+
+
+def recalibrate_frontpage_placements(max_active_breaking: int = 2, max_active_featured: int = 6) -> dict:
+    """Audit live breaking & featured flags, removing bogus breaking badges from non-breaking stories."""
+    from app.extensions import db
+    from app.models.article import Article
+
+    now = datetime.now(timezone.utc)
+    cleared_breaking = 0
+    cleared_featured = 0
+
+    active_breaking = (
+        Article.query
+        .filter(Article.status == "published", Article.is_breaking == True)
+        .order_by(Article.published_at.desc())
+        .all()
+    )
+    kept_breaking = []
+    for art in active_breaking:
+        title = art.title or ""
+        title_low = title.lower()
+        is_urgent = any(w in title_low for w in _BREAKING_SIGNAL_WORDS)
+        is_feature = (art.content_type in ("feature", "opinion")) or bool(_NON_BREAKING_HEADLINE_RE.search(title))
+        if art.published_at:
+            pub = art.published_at.replace(tzinfo=timezone.utc) if art.published_at.tzinfo is None else art.published_at
+            age_hrs = (now - pub).total_seconds() / 3600.0
+        else:
+            age_hrs = 99.0
+        if is_feature or age_hrs > 12.0 or not is_urgent or len(kept_breaking) >= max_active_breaking:
+            art.is_breaking = False
+            art.breaking_until = None
+            if is_feature:
+                art.is_featured = False
+            cleared_breaking += 1
+        else:
+            kept_breaking.append(art)
+
+    featured_rows = (
+        Article.query
+        .filter(Article.status == "published", Article.is_featured == True)
+        .order_by(Article.is_breaking.desc(), Article.published_at.desc())
+        .all()
+    )
+    kept_featured = 0
+    for art in featured_rows:
+        is_feature = (art.content_type in ("feature", "opinion")) or bool(_NON_BREAKING_HEADLINE_RE.search(art.title or ""))
+        if (not art.is_breaking) and (is_feature or kept_featured >= max_active_featured):
+            art.is_featured = False
+            cleared_featured += 1
+        else:
+            kept_featured += 1
+
+    db.session.commit()
+    try:
+        from app.utils.ttl_cache import ttl_invalidate
+        ttl_invalidate("breaking_strip", "home_sections", "trending_articles")
+    except Exception:
+        pass
+    return {
+        "cleared_breaking": cleared_breaking,
+        "cleared_featured": cleared_featured,
+        "active_breaking": len(kept_breaking),
+        "active_featured": kept_featured,
+    }
 
 
 _DESK_KEYWORDS = {
@@ -2863,14 +2979,13 @@ def _build_verbatim_fallback_doc(
     desk_slug = _infer_desk_slug(headline + " " + " ".join(raw_paras[:4]), fallback_cat_slug, valid_slugs)
 
     low_head = headline.lower()
-    if any(w in low_head for w in _BREAKING_SIGNAL_WORDS):
+    is_feature_head = bool(_NON_BREAKING_HEADLINE_RE.search(headline))
+    if (not is_feature_head) and any(w in low_head for w in _BREAKING_SIGNAL_WORDS):
         score, placement = 86, "breaking"
-    elif len(raw_paras) >= 8:
-        score, placement = 76, "hero_lead"
-    elif len(raw_paras) >= 5:
-        score, placement = 70, "spotlight"
+    elif len(raw_paras) >= 6:
+        score, placement = 66, "spotlight"
     else:
-        score, placement = 62, "standard"
+        score, placement = 56, "standard"
 
     tags = sanitize_article_tags([], category_name=desk_slug.title(), title=headline, max_tags=5) or [desk_slug.title()]
 
@@ -2976,12 +3091,13 @@ def _fine_tune_story(
         f"- Current LEFT HERO PAIR (Slots #2 & #3 — the 2 prominent visual cards beside the lead): {left_pair_desc}\n"
         f"- Current Active BREAKING TICKER (<18h): {breaking_list}\n"
         f"- Current 'Only from PSG Global Media' (2 Feature/Analysis cards): {only_psg_list}\n\n"
-        "HOW TO ASSIGN HOMEPAGE PLACEMENT & CONTENT TYPE (COMPARE ACTIVELY — DO NOT BE PASSIVE!):\n"
-        "  1. 'breaking' (importance_score 84-100, breaking_hours 4-8, content_type='news'): Use for genuinely urgent, fresh national or major global breaking developments happening now — explosions, mass casualties, national grid collapse, violent protests/attacks, arrests of senior figures, major court verdicts, CBN/presidential economic shocks, major resignations, or major election results. If the Breaking Ticker is EMPTY and this is a major urgent news event, DO nominate 'breaking'!\n"
-        "  2. 'hero_lead' (importance_score 74-83, content_type='news'): Populates BOTH the Center Hero Lead AND the 2 prominent Left Secondary Hero Cards beside it! COMPARE against the Current Center Lead and Current Left Hero Pair above: if this story is fresher or more impactful for Nigerian & global readers than what is currently in those 3 hero slots (especially if any hero slot is >10h old or minor), assign 'hero_lead' so our front page stays commanding and current!\n"
+        "HOW TO ASSIGN HOMEPAGE PLACEMENT & CONTENT TYPE (STRICT BBC EDITORIAL DISCIPLINE — BE SELECTIVE!):\n"
+        "  - DISTRIBUTION TARGET: 65–75% of incoming stories MUST be 'standard' (score 42–63) or 'spotlight' (score 64–75). Reserve 'hero_lead' and 'breaking' strictly for genuinely major hard news.\n"
+        "  1. 'breaking' (importance_score 86-100, breaking_hours 4-6, content_type='news'): STRICTLY RARE — use ONLY for sudden, urgent, high-impact breaking emergencies happening right now (mass casualties, explosions, national grid collapse, violent attacks, sudden resignations/arrests of top leaders, major court verdicts, emergency CBN/presidential shocks). NEVER tag explainers ('Why are...'), rankings, analysis, opinion, lifestyle, or sports match recaps as 'breaking'!\n"
+        "  2. 'hero_lead' (importance_score 76-85, content_type='news'): Reserved ONLY for the 1–2 most commanding national or major world hard-news leads of the hour (especially when replacing a stale >10h hero). Do NOT put routine beat stories, soft features, or minor sports recaps in 'hero_lead'.\n"
         "  3. 'only_from_psg' (content_type='feature' or 'article' or 'opinion', placement='spotlight' or 'standard'): In-depth features, explainers, investigations, policy analyses, or profiles (450+ words). Never tag brief routine updates as feature/opinion.\n"
-        "  4. 'spotlight' (importance_score 64-73, content_type='news' or 'feature'): Dark Must Read & Spotlight showcase — compelling economy, diplomacy, tech, culture, or major sport reporting.\n"
-        "  5. 'standard' (importance_score 1-63, content_type='news'): Timely beat coverage in the Right-Rail 'Latest' feed, 4-column 'Latest News' strip, and category desks.\n\n"
+        "  4. 'spotlight' (importance_score 64-75, content_type='news' or 'feature'): Dark Must Read & Spotlight showcase — compelling economy, diplomacy, tech, culture, or major sport reporting.\n"
+        "  5. 'standard' (importance_score 1-63, content_type='news'): Default tier for timely beat coverage in the Right-Rail 'Latest' feed, 4-column 'Latest News' strip, and category desks.\n\n"
         "MANDATORY MULTI-SOURCE ACCURACY, ZERO-REPETITION & CONFIRMED-QUOTE RULES:\n"
         "1. MULTI-SOURCE SYNTHESIS: When SOURCE 1, SOURCE 2, and/or SOURCE 3 are provided, CROSS-CHECK facts across ALL sources and synthesize ONE cohesive, richer BBC-level dispatch combining complementary details, figures, timelines, and reactions from each source. If sources differ on an unconfirmed detail, report only what is verified or explicitly note differing accounts. Never invent facts, dates, or numbers.\n"
         "2. ZERO REPETITION (CRITICAL): Every single paragraph MUST move the story forward with NEW verified facts. NEVER restate a fact, number, or accusation already covered in an earlier paragraph. Follow a tight progressive arc: (a) Opening Lead -> (b) Verified Details & Timeline -> (c) Official Reactions & Statements -> (d) Broader Context -> (e) What Happens Next.\n"
@@ -3002,10 +3118,10 @@ def _fine_tune_story(
         '  "subtitle": "1-2 crisp sentences capturing wider significance (distinct from Paragraph 1)",\n'
         '  "category_slug": "Exact matching slug from Active News Desks",\n'
         '  "content_type": "news | feature | article | opinion",\n'
-        '  "importance_score": 78,\n'
-        '  "placement": "breaking | hero_lead | spotlight | standard",\n'
-        '  "breaking_hours": 6,\n'
-        '  "placement_reason": "1-sentence comparison explaining why this belongs in Breaking / Hero Lead / Left Hero Pair / Only from PSG / Spotlight / Desk",\n'
+        '  "importance_score": 58,\n'
+        '  "placement": "standard | spotlight | hero_lead | breaking",\n'
+        '  "breaking_hours": 5,\n'
+        '  "placement_reason": "1-sentence comparison explaining why this belongs in Standard / Spotlight / Only from PSG / Hero Lead / Breaking",\n'
         '  "summary": "Crisp 1-2 sentence executive At-a-Glance summary (distinct from headline, subtitle & bullets)",\n'
         '  "bullets": ["Distinct verified takeaway 1", "Distinct verified takeaway 2", "Distinct verified takeaway 3"],\n'
         '  "tags": ["Tag1", "Tag2", "Tag3", "Tag4"],\n'
@@ -3018,15 +3134,16 @@ def _fine_tune_story(
     )
 
     lead_signal_lines = []
-    consensus_cnt = max(int(story.get("consensus_count") or 1), 1 + len(corrob_outlets))
-    consensus_outlets = story.get("consensus_outlets") or ([source_name] + corrob_outlets)
+    # Only surface genuine cross-wire RSS front-page consensus (NEVER background fact-check corroboration)
+    consensus_cnt = int(story.get("consensus_count") or 1)
+    consensus_outlets = story.get("consensus_outlets") or [source_name]
     if consensus_cnt >= 2:
         lead_signal_lines.append(
-            f"MULTI-OUTLET COVERAGE ({consensus_cnt} independent outlets reporting this event: {', '.join(consensus_outlets[:4])}) — cross-verify across all sources and strongly consider 'breaking' or 'hero_lead' if major!"
+            f"CROSS-WIRE FRONT-PAGE CONSENSUS ({consensus_cnt} live RSS wires leading simultaneously: {', '.join(consensus_outlets[:4])}) — evaluate for 'hero_lead' (or 'breaking' only if an urgent emergency)."
         )
     elif story.get("is_flagship_lead"):
         lead_signal_lines.append(
-            f"FLAGSHIP #1 LEAD STORY on {source_name} — strongly consider 'hero_lead' or 'breaking' so PSG Global Media leads with the biggest story right now!"
+            f"FLAGSHIP TOP-OF-FEED ITEM on {source_name} — consider 'hero_lead' only if this is major hard news stronger than our current Hero Lead."
         )
     lead_signal_block = ("\nWire Lead Radar: " + " ".join(lead_signal_lines)) if lead_signal_lines else ""
 
@@ -3605,7 +3722,7 @@ def _persist_generated_story(
         published_ts=published_ts,
         has_image=bool(hero_img),
         is_flagship_lead=bool(details.get("is_flagship_lead")),
-        consensus_count=max(int(details.get("consensus_count") or 1), int(details.get("source_count") or 1)),
+        consensus_count=int(details.get("consensus_count") or 1),
     )
 
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
@@ -3648,8 +3765,8 @@ def _persist_generated_story(
 
     if auto_publish and tier in ("breaking", "hero_lead") and not review_note:
         _rotate_center_lead(article.id, tier)
-    if auto_publish and is_breaking and not review_note:
-        _enforce_breaking_cap(3)
+    if auto_publish and (is_breaking or is_featured) and not review_note:
+        _enforce_breaking_cap(max_active_breaking=2, max_active_featured=6)
 
     media_label = " + ".join(media_tags) if media_tags else "text"
     reason = str(ai_doc.get("placement_reason") or f"Placed in {tier} ({cat_obj.name if cat_obj else 'News'})").strip()[:260]
@@ -4061,11 +4178,17 @@ def ai_recurate_frontpage() -> dict:
     if not hero_ids:
         return {"ok": False, "error": "AI did not return valid hero selections."}
 
-    # Reset old featured/spotlight flags among recent 40 stories and apply AI curation
+    # Reset old featured/spotlight flags among recent 20 stories and apply AI curation
     for a in recent:
         a.is_featured = a.id in hero_ids
         a.is_editors_pick = a.id in spot_ids
+    _enforce_breaking_cap(max_active_breaking=2, max_active_featured=6)
     db.session.commit()
+    try:
+        from app.utils.ttl_cache import ttl_invalidate
+        ttl_invalidate("breaking_strip", "home_sections", "trending_articles")
+    except Exception:
+        pass
 
     return {
         "ok": True,
@@ -4495,10 +4618,9 @@ def _prepare_story_payload(
         raise ValueError("Source page had no readable article text (likely a login wall or stub).")
 
     details["is_flagship_lead"] = bool(item.get("is_flagship_lead"))
-    details["consensus_count"] = max(int(item.get("consensus_count") or 1), int(details.get("source_count") or 1))
-    details["consensus_outlets"] = list(dict.fromkeys(
-        list(item.get("consensus_outlets") or []) + list(details.get("sources_used") or [])
-    ))
+    details["consensus_count"] = int(item.get("consensus_count") or 1)
+    details["consensus_outlets"] = list(item.get("consensus_outlets") or [])
+    details["corroboration_count"] = int(details.get("source_count") or 1)
     details["feed_rank"] = int(item.get("feed_rank", 4))
 
     ai_doc, used_model = _fine_tune_story(
@@ -4718,6 +4840,8 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
     cat_map = {c.slug.lower(): c for c in cats}
     existing_created = list(job.created_articles or [])
     breaking_in_batch = sum(1 for a in existing_created if a.get("placement") == "breaking")
+    hero_in_batch = sum(1 for a in existing_created if a.get("placement") in ("breaking", "hero_lead"))
+    site_ctx["hero_in_batch"] = hero_in_batch
     seen_urls_live, recent_token_sets = _load_dedupe_index(limit_titles=500)
 
     for payload in prepared_results:
@@ -4786,6 +4910,8 @@ def process_batch_job_step(job_id: int, concurrency: int = 2) -> dict:
                 breaking_in_batch += 1
                 site_ctx["active_breaking_count"] = int(site_ctx.get("active_breaking_count", 0)) + 1
             if art_info["placement"] in ("breaking", "hero_lead"):
+                hero_in_batch += 1
+                site_ctx["hero_in_batch"] = hero_in_batch
                 site_ctx["hero_needs_refresh"] = False
 
             pl_lbl = art_info["placement"].replace("_", " ").upper()
