@@ -1,6 +1,6 @@
 {% macro bbc_ad_slot(position, slot_id) -%}
 <div data-placement="{{ position }}" style="display:contents"><noscript>
-    {{ render_ad(position, slot_id, get_active_ads(position)) }}
+    {{ render_ad(position, slot_id, get_active_ads(position)[:1]) }}
 </noscript></div>
 {%- endmacro %}
 
@@ -16,7 +16,7 @@
                 {% for ad in slot_ads %}
                     {% if ad.ad_type == 'html' and ad.html_code %}
                     <div class="ad-slide-link bbc-ad-slide bbc-ad-slide--html {% if loop.first %}active{% endif %}"
-                         data-index="{{ loop.index0 }}"
+                         data-priority="{{ ad.priority or 0 }}"
                          data-ad-id="{{ ad.id }}">
                         {{ ad.html_code | safe }}
                     </div>
@@ -24,7 +24,7 @@
                     <a href="{{ url_for('admin.ad_click', ad_id=ad.id) }}"
                        target="_blank" rel="nofollow sponsored noopener"
                        class="ad-slide-link bbc-ad-slide {% if ad.ad_type == 'motion' %}creative-motion{% endif %} {% if loop.first %}active{% endif %}"
-                       data-index="{{ loop.index0 }}"
+                       data-priority="{{ ad.priority or 0 }}"
                        data-ad-id="{{ ad.id }}">
                         {% if ad.mobile_image_url %}
                         <picture>
@@ -34,24 +34,10 @@
                         {% else %}
                         <img src="{{ ad.image_url }}" alt="{{ ad.title }}" loading="lazy">
                         {% endif %}
-                        {% if position == 'popup' %}
-                        <span class="sponsor-visit">Visit advertiser
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg>
-                        </span>
-                        {% endif %}
                     </a>
                     {% endif %}
                 {% endfor %}
             </div>
-            {% if slot_ads|length > 1 %}
-            <div class="ad-nav-dots bbc-ad-dots">
-                {% for ad in slot_ads %}
-                <button type="button" class="ad-nav-dot bbc-ad-dot {% if loop.first %}active{% endif %}"
-                        data-index="{{ loop.index0 }}"
-                        aria-label="Advertisement {{ loop.index }}"></button>
-                {% endfor %}
-            </div>
-            {% endif %}
         </div>
     </div>
 </div>

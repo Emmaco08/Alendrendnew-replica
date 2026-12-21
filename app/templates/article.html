@@ -201,7 +201,9 @@
 
         {% set ns = namespace(para_count=0, related_inserted=false) %}
 
-        {% for block in article.public_content_blocks %}
+        {% set story_blocks = article.public_content_blocks %}
+        {% set paragraph_total = story_blocks|selectattr('type','equalto','paragraph')|list|length %}
+        {% for block in story_blocks %}
             {% if block.type == 'paragraph' %}
             {% set ns.para_count = ns.para_count + 1 %}
             <p class="bbc-p">{{ block.content | safe }}</p>
@@ -281,11 +283,9 @@
             {% endif %}
             {% endif %}
 
-            {# Full-bleed BBC Inline Advertisement Band after 2nd paragraph #}
-            {% if block.type == 'paragraph' and ns.para_count == 2 %}
-            </div>
+            {# One fallback space. The live feed distributes campaigns across safe breaks. #}
+            {% if block.type == 'paragraph' and ns.para_count == (1 if paragraph_total == 2 else 2) %}
             {{ bbc_ad_slot('article_inline', 'ad-inline') }}
-            <div class="bbc-article-body">
             {% endif %}
 
             {# Upgraded BBC Mid-Story "More on this story" Box — inserted cleanly after 4th paragraph (never after a heading) #}

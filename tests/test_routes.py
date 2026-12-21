@@ -1304,3 +1304,28 @@ def test_automatic_banner_uses_source_details_and_preserves_contact_strip(client
         assert first.crop((0,300,1080,360)).tobytes() == second.crop((0,300,1080,360)).tobytes()
     for changes in ({'palette':['red']}, {'hero':[-1,0,1,1]}, {'pages':[]}, {'phones':42}):
         assert submit(output='gif', story=json.dumps(dict(script,**changes))).status_code == 400
+
+
+def test_shared_ad_slots_have_no_slider_or_popup_card(client, app):
+    sign_in(client)
+    for placement in ('header', 'article_inline', 'popup'):
+        for n in (1, 2):
+            client.post('/admin/ads/add', data=dict(
+                title=f'{placement} {n}', position=placement, priority=n,
+                image_url=f'https://example.org/{placement}-{n}.png', link_url='https://example.org'))
+    with app.app_context():
+        slug = Article.query.first().slug
+    reader = app.test_client()
+    story = reader.get('/article/' + slug).get_data(as_text=True)
+    assert story.count('data-placement="article_inline"') == 1
+    assert story.count('class="bbc-p"') == 2
+    assert story.index('class="bbc-p"') < story.index('data-placement="article_inline"') < story.rindex('class="bbc-p"')
+    dialog = story.split('<dialog id="sponsor-dialog"', 1)[1].split('</dialog>', 1)[0]
+    assert dialog.count('<button') == 1 and 'aria-label="Close advertisement"' in dialog
+    assert 'Continue reading' not in dialog and 'Visit advertiser' not in dialog
+    pool = reader.get('/api/placements?slots=header,article_inline,popup').json
+    for position in ('header', 'article_inline', 'popup'):
+        assert pool[position].count('data-ad-id=') == 2
+        assert 'data-priority="2"' in pool[position]
+        assert 'ad-nav-dot' not in pool[position]
+        assert story.count(f'https://example.org/{position}-') == 1

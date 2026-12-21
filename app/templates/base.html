@@ -126,7 +126,7 @@
 
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/edition.css', v='bbc-v11') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='8') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reader.css', v='9') }}">
     <script defer src="{{ url_for('static', filename='js/reader.js', v='4') }}"></script>
 </head>
 <body data-reader-page="{{ request.endpoint.split('.')[-1] if request.blueprint == 'main' else '' }}" id="top" class="antialiased min-h-screen flex flex-col">
@@ -200,13 +200,11 @@
         {% if sponsor %}
         <dialog id="sponsor-dialog" aria-label="Advertisement">
             <form method="dialog">
-                <span>Advertisement</span>
                 <button type="submit" aria-label="Close advertisement" autofocus>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
                 </button>
             </form>
             {{ sponsor }}
-            <form method="dialog" class="sponsor-dismiss"><button type="submit">Continue reading</button></form>
         </dialog>
         {% endif %}
     {% endif %}
@@ -227,6 +225,6 @@
     {% endif %}
     {% block extra_scripts %}{% endblock %}
 
-    {% if not no_ads %}<script defer src="{{ url_for('static', filename='js/placements.js', v=2) }}"></script>{% endif %}
+    {% if not no_ads %}<script defer src="{{ url_for('static', filename='js/placements.js', v=3) }}"></script>{% endif %}
 </body>
 </html>
