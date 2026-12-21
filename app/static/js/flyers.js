@@ -137,16 +137,19 @@
         }
         return response;
     }
-    async function createAutomaticBanner() {
+    async function createAutomaticBanner(force = false) {
         const file = source;
+        if (!file) return;
         status.textContent = 'Reading the original flyer…';
         build.disabled = true;
-        const ok = await story.scan(file);
+        const ok = await story.scan(file, force);
         if (file !== source || layout.value !== 'story') return;
         build.disabled = false;
         if (ok) build.click();
         else status.textContent = 'Review the details before generating your banner.';
     }
+    const rescanBtn = get('story-rescan');
+    if (rescanBtn) rescanBtn.onclick = () => createAutomaticBanner(true);
     build.onclick = async () => {
         if (!source) {
             status.textContent = 'Choose an original flyer first.';
@@ -208,7 +211,20 @@
             get(mobile ? 'ad-mobile-url' : 'ad-image-url').value = saved.media.url;
             if (form.elements.ad_type.value === 'html' || (!mobile && result.type === 'image/gif')) form.querySelector('[value=image]').click();
             if (!mobile) window.previewAdImg(saved.media.url);
-            status.textContent = (mobile ? 'Mobile' : 'Main') + ' artwork applied. Complete the campaign below to publish.';
+            const filled = [];
+            if (!mobile && layout.value === 'story' && story.meta) {
+                const info = story.meta();
+                if (form.elements.title && !form.elements.title.value.trim() && info.campaign_title) {
+                    form.elements.title.value = info.campaign_title;
+                    filled.push('title');
+                }
+                if (form.elements.link_url && !form.elements.link_url.value.trim() && info.campaign_url && /^https?:\/\//i.test(info.campaign_url)) {
+                    form.elements.link_url.value = info.campaign_url;
+                    filled.push('link');
+                }
+            }
+            const extra = filled.length ? ' Campaign ' + filled.join(' & ') + ' auto-filled.' : '';
+            status.textContent = (mobile ? 'Mobile' : 'Main') + ' artwork applied.' + extra + ' Complete the campaign below to publish.';
         } catch (err) {
             status.textContent = err.message;
         } finally {

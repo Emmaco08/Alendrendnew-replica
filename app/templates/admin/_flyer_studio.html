@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=3) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=4) }}">
 <section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
     <header><h2>Flyer studio</h2><p>Upload a flyer to create a 1080 × 360 animated banner. Check the wording, then download or use it in a campaign.</p></header>
     <div class="flyer-work">
@@ -16,10 +16,17 @@
                 <label>Output<select id="flyer-output" class="nr-select"><option value="webp">Still · WebP</option><option value="gif" selected>Animated GIF</option></select></label>
             </div>
             <div id="story-tools">
-                <strong>Automatic banner</strong>
-                <p id="story-progress" role="status">English text recognition runs on your device. Use a clear original for the best results.</p>
+                <div class="story-head">
+                    <strong>Automatic banner</strong>
+                    <span id="story-mode-badge" class="story-badge" hidden>Smart AI</span>
+                </div>
+                <p id="story-progress" role="status">Multi-pass light &amp; dark OCR with Smart AI copy structuring. Upload a flyer to begin.</p>
+                <div class="story-controls">
+                    <label class="story-ai-opt"><input type="checkbox" id="story-ai-toggle" checked><span>Smart AI cleanup &amp; scene director</span></label>
+                    <button type="button" id="story-rescan" class="nr-btn nr-btn--sm" hidden>Re-scan flyer</button>
+                </div>
                 <div id="story-editor" hidden>
-                    <p>Check spelling, prices and contact numbers against the original. Recognition can miss small or decorative text.</p>
+                    <p>Review spelling, prices and contact numbers against the original before publishing.</p>
                     <details>
                         <summary>Brand and contact strip</summary>
                         <label>Brand<input class="nr-input" id="story-brand" placeholder="Use original logo if detected" maxlength="80"></label>
@@ -102,5 +109,5 @@
     </div></details>
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=4) }}"></script>
+<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=2) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=5) }}"></script>

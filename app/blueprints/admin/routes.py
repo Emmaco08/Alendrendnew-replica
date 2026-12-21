@@ -1335,7 +1335,12 @@ def ad_artwork():
             from app.utils.ad_story import analyse, render_story
             art = read_art(flyer.stream)
             if request.form.get('output') == 'analyse':
-                result = analyse(art, request.form.get('lines', '[]'))
+                ai_flag = (request.form.get('ai_assist') or '').strip().lower()
+                use_ai = (
+                    ai_flag == 'force'
+                    or (ai_flag in ('1', 'true', 'yes', 'on') and not current_app.config.get('TESTING'))
+                )
+                result = analyse(art, request.form.get('lines', '[]'), use_ai=use_ai)
                 return jsonify(result), 200, {'Cache-Control': 'private, no-store'}
             if size != '1080x360' or not animated:
                 raise ValueError('Choose animated GIF at 1080 × 360 for automatic layout.')
