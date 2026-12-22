@@ -1387,9 +1387,10 @@ def unsubscribe(token):
     )
 
 
+@main_bp.route('/og/article/<slug>.jpg', endpoint='og_article_jpeg', defaults={'jpeg': True})
 @main_bp.route('/og/article/<slug>.png')
-def og_article_image(slug):
-    """Dynamic 1200x630 PNG OpenGraph social card for any article."""
+def og_article_image(slug, jpeg=False):
+    """Dynamic 1200x630 OpenGraph social card for any article."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -1399,7 +1400,8 @@ def og_article_image(slug):
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     style = (request.args.get('style') or settings.get('og_card_style') or 'auto').strip().lower()
 
-    png_bytes = render_article_og_card(
+    card_bytes = render_article_og_card(
+        jpeg=jpeg,
         title=article.title,
         excerpt=article.get_excerpt(165),
         category_name=article.category.name if article.category else 'News',
@@ -1409,15 +1411,16 @@ def og_article_image(slug):
         article_id=article.id,
         is_breaking=bool(article.is_breaking),
     )
-    resp = make_response(png_bytes)
-    resp.headers['Content-Type'] = 'image/png'
+    resp = make_response(card_bytes)
+    resp.headers['Content-Type'] = 'image/jpeg' if jpeg else 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'
     return resp
 
 
+@main_bp.route('/og/category/<slug>.jpg', endpoint='og_category_jpeg', defaults={'jpeg': True})
 @main_bp.route('/og/category/<slug>.png')
-def og_category_image(slug):
-    """Dynamic 1200x630 PNG OpenGraph social card for any category/news desk."""
+def og_category_image(slug, jpeg=False):
+    """Dynamic 1200x630 OpenGraph social card for any category/news desk."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -1437,7 +1440,8 @@ def og_category_image(slug):
     if style == 'auto':
         style = 'tilted-light' if cat.id % 2 == 0 else 'cyber-dark'
 
-    png_bytes = render_article_og_card(
+    card_bytes = render_article_og_card(
+        jpeg=jpeg,
         title=f'{cat.name} News & Analysis — {settings.get("site_name", "PSG Global Media")}',
         excerpt=cat.description or f'Latest verified {cat.name.lower()} breaking news and in-depth dispatches.',
         category_name=cat.name,
@@ -1446,15 +1450,16 @@ def og_category_image(slug):
         style=style,
         article_id=cat.id,
     )
-    resp = make_response(png_bytes)
-    resp.headers['Content-Type'] = 'image/png'
+    resp = make_response(card_bytes)
+    resp.headers['Content-Type'] = 'image/jpeg' if jpeg else 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
     return resp
 
 
+@main_bp.route('/og/topic/<topic_slug>.jpg', endpoint='og_topic_jpeg', defaults={'jpeg': True})
 @main_bp.route('/og/topic/<topic_slug>.png')
-def og_topic_image(topic_slug):
-    """Dynamic 1200x630 PNG OpenGraph social card for any BBC-style topic front."""
+def og_topic_image(topic_slug, jpeg=False):
+    """Dynamic 1200x630 OpenGraph social card for any BBC-style topic front."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -1473,7 +1478,8 @@ def og_topic_image(topic_slug):
     if style == 'auto':
         style = 'cyber-dark'
 
-    png_bytes = render_article_og_card(
+    card_bytes = render_article_og_card(
+        jpeg=jpeg,
         title=f'{topic_obj["name"]} — {settings.get("site_name", "PSG Global Media")}',
         excerpt=topic_obj.get('desc') or f'Latest {topic_obj["name"]} reporting and analysis.',
         category_name=topic_obj['name'],
@@ -1482,15 +1488,16 @@ def og_topic_image(topic_slug):
         style=style,
         article_id=abs(hash(topic_slug)) % 97 + 1,
     )
-    resp = make_response(png_bytes)
-    resp.headers['Content-Type'] = 'image/png'
+    resp = make_response(card_bytes)
+    resp.headers['Content-Type'] = 'image/jpeg' if jpeg else 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
     return resp
 
 
+@main_bp.route('/og/site.jpg', endpoint='og_site_jpeg', defaults={'jpeg': True})
 @main_bp.route('/og/site.png')
-def og_site_image():
-    """Dynamic 1200x630 PNG OpenGraph social card for homepage & section shares."""
+def og_site_image(jpeg=False):
+    """Dynamic 1200x630 OpenGraph social card for homepage & section shares."""
     from flask import make_response
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
@@ -1509,7 +1516,8 @@ def og_site_image():
     if style == 'auto':
         style = 'atlas'
 
-    png_bytes = render_article_og_card(
+    card_bytes = render_article_og_card(
+        jpeg=jpeg,
         title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
         excerpt=settings.get('site_description') or '',
         category_name='GLOBAL MEDIA',
@@ -1518,8 +1526,8 @@ def og_site_image():
         style=style,
         article_id=1,
     )
-    resp = make_response(png_bytes)
-    resp.headers['Content-Type'] = 'image/png'
+    resp = make_response(card_bytes)
+    resp.headers['Content-Type'] = 'image/jpeg' if jpeg else 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'
     return resp
 

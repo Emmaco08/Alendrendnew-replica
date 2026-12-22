@@ -1365,3 +1365,16 @@ def test_shortcut_redirects_and_ui_bugfix_guards(client):
     ad_label_rule = theme_css.split('.bbc-ad-label-row {', 1)[1].split('}', 1)[0]
     assert 'justify-content: center;' in ad_label_rule
 
+
+
+def test_whatsapp_card(client, monkeypatch):
+    from app.utils import og_image
+    photo = Image.effect_noise((1200, 630), 100).convert('RGB')
+    monkeypatch.setattr(og_image, '_fetch_photo', lambda _: photo)
+    response = client.get('/og/site.jpg?style=horizon')
+    assert response.mimetype == 'image/jpeg'
+    assert len(response.data) <= 280_000
+    with Image.open(io.BytesIO(response.data)) as im:
+        assert im.format == 'JPEG' and im.size == (1200, 630)
+        im.verify()
+    assert b'/og/site.jpg' in client.get('/').data

@@ -299,8 +299,9 @@ def render_article_og_card(
     style: str = 'auto',
     article_id: int = 1,
     is_breaking: bool = False,
+    jpeg: bool = False,
 ) -> bytes:
-    """Render a publication-grade 1200x630 PNG OpenGraph card in the selected editorial style."""
+    """Render a publication-grade 1200x630 OpenGraph card in the selected editorial style."""
     chosen = (style or 'auto').strip().lower()
     # Backwards-compatible aliases from previous version
     aliases = {
@@ -387,5 +388,14 @@ def render_article_og_card(
     draw.text((x,567),domain,font=small,fill=ink,anchor='lm')
 
     buf = io.BytesIO()
-    img.save(buf, format='PNG', optimize=True)
+    if jpeg:
+        # Leave room for thumbnail fetchers with small download budgets.
+        for quality in (87, 76, 62, 45, 30):
+            buf.seek(0)
+            buf.truncate()
+            img.convert('RGB').save(buf, format='JPEG', quality=quality, optimize=True)
+            if buf.tell() <= 280_000:
+                break
+    else:
+        img.save(buf, format='PNG', optimize=True)
     return buf.getvalue()

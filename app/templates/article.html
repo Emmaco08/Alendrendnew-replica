@@ -7,7 +7,7 @@
 <meta name="author" content="{{ article.author.name }}">
 <meta name="robots" content="{{ 'index' if article.status == 'published' else 'noindex' }}, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 
-{%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug, v='4-' ~ (article.updated_at.strftime('%Y%m%d%H%M%S') if article.updated_at else article.id) ~ '-' ~ (site_settings.og_card_style or 'auto')) -%}
+{%- set _og_card_url = site_url ~ url_for('main.og_article_jpeg', slug=article.slug, v='4-' ~ (article.updated_at.strftime('%Y%m%d%H%M%S') if article.updated_at else article.id) ~ '-' ~ (site_settings.og_card_style or 'auto')) -%}
 <meta property="og:site_name" content="{{ site_name }}">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ article.display_title }}">
@@ -16,7 +16,7 @@
 <meta property="og:locale" content="en_GB">
 <meta property="og:image" content="{{ _og_card_url }}">
 <meta property="og:image:secure_url" content="{{ _og_card_url }}">
-<meta property="og:image:type" content="image/png">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="{{ article.featured_image_alt or article.display_title }}">
