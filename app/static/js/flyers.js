@@ -8,7 +8,7 @@
     const position = form.elements.position;
     // Campaign forms redirect here after a write. Ask other open tabs to recheck.
     try { localStorage.setItem('psg-campaign-refresh', String(Date.now())); } catch {}
-    let placementChosen = false;
+    let placementChosen = false, scanId = 0;
     let source, result, objectURL, revision = 0;
 
     function clearPreview() {
@@ -81,14 +81,18 @@
     window.prepareFlyer = file => {
         if (!file) return;
         clearPreview();
+        scanId++;
+        studio.classList.remove('scanning');
         story.reset();
         source = file;
+        get('flyer-compare').hidden = true;
         matches.hidden = true;
         if (file.size > 4000000) {
             status.textContent = 'Choose a file smaller than 4 MB.';
             source = null;
             return;
         }
+        get('flyer-compare').hidden = false;
         if (layout.value === 'layers') layers.detect(file);
         preview.onload = () => {
             preview.onload = null;
@@ -106,6 +110,18 @@
         full.querySelector('img').src = objectURL;
         full.showModal();
     };
+    let compareUrl;
+    get('flyer-compare').onclick = () => {
+        if (!source) return;
+        compareUrl = URL.createObjectURL(source);
+        full.querySelector('img').src = compareUrl;
+        full.showModal();
+    };
+    full.onclose = () => {
+        if (compareUrl) URL.revokeObjectURL(compareUrl);
+        compareUrl = null;
+        full.querySelector('img').removeAttribute('src');
+    };
     full.querySelector('button').onclick = () => full.close();
     const raw = get('ad-live-preview-img'), pick = get('recommend-slot');
     raw.onload = () => {
@@ -118,6 +134,10 @@
     studio.querySelectorAll('.flyer-settings > label select, .flyer-pair select, #flyer-copy input').forEach(el => el.addEventListener('input', () => {
         if (el === size && layout.value === 'story' && size.value !== '1080x360') layout.value = 'fit';
         if (el === layout && layout.value === 'layers' && source) layers.detect(source);
+        if (layout.value !== 'story') {
+            studio.classList.remove('scanning');
+            get('story-check').hidden = true;
+        }
         syncLayout();
         clearPreview();
         if (source) {
@@ -143,8 +163,13 @@
         const file = source;
         if (!file) return;
         status.textContent = 'Reading the original flyer…';
+        const id = ++scanId;
+        if (force) clearPreview();
         build.disabled = true;
+        studio.classList.add('scanning');
         const ok = await story.scan(file, force);
+        if (id !== scanId) return;
+        studio.classList.remove('scanning');
         if (file !== source || layout.value !== 'story') return;
         build.disabled = false;
         if (ok) build.click();

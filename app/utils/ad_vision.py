@@ -132,12 +132,6 @@ def _digits_only(value: str) -> str:
     return re.sub(r'\D', '', value or '')
 
 
-def _ocr_corpus_digits(ocr_lines: list[dict[str, Any]]) -> str:
-    joined = ' '.join(str(line.get('text', '')) for line in ocr_lines)
-    translated = joined.translate(_OCR_DIGIT_TRANSLATION)
-    return re.sub(r'\D', '', translated)
-
-
 def _canonical_phone_key(value: str) -> str:
     digits = _digits_only(value)
     if digits.startswith('234') and len(digits) == 13:
@@ -146,36 +140,24 @@ def _canonical_phone_key(value: str) -> str:
 
 
 def _phone_is_grounded(phone: str, ocr_lines: list[dict[str, Any]], base_phones: list[str]) -> bool:
-    digits = _digits_only(phone)
-    if len(digits) < 7 or len(digits) > 15:
-        return False
-    key = _canonical_phone_key(phone)
-    if any(key == _canonical_phone_key(bp) for bp in base_phones if _digits_only(bp)):
-        return True
-    corpus = _ocr_corpus_digits(ocr_lines)
-    if digits in corpus or key in corpus:
-        return True
-    if digits.startswith('234') and ('0' + digits[3:]) in corpus:
-        return True
-    if digits.startswith('0') and ('234' + digits[1:]) in corpus:
-        return True
-    return False
+    from app.utils.ad_story import _extract_phones
+    # Do not concatenate unrelated prices and dates across lines.
+    evidence = list(base_phones)
+    for line in ocr_lines:
+        evidence.extend(_extract_phones(str(line.get('text', ''))))
+    return any(_canonical_phone_key(phone) == _canonical_phone_key(num) for num in evidence)
 
 
 def _site_is_grounded(site: str, ocr_lines: list[dict[str, Any]], base_site: str) -> bool:
-    s = (site or '').strip().lower()
-    if not s:
-        return False
-    if base_site and s == base_site.strip().lower():
-        return True
-    raw_joined = re.sub(r'\s+', '', ' '.join(str(line.get('text', '')) for line in ocr_lines)).lower()
-    # Extract core stem (domain name without www/scheme or email handle)
-    core = re.sub(r'^https?://', '', s)
-    core = re.sub(r'^www\.', '', core)
-    stem = re.split(r'[/.@?]', core)[0]
-    stem_alnum = re.sub(r'[^a-z0-9]', '', stem)
-    raw_alnum = re.sub(r'[^a-z0-9]', '', raw_joined)
-    return len(stem_alnum) >= 3 and stem_alnum in raw_alnum
+    from app.utils.ad_story import _extract_web, _clean_ocr_text
+
+    def core(value):
+        return re.sub(r'^(?:https?://)?(?:www\.)?', '', value.strip().lower()).rstrip('/')
+
+    evidence = [base_site]
+    for line in ocr_lines:
+        evidence.extend(_extract_web(_clean_ocr_text(str(line.get('text', '')))))
+    return any(core(site) == core(url) for url in evidence if url)
 
 
 def _normalize_campaign_url(site: str, phones: list[str]) -> str:
@@ -386,11 +368,19 @@ def _merge_ai_result(
     brand = _clean_text(parsed.get('brand', ''), 60) or base_script.get('brand', '')
     action = _clean_cta(parsed.get('action', '')) or base_script.get('action', '')
 
+    # When the local reader found no contacts, use the vision transcript as
+    # supporting evidence. Never let it overwrite a contradictory printed value.
+    transcript = parsed.get('all_text')
+    vision_lines = ([{'text': v} for v in transcript if isinstance(v, str)]
+                    if is_vision and isinstance(transcript, list) else [])
+    warnings = list(base_script.get('uncertain', []))
     ai_site = _clean_text(parsed.get('site', ''), 100)
     if ai_site:
-        if is_vision or _site_is_grounded(ai_site, ocr_lines, base_script.get('site', '')):
+        evidence = ocr_lines if base_script.get('site') else ocr_lines + vision_lines
+        if _site_is_grounded(ai_site, evidence, base_script.get('site', '')):
             site = ai_site
         else:
+            warnings.append('Check website or email against original')
             site = base_script.get('site', '')
     else:
         site = base_script.get('site', '')
@@ -402,7 +392,9 @@ def _merge_ai_result(
         cleaned = _clean_text(str(p), 30)
         if not cleaned:
             continue
-        if not is_vision and not _phone_is_grounded(cleaned, ocr_lines, base_script.get('phones', [])):
+        evidence = ocr_lines if base_script.get('phones') else ocr_lines + vision_lines
+        if not _phone_is_grounded(cleaned, evidence, base_script.get('phones', [])):
+            warnings.append('Check contact numbers against original')
             continue
         digits = _digits_only(cleaned)
         if len(digits) < 7:
@@ -411,7 +403,10 @@ def _merge_ai_result(
         if pkey not in seen_keys:
             seen_keys.add(pkey)
             verified_phones.append(cleaned)
-    phones = verified_phones[:3] if verified_phones else list(base_script.get('phones', []))[:3]
+    for number in base_script.get('phones', []):
+        if _canonical_phone_key(number) not in seen_keys:
+            verified_phones.append(number)
+    phones = verified_phones[:3]
 
     pages = _clean_pages(parsed.get('pages'), site, phones)
     if not pages:
@@ -425,6 +420,7 @@ def _merge_ai_result(
         campaign_title = f'{brand} — {lead}' if (brand and lead and brand.lower() not in lead.lower()) else (brand or lead)
 
     result = dict(base_script)
+    result['uncertain'] = list(dict.fromkeys(warnings))
     result['brand'] = brand
     result['action'] = action
     result['site'] = site
@@ -469,8 +465,7 @@ def _merge_ai_result(
         if isinstance(parsed.get('all_text'), list):
             vis_lines = [_clean_text(t, 180) for t in parsed['all_text'] if _clean_text(t, 180)]
             if vis_lines:
-                result['original'] = vis_lines
-                result['uncertain'] = []
+                result['original'] = list(dict.fromkeys(base_script.get('original', []) + vis_lines))
 
     return result
 

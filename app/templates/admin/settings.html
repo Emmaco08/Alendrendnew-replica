@@ -396,21 +396,28 @@
                     <option value="editorial-split" {% if settings.og_card_style in ('editorial-split', 'magazine-split') %}selected{% endif %}>Black and white · split</option>
                     <option value="crimson-breaking" {% if settings.og_card_style == 'crimson-breaking' %}selected{% endif %}>Crimson · breaking news</option>
                     <option value="glass-spotlight" {% if settings.og_card_style == 'glass-spotlight' %}selected{% endif %}>Evergreen · portrait</option>
-                    <option value="atlas" {% if settings.og_card_style == 'atlas' %}selected{% endif %}>Atlas · globe</option>
+                    <option value="atlas" {% if settings.og_card_style == 'atlas' %}selected{% endif %}>Atlas · midnight photo</option>
                     <option value="folio" {% if settings.og_card_style == 'folio' %}selected{% endif %}>Folio · print edition</option>
                     <option value="signal" {% if settings.og_card_style == 'signal' %}selected{% endif %}>Signal · yellow</option>
-                </select>
-                <span class="nr-help">Live previews:
-                    <a href="{{ url_for('main.og_site_image', style='tilted-light') }}" target="_blank" rel="noopener">Light</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='cyber-dark') }}" target="_blank" rel="noopener">Dark</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='bbc-broadcast') }}" target="_blank" rel="noopener">Full bleed</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='editorial-split') }}" target="_blank" rel="noopener">Split</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='crimson-breaking') }}" target="_blank" rel="noopener">Breaking</a> &middot;
-                    <a href="{{ url_for('main.og_site_image', style='glass-spotlight') }}" target="_blank" rel="noopener">Evergreen</a>
-                    {% for style in ['atlas','folio','signal'] %}
-                    · <a href="{{ url_for('main.og_site_image',style=style) }}" target="_blank" rel="noopener">{{ style|title }}</a>
+                    {% for key, name in [('horizon','Horizon · panoramic photo'),('dispatch','Dispatch · broadsheet'),('aperture','Aperture · cobalt cut')] %}
+                    <option value="{{ key }}" {% if settings.og_card_style == key %}selected{% endif %}>{{ name }}</option>
                     {% endfor %}
-                </span>
+                </select>
+                <span class="nr-help">Select a design to preview it with the latest featured photo. Automatic rotates designs across articles.</span>
+                <a id="og-style-link" href="{{ url_for('main.og_site_image', style=settings.og_card_style or 'auto', v='4') }}" target="_blank" rel="noopener">
+                    <img id="og-style-proof" src="{{ url_for('main.og_site_image', style=settings.og_card_style or 'auto', v='4') }}"
+                         loading="lazy" width="1200" height="630" alt="Open full-size social card preview"
+                         style="width:100%;max-width:600px;height:auto;display:block;margin-top:10px;border:1px solid #ddd">
+                </a>
+                <script>
+                    document.getElementById('og_card_style').addEventListener('change', function () {
+                        const link = document.getElementById('og-style-link');
+                        const url = new URL(link.href);
+                        url.searchParams.set('style', this.value);
+                        link.href = url.href;
+                        document.getElementById('og-style-proof').src = url.href;
+                    });
+                </script>
             </div>
             <div class="nr-field nr-field--full">
                 <label class="nr-label" for="ads_txt_content">Live <code>/ads.txt</code> File Content</label>

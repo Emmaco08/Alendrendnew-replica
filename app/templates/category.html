@@ -7,7 +7,7 @@
 {%- set _is_topic = is_topic_page is defined and is_topic_page -%}
 {%- set _parent = parent_category if (parent_category is defined and parent_category) else category -%}
 {%- set _cat_desc = category.description or ('Latest verified ' ~ category.name ~ ' breaking news, analysis, and reporting from ' ~ site_name ~ '.') -%}
-{%- set _cat_og = (site_url ~ url_for('main.og_topic_image', topic_slug=category.slug)) if _is_topic else (site_url ~ url_for('main.og_category_image', slug=category.slug)) -%}
+{%- set _cat_og = (site_url ~ url_for('main.og_topic_image', topic_slug=category.slug, v='4')) if _is_topic else (site_url ~ url_for('main.og_category_image', slug=category.slug, v='4')) -%}
 <meta name="description" content="{{ _cat_desc }}">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta property="og:site_name" content="{{ site_name }}">

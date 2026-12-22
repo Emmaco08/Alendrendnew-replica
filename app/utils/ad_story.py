@@ -23,7 +23,7 @@ _CTA_PATTERN = re.compile(
     r'^(?:apply|join|call|order|register|shop|book|sign\s+up|enrol[l]?|buy|visit|'
     r'contact|learn|get\s+started|get\s+yours|get\s+tickets?|subscribe|discover|'
     r'reserve|claim|start|try|download|whatsapp\s+us|dm\s+to\s+order|chat\s+with\s+us|'
-    r'grab\s+yours|limited\s+slots)\b.{0,19}$',
+    r'grab\s+yours)\b.{0,19}$',
     re.I,
 )
 
@@ -456,6 +456,10 @@ def _palette(image):
 
     c1 = clusters[0]
     panel_rgb = _make_rich_panel_from_cluster(c1)
+    # Retain the printed dark ink when it already provides good contrast.
+    if (c1['v'] >= .28 and _contrast_ratio(c1['rgb'], (255,255,255)) >= 8
+            and not is_ai_slop_color(c1['rgb'])):
+        panel_rgb = c1['rgb']
 
     # Pick genuine 2nd distinct brand hue from the flyer for high-impact contrast
     c2 = next((c for c in clusters[1:] if _hue_dist(c['h'], c1['h']) >= 0.08), None)
@@ -1117,14 +1121,28 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
         middle = (y + b) / 2.0
         confidence = entry['confidence']
 
+        # Mark contact repairs for review. Missing digits cannot be inferred.
+        repaired = re.sub(r'\b(www\.[a-z0-9-]{3,})(com|org|net)\b',r'\1.\2',text,flags=re.I)
+        if repaired != text:
+            unsure.append(text)
+            text = repaired
         webs = _extract_web(text)
-        numbers = _extract_phones(text)
+        numbers = []
+        for number in _extract_phones(text):
+            key = _canonical_phone_key(number)
+            if re.match(r'^(?:0[789]|234[789])', key) and len(key) != 11:
+                unsure.append(number)
+            else:
+                numbers.append(number)
+        if not numbers and not webs and re.fullmatch(r'(?:contacts?|mobile|phone|tel)?[:\s+()\d.-]*\d{7,}', text, re.I):
+            unsure.append(text)
+            continue
 
         # Handle lines containing website/email + social handle or separator (e.g. "www.apex.ng | @apex")
         if webs:
             if not site:
                 site = webs[0]
-            for extra_web in webs[1:]:
+            for extra_web in webs:
                 if extra_web != site and extra_web not in extras:
                     extras.append(extra_web)
             # Also check if a phone number or @handle shares the same footer line
@@ -1172,6 +1190,9 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
                 offers.append(text)
             continue
 
+        if re.fullmatch(r'[hk]ey\s+highlights[: ]*', text, re.I):
+            heading = 'Key highlights'
+            continue
         if _SECTION_HEADING_PATTERN.match(text):
             sec_title = text.rstrip(': -').strip()
             if sec_title.isupper():
@@ -1197,7 +1218,11 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
             continue
 
         if text.startswith('@') or (text.isupper() and len(text) > 5 and middle > 0.78 and active_section is None):
-            extras.append(text)
+            if (extras and extras[-1].startswith('@') and text.isupper()
+                    and re.search(r'\b(?:LTD|LIMITED|LLC|INC|PLC)\.?$', text)):
+                extras[-1] += ' ' + text
+            else:
+                extras.append(text)
             continue
 
         if active_section is not None:
@@ -1231,7 +1256,15 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
             pages.append(dict(title=title, items=deduped))
 
     # Build scenes cleanly while preserving exact deterministic output on standard framed flyers
-    if offers:
+    # A stacked display title often spans two separate OCR lines. Preserve
+    # their wording, and use the title as the heading rather than two bullets.
+    display = [e for e in validated if e['text'] in offers and e['box'][1] < .45
+               and e['box'][3] - e['box'][1] >= .043]
+    display.sort(key=lambda e:e['box'][1])
+    title = ' '.join(e['text'] for e in display[:2])
+    if title and len(title) <= 64 and len(offers)>min(2,len(display)) and not training:
+        add(title, [item for item in offers if item not in [e['text'] for e in display[:2]]])
+    elif offers:
         add('Programmes available' if training else 'Featured offer', offers)
     for sec_title, sec_items in sections:
         if sec_items:
@@ -1267,6 +1300,12 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
     brand_palette = _palette(art)
     flyer_themes = flyer_palette_variations(art)
     logo_box = _detect_logo_box(art, ordered)
+    if logo_box:
+        # Reject a false logo taken from inside the main picture.
+        lx, ly, lr, lb = logo_box
+        overlap = max(0, min(lr,hero[2])-max(lx,hero[0])) * max(0, min(lb,hero[3])-max(ly,hero[1]))
+        if overlap > .5*(lr-lx)*(lb-ly) and hero != logo_box:
+            logo_box = None
     hero_area = max(0.0, (hero[2] - hero[0]) * (hero[3] - hero[1]))
     visual_mode = 'logo' if (
         (logo_box and hero == logo_box)
@@ -1283,6 +1322,8 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
             merged_presets.append(preset)
 
     picked_design = pick_design(art, brand=brand, title=lead_title, exclude=exclude_design)
+    if not exclude_design and (len(display) >= 2 or any(len(p['items']) >= 5 for p in pages)):
+        picked_design = 'editorial_split'
     base = dict(
         brand=brand,
         action=action,
@@ -1297,7 +1338,7 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
         design=picked_design,
         design_options=list(STORY_DESIGNS),
         palette_presets=merged_presets,
-        uncertain=unsure,
+        uncertain=list(dict.fromkeys(unsure)),
         original=[line['raw_text'] for line in validated],
         campaign_title=campaign_title,
         campaign_url=_suggest_campaign_url(site, phones),
@@ -1535,6 +1576,8 @@ def _pages(pages):
             raise ValueError('Review each scene before creating the banner.')
         title = page['title'].strip()
         items = [s.strip() for s in page['items'] if s.strip()]
+        if 'Review and enter your flyer highlights' in items:
+            raise ValueError('Add your own wording under Animated scenes before creating the banner.')
         if not title or not items or len(items) > 40 or any(len(s) > 300 for s in [title] + items):
             raise ValueError('Each scene needs a short heading and at least one detail.')
         if len(items) >= 5 and max(_font(19, 600).getlength(s) for s in items) <= 278:
@@ -1647,7 +1690,7 @@ def _frame_hero_panel(crop, panel_rgb, target_size=(PANEL, FOOT), stage_rgb=None
     ar_ratio = crop_ar / max(0.01, target_ar)
 
     # Full-bleed edge-to-edge photo when non-uniform photo has close aspect ratio (no ugly letterbox bars!)
-    if not uniform and 0.72 <= ar_ratio <= 1.38 and min(crop.size) >= 120:
+    if not uniform and 0.98 <= ar_ratio <= 1.02 and min(crop.size) >= 120:
         return ImageOps.fit(crop, (tw, th), Image.Resampling.LANCZOS, centering=(0.5, 0.45))
 
     hero = ImageOps.contain(crop, (tw, th), Image.Resampling.LANCZOS)
@@ -1777,6 +1820,8 @@ def _draw_footer(canvas, t, cta, site, phone, variant='standard'):
     y_mid = 327
     rule_alt = t.get('footer_rule_alt', t['detail_on_panel'])
 
+    if not (cta or site or phone):
+        return
     if variant == 'angled' and cta:
         # Dramatic two-tone angled CTA wedge on the left + deep matte contact strip on the right
         d.rectangle((0, FOOT, 1079, 359), fill=t['footer_bg'])
@@ -1976,72 +2021,66 @@ def _draw_brand_mark(canvas, d, art, y_crop, brand, x, y_mid, max_w, color, acce
 
 
 def _render_editorial_split(art, crop, y_crop, t, brand, cta, site, phone, pages, *, visual_mode='subject', logo_box=None, hero_box=None):
-    """Design 1: Editorial Luxe — Multi-color diagonal wash, serif typography, inset gallery card, hairline structure."""
-    base = _make_multicolor_backdrop(SIZE, t, mode='diag')
+    """An unbroken artwork panel and a flexible, typeset offer column."""
+    base = Image.new('RGB', SIZE, t['panel_rgb'])
     d = ImageDraw.Draw(base)
-    _draw_crown_ribbon(d, t, split_x=412, height=3)
-    # Recessed complementary stage bay on left
-    d.rectangle((0, 3, 412, FOOT - 1), fill=t['stage_bg'])
-    d.line([(412, 3), (412, FOOT - 1)], fill=t['detail_on_panel'], width=1)
-    _paste_visual_showcase(base, crop, (16, 16, 396, 280), 10, t, visual_mode=visual_mode, border_rgb=t['surface_border'], shadow=True)
-    d = ImageDraw.Draw(base)
-
-    left = 442
-    _draw_brand_mark(
-        base, d, art, y_crop, brand, left, 32, 460,
-        t['accent_on_panel'], t['accent_on_panel'],
-        size=14, detail_color=t['detail_on_panel'], logo_box=logo_box, hero_box=hero_box, visual_mode=visual_mode,
-    )
-    d.line([(left, 52), (1048, 52)], fill=t['hairline'], width=1)
-    _draw_footer(base, t, cta, site, phone, 'standard')
-
+    left = 436
+    stage = (400, FOOT)
+    if visual_mode == 'logo':
+        hero = _frame_logo_plaque(crop, t, stage)
+    else:
+        hero = _frame_hero_panel(crop, t['panel_rgb'], stage)
+    base.paste(hero, (0, 0))
+    d.rectangle((400, 0, 405, FOOT-1), fill=t['accent_on_panel'])
+    _draw_brand_mark(base, d, art, y_crop, brand, left, 32, 488, t['ink'],
+                     t['accent_on_panel'], size=17, logo_box=logo_box,
+                     hero_box=hero_box, visual_mode=visual_mode)
+    d.line((left, 56, 1048, 56), fill=t['hairline'], width=1)
+    _draw_footer(base, t, cta, site, phone)
     cards, holds = [], []
-    for index, (title, items, cols) in enumerate(pages):
+    for index,(title, items, cols) in enumerate(pages):
         card = base.copy()
         pen = ImageDraw.Draw(card)
-        _draw_progress_pills(
-            pen, len(pages), index, 1048, 32, t['accent_on_panel'], t['pill_inactive'],
-            width=92, detail_rgb=t['detail_on_panel'],
-        )
-
-        heading_lines, heading_font = _fit_heading(title, 606, serif=True, max_pt=33, min_pt=18)
-        if len(heading_lines) == 1:
-            pen.text((left, 84), heading_lines[0], font=heading_font, fill=t['ink'], anchor='lm')
-            rule_y = 110
-            copy_top = 128
+        if len(pages) > 1:
+            _draw_progress_pills(pen, len(pages), index, 1048, 32,
+                                 t['accent_on_panel'], t['pill_inactive'])
+        headings, face = _fit_heading(title, 610, serif=True, max_pt=49)
+        title_height = len(headings)*(face.size+7)
+        available = FOOT - 97 - title_height
+        col_w = 273 if cols==2 else 584
+        for pt in range(30 if len(items)<=2 else 24, 11, -1):
+            font = _font(pt, 600)
+            try:
+                groups = [_wrap(item, font, col_w) for item in items]
+            except ValueError:
+                continue
+            rows = (len(groups)+cols-1)//cols
+            lines = max(sum(map(len,groups[j:j+rows])) for j in range(0,len(groups),rows))
+            if lines*(pt+5) + (rows-1)*5 <= available:
+                break
         else:
-            lh = heading_font.size + 4
-            pen.text((left, 75), heading_lines[0], font=heading_font, fill=t['ink'], anchor='lm')
-            pen.text((left, 75 + lh), heading_lines[1], font=heading_font, fill=t['ink'], anchor='lm')
-            rule_y = 75 + lh + heading_font.size // 2 + 8
-            copy_top = rule_y + 14
-        # Two-tone accent rule beneath headline
-        pen.rectangle((left, rule_y, left + 40, rule_y + 2), fill=t['accent_on_panel'])
-        pen.rectangle((left + 44, rule_y, left + 60, rule_y + 2), fill=t['detail_on_panel'])
-
-        avail_h = max(108, FOOT - copy_top - 12)
-        col_w = 274 if cols == 2 else 578
-        font, groups = _fit_body_layout(items, cols, col_w, avail_h, max_pt=21, min_pt=15, weight=600)
-        rows = (len(groups) + cols - 1) // cols
-        lh = font.size + 5
-        count = sum(map(len, groups)) if cols == 1 else sum(max(1, len(g)) for g in groups[:rows])
-        gap = max(6, min(16, (avail_h - count * lh) // max(1, rows - 1)))
-        top = copy_top
-        for i, group in enumerate(groups):
-            px = left + (i // rows) * 310
-            if i == rows:
-                top = copy_top
-            cy = top + lh // 2
-            marker_rgb = t['accent_on_panel'] if i % 2 == 0 else t['detail_on_panel']
-            pen.rectangle((px, cy - 1, px + 12, cy + 1), fill=marker_rgb)
+            raise ValueError('Split the longer details into another scene.')
+        gap = min(14,(available-lines*(pt+5))//max(1,rows-1))
+        space = available-lines*(pt+5)-gap*(rows-1)
+        y = 69 + space//2
+        for heading in headings:
+            pen.text((left,y),heading,font=face,anchor='lt',fill=t['ink'])
+            y += face.size+7
+        top = y + 11
+        for j,group in enumerate(groups):
+            if j % rows == 0:
+                y = top
+            x = left + (j//rows)*312
+            if len(groups)>1:
+                pen.ellipse((x,y+pt//2,x+8,y+pt//2+8),fill=t['accent_on_panel'])
+                x += 19
             for line in group:
-                pen.text((px + 22, top + lh // 2), line, font=font, fill=t['ink'], anchor='lm')
-                top += lh
-            top += gap
+                pen.text((x,y+(pt+5)//2),line,font=font,anchor='lm',fill=t['ink_muted'])
+                y += pt+5
+            y += gap
         cards.append(card)
-        holds.append(max(4200, min(8300, 180 * len(' '.join(items).split()) + 1300)))
-
-    return cards, holds, {'mode': 'lift', 'zone': (422, 56, 1080, FOOT), 'split_y': 122, 'pills': (940, 16, 1060, 48), 'bg': base}
+        holds.append(max(4200, min(8300, 200*len(' '.join(items).split())+1500)))
+    return cards, holds, {'mode':'curtain','zone':(425,57,1080,FOOT),'pills':(940,16,1060,48),'bg':base}
 
 
 def _render_mirror_stage(art, crop, y_crop, t, brand, cta, site, phone, pages, *, visual_mode='subject', logo_box=None, hero_box=None):
@@ -2444,36 +2483,61 @@ def _encode_story_gif(cards, holds, t, anim):
     for index, card in enumerate(cards):
         append(card, holds[index])
         if len(cards) == 1:
-            # Subtle living hairline shimmer strictly on y=294..297 (keeps y=300..360 pixel-identical)
-            for step in range(1, 7):
+            # A single offer still gets a real motion pass. A feathered highlight
+            # follows the artwork, with a gentle lift and settle on the type.
+            zone = (zx0,zy0,zx1,zy1)
+            block = card.crop(zone)
+            plain = _clean_bg_slice(zone)
+            sheen = Image.new('L',(260,1))
+            sheen.putdata([round(48*(1-abs(i-130)/130)**2) for i in range(260)])
+            sheen = sheen.resize((260, FOOT))
+            white = Image.new('RGB', sheen.size, 'white')
+            for step in range(1, 21):
                 f = card.copy()
-                cursor = int(1080 * step / 6)
-                ImageDraw.Draw(f).rectangle((max(0, cursor - 220), FOOT, cursor, FOOT + 2), fill=runner_rgb)
-                append(f, 80)
+                u = step/21
+                envelope = 16*u*u*(1-u)*(1-u)
+                offset = max(1, round(5*envelope))
+                if offset:
+                    shifted = plain.copy()
+                    shifted.paste(block,(0,-offset))
+                    f.paste(shifted,zone[:2])
+                f.paste(white,(int(1340*u)-260,0),sheen)
+                append(f,50)
             continue
 
-        next_card = cards[(index + 1) % len(cards)]
-        for step in range(1, 13):
+        next_card = cards[(index+1) % len(cards)]
+        for step in range(1, 17):
             f = card.copy()
-            if pills_box and step >= 6:
+            if pills_box and step >= 8:
                 f.paste(next_card.crop(pills_box), pills_box[:2])
 
-            if mode == 'dissolve':
-                t_norm = step / 12.0
+            if mode == 'curtain':
+                # A slanted leading edge reveals the new scene, without mixing
+                # two sets of words or disturbing the campaign contact strip.
+                u = step / 16
+                eased = u*u*(3-2*u)
+                x = round(zx0-60 + (zx1-zx0+60)*eased)
+                mask = Image.new('L',SIZE)
+                ImageDraw.Draw(mask).polygon([(zx0,zy0),(x+54,zy0),(x,zy1-1),(zx0,zy1-1)],255)
+                f.paste(next_card,(0,0),mask)
+                if 1 < step < 16:
+                    ImageDraw.Draw(f).line((x+54,zy0,x,zy1-1),fill=runner_rgb,width=4)
+            elif mode == 'dissolve':
+                t_norm = step / 16.0
                 eased = t_norm * t_norm * (3.0 - 2.0 * t_norm)
                 a_blk = card.crop((zx0, zy0, zx1, zy1))
                 b_blk = next_card.crop((zx0, zy0, zx1, zy1))
                 blended = Image.blend(a_blk, b_blk, eased)
                 f.paste(blended, (zx0, zy0))
             elif mode == 'shutter_x':
-                t_norm = step / 12.0
+                t_norm = step / 16.0
                 eased = 1.0 - (1.0 - t_norm) ** 3
                 cut = zx0 + max(1, int((zx1 - zx0) * eased))
                 f.paste(next_card.crop((zx0, zy0, cut, zy1)), (zx0, zy0))
                 if cut < zx1 - 2:
                     ImageDraw.Draw(f).rectangle((cut - 2, zy0, cut, zy1 - 1), fill=t['accent_on_panel'])
             elif mode == 'slide_x':
-                t_norm = step / 12.0
+                t_norm = step / 16.0
                 src = card if t_norm < 0.5 else next_card
                 amount = (2 * t_norm if t_norm < 0.5 else 2 - 2 * t_norm) ** 2
                 zone_box = (zx0, zy0, zx1, zy1)
@@ -2489,7 +2553,7 @@ def _encode_story_gif(cards, holds, t, anim):
             else:
                 split_y = anim.get('split_y', 124)
                 for delay, top_y, bottom_y in ((0, zy0, split_y), (2, split_y, zy1)):
-                    t_norm = max(0.0, min(1.0, (step - delay) / 10.0))
+                    t_norm = max(0.0, min(1.0, (step - delay) / 14.0))
                     src = card if t_norm < 0.5 else next_card
                     amount = (2 * t_norm if t_norm < 0.5 else 2 - 2 * t_norm) ** 2
                     sub_box = (zx0, top_y, zx1, bottom_y)
@@ -2504,9 +2568,9 @@ def _encode_story_gif(cards, holds, t, anim):
                         f.paste(moved.crop((0, 0, blk.width, blk.height - dy)), (zx0, top_y + dy))
 
             # Hairline progress runner strictly on y=294..296 (above y=300 so contact dock stays immutable)
-            cursor = int(1080 * step / 12)
+            cursor = int(1080 * step / 16)
             ImageDraw.Draw(f).rectangle((max(0, cursor - 180), FOOT, cursor, FOOT + 2), fill=runner_rgb)
-            append(f, 58)
+            append(f, 50)
 
     out = BytesIO()
     encoded[0].save(out, 'GIF', save_all=True, append_images=encoded[1:], loop=0, duration=durations, optimize=False)
@@ -2590,4 +2654,20 @@ def render_story(art, raw):
         logo_box=logo_box,
         hero_box=[x, y, r, b],
     )
+    transition = script.get('transition', 'auto')
+    if transition in ('curtain','slide_x','dissolve'):
+        anim['mode'] = transition
+    timing = script.get('timing','auto')
+    if timing in ('5', '7', '9'):
+        holds = [int(timing)*1000]*len(cards)
+    if not (cta or site or phone):
+        # A blank contact bar wastes space on event and product artwork.
+        # Fill it using the original brand or title, with the matched accent.
+        for card in cards:
+            pen = ImageDraw.Draw(card)
+            pen.rectangle((0,FOOT,1079,359),fill=tokens['footer_bg'])
+            label = next((item for page in script['pages'] for item in page['items']
+                          if _DATE_TIME_PATTERN.search(item)), brand or pages[0][0])
+            label, font = _fit_soft(label, 1000, 23, 13, 700)
+            pen.text((540,327),label,font=font,anchor='mm',fill=tokens['footer_ink'])
     return _encode_story_gif(cards, holds, tokens, anim)

@@ -1427,6 +1427,7 @@ def og_category_image(slug):
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     lead = (
         Article.query.filter_by(status='published', category_id=cat.id)
+        .filter(Article.featured_image.isnot(None), Article.featured_image != '')
         .order_by(Article.published_at.desc(), Article.id.desc())
         .first()
     )
@@ -1440,7 +1441,7 @@ def og_category_image(slug):
         title=f'{cat.name} News & Analysis — {settings.get("site_name", "PSG Global Media")}',
         excerpt=cat.description or f'Latest verified {cat.name.lower()} breaking news and in-depth dispatches.',
         category_name=cat.name,
-        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
+        image_url=lead.featured_image if lead else None,
         domain=domain,
         style=style,
         article_id=cat.id,
@@ -1463,8 +1464,8 @@ def og_topic_image(topic_slug):
     if not topic_obj:
         abort(404)
     parent_cat = Category.query.filter(Category.slug.ilike(topic_obj['parent'])).first()
-    articles, _ = query_topic_slice(topic_obj, parent_category=parent_cat, page=1, per_page=1)
-    lead = articles[0] if articles else None
+    articles, _ = query_topic_slice(topic_obj, parent_category=parent_cat, page=1, per_page=12)
+    lead = next((a for a in articles if a.featured_image), None)
 
     settings = SiteSetting.get_all()
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
@@ -1476,7 +1477,7 @@ def og_topic_image(topic_slug):
         title=f'{topic_obj["name"]} — {settings.get("site_name", "PSG Global Media")}',
         excerpt=topic_obj.get('desc') or f'Latest {topic_obj["name"]} reporting and analysis.',
         category_name=topic_obj['name'],
-        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
+        image_url=lead.featured_image if lead else None,
         domain=domain,
         style=style,
         article_id=abs(hash(topic_slug)) % 97 + 1,
@@ -1500,6 +1501,7 @@ def og_site_image():
     tagline = settings.get('site_tagline') or 'Giving Voice to the People, Reporting the Truth.'
     lead = (
         Article.query.filter_by(status='published')
+        .filter(Article.featured_image.isnot(None), Article.featured_image != '')
         .order_by(Article.is_featured.desc(), Article.published_at.desc())
         .first()
     )
@@ -1511,7 +1513,7 @@ def og_site_image():
         title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
         excerpt=settings.get('site_description') or '',
         category_name='GLOBAL MEDIA',
-        image_url=lead.featured_image if lead and style not in ('atlas', 'folio', 'signal') else None,
+        image_url=lead.featured_image if lead else None,
         domain=domain,
         style=style,
         article_id=1,

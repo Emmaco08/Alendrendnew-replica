@@ -100,3 +100,63 @@
  .flyer-work:has(#story-tools:not([hidden])) .flyer-proof {padding:10px;gap:9px}
  .flyer-work:has(#story-tools:not([hidden])) .flyer-stage {padding:5px;min-height:105px}
 }
+
+/* Campaign workbench */
+.flyer-studio [hidden] {display:none!important}
+.flyer-identity,.flyer-topline {display:flex;align-items:center;gap:14px}
+.flyer-identity>span {background:#161619;color:white;padding:12px;display:flex;border-radius:10px}
+.flyer-studio .flyer-identity h2 {font:700 25px/1.1 var(--font-sans);letter-spacing:-.04em}
+.flyer-studio .flyer-identity p {font-size:13px}
+.flyer-proof {background:#f7f7f7;gap:12px;border-left:1px solid #dedede}
+.flyer-topline {justify-content:space-between;min-height:34px}
+.flyer-topline strong {font-size:16px;letter-spacing:-.02em}
+.flyer-topline .nr-btn {font-size:12px;min-height:32px}
+.flyer-stage {isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(#444448 .7px,transparent 1px) 0 0/16px 16px,#202023;min-height:240px;padding:16px;grid-template-columns:minmax(0,1fr);border:none;border-radius:8px}
+.flyer-stage #flyer-empty,.flyer-stage #flyer-empty p {color:#dedee1}
+.flyer-stage #flyer-result {max-height:335px;box-shadow:0 10px 24px #0004}
+#flyer-status {margin:0;font-size:12px;font-variant-numeric:tabular-nums}
+#flyer-actions .nr-btn {flex:auto;justify-content:center;padding-inline:12px;min-height:39px;font-size:13px}
+#flyer-actions [data-apply=main] {order:-1}
+#flyer-matches {margin-top:5px;padding-top:16px;border-top:1px solid #dadadd}
+#flyer-matches strong {font-size:14px}
+#flyer-matches div {grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#flyer-matches button {padding:11px 10px;min-width:0;font-size:12px;border-radius:6px}
+#flyer-matches button[aria-pressed=true] {box-shadow:none;border-color:#151517;color:white;background:#151517}
+#flyer-matches button[aria-pressed=true] span {color:#e1e1e3}
+.flyer-continue {font-size:13px;margin-top:4px}
+#story-tools .story-head strong {font-size:16px}
+#story-tools .story-badge {border-radius:3px;letter-spacing:0;font:600 12px var(--font-sans);text-transform:none;background:#eee;color:#424247;padding:5px 8px}
+#story-tools .story-controls {margin:10px 0}
+#story-tools .story-style-bar {background:transparent;padding:4px 0 16px;border:0;border-radius:0;gap:12px}
+#story-tools .story-style-bar label {font-size:13px}
+#story-tools [type=color] {appearance:none;background:white;border:1px solid #ddd;padding:4px;border-radius:5px}
+#story-tools details summary {font-size:14px}
+#story-tools .story-style-bar select {font-size:13px}
+#story-check {background:#fff;border:1px solid #ddd;border-left:3px solid #ac1830;padding:12px 14px;font-size:13px}
+#story-check p {font-size:13px}
+#story-review {padding:7px 0 0;text-decoration:underline;font:600 13px var(--font-sans);background:none;color:inherit;border:none;cursor:pointer}
+#story-original {cursor:crosshair;touch-action:none;user-select:none}
+#story-original span {pointer-events:none;outline-offset:-2px}
+#story-original span::before,#story-original span::after {position:absolute;content:"";background:#fff;box-shadow:0 0 2px #0008;width:10px;height:10px}
+#story-original span::after {bottom:0;right:0}
+#story-full {background:#111114;color:white;padding:12px;border-radius:10px}
+#story-full img {max-width:90vw;max-height:80dvh;object-fit:contain;margin:auto}
+#story-full::backdrop {backdrop-filter:blur(9px);background:#0c0c10b8}
+@media(prefers-reduced-motion:no-preference) {
+ .flyer-stage img:not([hidden]),#story-full[open],#story-editor:not([hidden]) {animation:flyer-in .3s ease-out}
+ .scanning .flyer-stage::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent,#fff2 49%,#fff9 50%,transparent 51%);animation:flyer-scan 2.3s infinite}
+ @keyframes flyer-in {from {opacity:0;transform:translateY(7px)}}
+ @keyframes flyer-scan {from {transform:translateY(-55%)}to {transform:translateY(55%)}}
+}
+@media(max-width:820px) {
+ .flyer-work:has(#story-tools:not([hidden])) .flyer-proof {order:1;border:0;border-radius:7px}
+ .flyer-work #story-tools {order:2}
+ .flyer-work #flyer-build {order:3}
+ .flyer-work #flyer-matches div {grid-template-columns:1fr}
+ .flyer-work #flyer-matches button {display:flex;align-items:center;gap:10px;justify-content:space-between}
+ .flyer-identity>span {display:none}
+ .flyer-work #flyer-result {max-height:270px}
+ .flyer-work #flyer-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .flyer-work .flyer-pair {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .flyer-stage {border-radius:5px}
+}

@@ -17,7 +17,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         'bento_cards',
     ];
     const DESIGN_LABELS = {
-        editorial_split: 'Editorial Luxe',
+        editorial_split: 'Editorial',
         mirror_stage: 'Mirror Asymmetric',
         cinematic_spotlight: 'Cinematic Spotlight',
         swiss_magazine: 'Swiss Grid Magazine',
@@ -68,6 +68,36 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         Object.assign(get('story-original').querySelector('span').style,
             { left: x + '%', top: y + '%', width: Math.max(0, r - x) + '%', height: Math.max(0, b - y) + '%' });
     }
+
+    // Keep the percentage fields as the accessible equivalent of drawing a crop.
+    const surface = get('story-original');
+    let origin;
+    function point(event) {
+        const rect = surface.getBoundingClientRect();
+        return [(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height]
+            .map(value => Math.min(1,Math.max(0,value)));
+    }
+    surface.onpointerdown = e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        origin = point(e);
+        surface.setPointerCapture(e.pointerId);
+    };
+    surface.onpointermove = e => {
+        if (!origin || !surface.hasPointerCapture(e.pointerId)) return;
+        const [x,y] = point(e);
+        const [ox,oy] = origin;
+        const box = [Math.min(ox,x), Math.min(oy,y), Math.max(ox,x), Math.max(oy,y)];
+        if (box[2]-box[0]<.025 || box[3]-box[1]<.025) return;
+        setCropBox(box);
+        visualMode = 'subject';
+        focusSelect.value = 'custom';
+        invalidate();
+    };
+    surface.onlostpointercapture = () => { origin = null; };
+    get('story-reset-crop').onclick = () => {
+        focusSelect.value = 'subject';
+        focusSelect.dispatchEvent(new Event('input',{bubbles:true}));
+    };
 
     function applyPalette(pal, triggerRebuild = false) {
         if (!Array.isArray(pal) || pal.length !== 3) return;
@@ -125,7 +155,13 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     }
 
     editor.addEventListener('input', e => {
+        if (['story-motion','story-timing'].includes(e.target.id)) {
+            invalidate();
+            if (ready && onRebuild) onRebuild();
+            return;
+        }
         if (e.target === designSelect) {
+            if (badge) badge.textContent = badge.textContent.split(' · ')[0];
             if (designSelect.value !== 'auto') {
                 currentDesign = designSelect.value;
                 setStoredDesign(currentDesign);
@@ -138,10 +174,10 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             const mode = focusSelect.value;
             if (mode === 'logo') {
                 visualMode = 'logo';
-                setCropBox(detectedLogoBox || [0.05, 0.02, 0.45, 0.24]);
+                setCropBox(detectedLogoBox);
             } else if (mode === 'full') {
                 visualMode = 'subject';
-                setCropBox([0.02, 0.02, 0.98, 0.78]);
+                setCropBox([0, 0, 1, 1]);
             } else {
                 visualMode = 'subject';
                 setCropBox(detectedSubjectBox);
@@ -151,8 +187,9 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             return;
         }
         if (e.target && e.target.type === 'color') syncActiveSwatch();
-        if (edges.includes(e.target) && focusSelect && focusSelect.value !== 'full') {
-            focusSelect.value = 'full';
+        if (edges.includes(e.target) && focusSelect) {
+            visualMode = 'subject';
+            focusSelect.value = 'custom';
         }
         drawCrop();
         invalidate();
@@ -162,6 +199,14 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         single.forEach(key => { get('story-' + key).value = data[key] || ''; });
         get('story-phones').value = (data.phones || []).join('\n');
         const uncertain = data.uncertain || [];
+        const check = get('story-check');
+        const questionable = uncertain.filter(line => /\d{4}|www\.|\S+@\S+\.\w+|website|contact number/i.test(line));
+        check.hidden = !questionable.length;
+        check.querySelector('p').textContent = questionable.join(' · ');
+        get('story-review').onclick = () => {
+            get('story-contacts').open = true;
+            get('story-site').focus();
+        };
         get('story-uncertain').textContent = uncertain.length
             ? 'Check these uncertain fragments against the original — ' + uncertain.join(' · ')
             : '';
@@ -174,7 +219,8 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         detectedLogoBox = (Array.isArray(data.logo_box) && data.logo_box.length === 4) ? data.logo_box : null;
         visualMode = data.visual_mode === 'logo' ? 'logo' : 'subject';
         if (focusSelect) focusSelect.value = visualMode === 'logo' ? 'logo' : 'subject';
-        setCropBox(detectedSubjectBox);
+        focusSelect.querySelector('[value=logo]').disabled = !detectedLogoBox;
+        setCropBox(visualMode === 'logo' && detectedLogoBox ? detectedLogoBox : detectedSubjectBox);
 
         // Pick a fresh design that differs from the previously rendered one
         const prev = getStoredDesign();
@@ -205,7 +251,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
                 ai_director: 'Smart AI + Multi-Pass OCR',
                 ocr_smart: 'Multi-Pass OCR',
             };
-            badge.textContent = (labels[lastMeta.reader_mode] || 'Smart Read') + ' · ' + (DESIGN_LABELS[currentDesign] || 'Editorial');
+            badge.textContent = labels[lastMeta.reader_mode] || 'Smart Read';
             badge.hidden = false;
         }
         editor.hidden = false;
@@ -232,7 +278,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         }
         if (badge) {
             const modeLabel = badge.textContent.split(' · ')[0] || 'Smart Read';
-            badge.textContent = modeLabel + ' · ' + (DESIGN_LABELS[currentDesign] || 'Editorial');
+            badge.textContent = modeLabel;
             badge.hidden = false;
         }
         invalidate();
@@ -260,6 +306,8 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             visual_mode: visualMode,
             logo_box: detectedLogoBox,
             design: currentDesign,
+            transition: get('story-motion').value,
+            timing: get('story-timing').value,
             variation: variationCounter,
             pages: [...list.children].map(row => ({
                 title: row.querySelector('input').value,
@@ -269,7 +317,18 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     }
 
     function meta() {
-        return { ...lastMeta, design: currentDesign, design_label: DESIGN_LABELS[currentDesign] || 'Editorial Luxe' };
+        const site = get('story-site').value.trim();
+        const phones = byLine(get('story-phones').value);
+        const brand = get('story-brand').value.trim();
+        let url = '';
+        if (/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s]*)?$/i.test(site)) {
+            url = /^https?:\/\//i.test(site) ? site : 'https://' + site;
+        } else if (!site && phones.length) {
+            const digits = phones[0].replace(/\D/g,'').replace(/^0(?=[789]\d{9}$)/,'234');
+            if (/^\d{10,15}$/.test(digits)) url = 'https://wa.me/' + digits;
+        }
+        const title = brand !== lastMeta.brand ? brand : lastMeta.campaign_title;
+        return { ...lastMeta, campaign_url:url, campaign_title:title, brand, site, phones, design: currentDesign, design_label: DESIGN_LABELS[currentDesign] || 'Editorial Luxe' };
     }
 
     // --- Multi-Pass Canvas Preprocessing for Flyers ---
@@ -474,6 +533,54 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         );
     }
 
+    // Re-read small contact lines at native line height, independently from
+    // neighbouring columns and artwork. Never pad a short number with guesses.
+    async function refineContacts(engine, canvas, lines, id) {
+        const compact = text => text.replace(/[^\d]/g, '');
+        const validMobile = text => /^(?:0[789]\d{9}|234[789]\d{9})$/.test(compact(text));
+        const web = text => /(?:www\.|https?:\/\/)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:[/?]|$)/i.test(text.trim());
+        const jobs = lines.filter(line => {
+            const n = compact(line.text).length;
+            return (n >= 7 && n < 15 && (!validMobile(line.text) || line.confidence < 68))
+                || (/www\.|https?:\/\//i.test(line.text) && !web(line.text));
+        }).slice(0, 6);
+        for (const line of jobs) {
+            if (token !== id) return;
+            const [x,y,r,b] = line.box;
+            const height = (b-y)*canvas.height;
+            if (height < 3 || b-y > .12) continue;
+            const sx = Math.max(0,x*canvas.width-height*.42);
+            const sy = Math.max(0,y*canvas.height-height*.13);
+            const sw = Math.min(canvas.width-sx,(r-x)*canvas.width+height*3.2);
+            const sh = Math.min(canvas.height-sy,height*1.26);
+            const scale = Math.min(5,66/sh,1900/sw);
+            const strip = document.createElement('canvas');
+            strip.width = Math.round(sw*scale)+28;
+            strip.height = Math.round(sh*scale)+28;
+            const ctx = strip.getContext('2d');
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0,0,strip.width,strip.height);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(canvas,sx,sy,sw,sh,14,14,strip.width-28,strip.height-28);
+            const region = ctx.getImageData(14,14,strip.width-28,strip.height-28);
+            const {lum,p2,p98,darkRatio} = computeLuminance(region.data,region.width,region.height);
+            const cleaned = buildPolarityCanvas(lum,region.width,region.height,p2,p98,darkRatio>.48);
+            ctx.drawImage(cleaned,14,14);
+            const phone = compact(line.text).length >= 7 && !/www\.|https?:/i.test(line.text);
+            await engine.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:phone ? '0123456789+' : ''});
+            const {data} = await engine.recognize(strip);
+            const corrected = data.text.trim();
+            if (phone && !validMobile(line.text) && validMobile(corrected) &&
+                    compact(corrected).startsWith(compact(line.text).slice(0,5))) {
+                line.text = corrected;
+            } else if (!phone && web(corrected) &&
+                    corrected.toLowerCase().replace(/\W/g,'') === line.text.toLowerCase().replace(/\W/g,'')) {
+                line.text = corrected;
+            } else continue;
+            line.confidence = data.confidence;
+        }
+    }
+
     async function recognise(file, id) {
         if (!window.Tesseract) {
             if (!loading) loading = new Promise((resolve, reject) => {
@@ -557,7 +664,10 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
                 if (id !== token) return [];
             }
 
-            return mergeLines(allCandidates);
+            const merged = mergeLines(allCandidates);
+            passLabel = 'Verifying small contact lines';
+            await refineContacts(engine, canvas, merged, id).catch(() => {});
+            return merged;
         } finally {
             if (worker === engine) worker = null;
             await engine.terminate();
@@ -569,6 +679,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         if (worker) worker.terminate();
         worker = null;
         ready = null;
+        get('story-check').hidden = true;
         lastMeta = {};
         availablePalettes = [];
         flyerPaletteCount = 0;
@@ -586,7 +697,10 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     }
 
     async function scan(file, force = false) {
-        if (!force && ready === file) return true;
+        if (!force && ready === file) {
+            get('story-check').hidden = !get('story-check').querySelector('p').textContent;
+            return true;
+        }
         reset();
         const id = token;
         original = URL.createObjectURL(file);

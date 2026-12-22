@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 import os
-import urllib.request
+from urllib.parse import urlsplit
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 OG_W = 1200
@@ -18,6 +18,9 @@ OG_STYLES = (
     'atlas',
     'folio',
     'signal',
+    'horizon',
+    'dispatch',
+    'aperture',
 )
 _AUTO_ROTATE_STYLES = (
     'tilted-light',
@@ -28,6 +31,9 @@ _AUTO_ROTATE_STYLES = (
     'atlas',
     'folio',
     'signal',
+    'horizon',
+    'dispatch',
+    'aperture',
 )
 
 _FONTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'static', 'fonts'))
@@ -145,19 +151,27 @@ def apply_psg_cover_watermark(image_bytes: bytes, label: str = 'NEWS') -> bytes:
 
 
 def _fetch_photo(image_url: str | None) -> Image.Image | None:
-    if not image_url or not image_url.startswith(('http://', 'https://')):
+    from flask import current_app, has_app_context
+    from app.utils.image_redactor import fetch_safe_image_bytes
+
+    if not image_url:
         return None
     try:
-        req = urllib.request.Request(
-            image_url,
-            headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'},
-        )
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            raw = resp.read(5_000_000)
-        if not raw or len(raw) < 400:
-            return None
-        return ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert('RGB')
-    except Exception:
+        url = image_url.strip()
+        if url.startswith('//'):
+            url = 'https:' + url
+        if url.startswith(('/uploads/', '/static/')):
+            url = urlsplit(url).path
+        app = current_app if has_app_context() else None
+        raw, _ = fetch_safe_image_bytes(
+            url, upload_folder=app.config.get('UPLOAD_FOLDER') if app else None,
+            static_folder=app.static_folder if app else None, timeout=5)
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.width * image.height > 32_000_000:
+                return None
+            image.draft('RGB', (1200, 630))
+            return ImageOps.exif_transpose(image).convert('RGB')
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         return None
 
 
@@ -197,23 +211,39 @@ PALETTES = {
     'bbc-broadcast': ('#151515', '#ffffff', '#ffcc59'),
     'editorial-split': ('#ffffff', '#101010', '#333333'),
     'crimson-breaking': ('#a20e22', '#ffffff', '#ffdac9'),
-    'atlas': ('#102642', '#fefbf4', '#79ddce'),
+    'atlas': ('#0a2136', '#fefbf4', '#79ddce'),
+    'horizon': ('#101319', '#ffffff', '#ffdb92'),
+    'dispatch': ('#f6f4ed', '#161519', '#ac1630'),
+    'aperture': ('#192c70', '#fffdf9', '#ffdb67'),
     'folio': ('#f8eee1', '#25170d', '#992521'),
     'signal': ('#ffda43', '#161616', '#161616'),
     'glass-spotlight': ('#003f38', '#ffffff', '#a6edc9'),
 }
 
 
-def _headline(draw, title, kind, x, width, ink):
-    for size in range(76, 39, -4):
+def _headline(draw, title, kind, x, width, ink, *, top=150, bottom=506, align_bottom=False):
+    # Measure actual ink, including descenders, before committing to a size.
+    title = ' '.join(title.split())[:400]
+    height = bottom - top
+    for size in range(76, 35, -2):
         font = _load_font(kind, size)
-        step = round(size * 1.22)
-        lines = _wrap_lines(draw, title, font, width, 360 // step)
-        if not lines or not lines[-1].endswith('…'):
+        step = round(size * 1.19)
+        lines = _wrap_lines(draw, title, font, width, max(1, height // step))
+        if not lines:
+            return
+        if ' '.join(lines) == title and all(font.getlength(v) <= width for v in lines):
             break
-    y = 328 - len(lines) * step // 2
+    # Balance the final lines without changing the headline or point size.
+    for i in range(len(lines)-1, 0, -1):
+        prev, sep, word = lines[i-1].rpartition(' ')
+        if not sep:
+            continue
+        trial = word + ' ' + lines[i]
+        if font.getlength(trial) <= width and font.getlength(prev) > font.getlength(lines[i]):
+            lines[i-1], lines[i] = prev, trial
+    y = bottom - len(lines)*step if align_bottom else top + (height-len(lines)*step)//2
     for line in lines:
-        while len(line) > 1 and draw.textlength(line, font=font) > width:
+        while len(line) > 1 and font.getlength(line) > width:
             line = line[:-2] + '…'
         draw.text((x, y), line, font=font, fill=ink, anchor='lt')
         y += step
@@ -286,63 +316,75 @@ def render_article_og_card(
         else:
             chosen = _AUTO_ROTATE_STYLES[abs(int(article_id or 1)) % len(_AUTO_ROTATE_STYLES)]
 
-    photo = None if chosen == 'atlas' else _fetch_photo(image_url)
+    photo = _fetch_photo(image_url)
+    if image_url and photo is None:
+        # Retry temporary origin failures promptly instead of caching the
+        # text-only fallback for a full day on the CDN.
+        from flask import after_this_request, has_request_context
+        if has_request_context():
+            @after_this_request
+            def short_cache(response):
+                response.headers['Cache-Control'] = 'public, max-age=60, s-maxage=60'
+                return response
 
     paper, ink, accent = PALETTES[chosen]
     img = Image.new('RGB', (OG_W, OG_H), paper)
     x, width = 54, 1092
-    if chosen == 'atlas':
-        # Orthographic grid, cropped beyond the right edge.
-        draw = ImageDraw.Draw(img)
-        for r in (40, 100, 160, 220, 280, 340):
-            draw.ellipse((1060-r, 315-280, 1060+r, 315+280), outline=accent, width=3)
-        for y in range(-210, 211, 70):
-            half = int(340 * (1 - (y / 280) ** 2) ** .5)
-            draw.line((1060-half, 315+y, 1060+half, 315+y), fill=accent, width=3)
-        for px, py in [(890, 245), (960, 315), (1080, 455)]:
-            draw.ellipse((px-10, py-10, px+10, py+10), fill=ink)
-        width = 602
-    elif chosen == 'folio':
-        draw = ImageDraw.Draw(img)
-        draw.rectangle((0, 0, 22, OG_H), fill=accent)
-        draw.rectangle((1178, 0, 1199, OG_H), fill=accent)
-        if photo:
-            img.paste(_fit_photo_editorial(photo, (428, 506)), (710, 62))
-            width = 610
-        else:
-            draw.rectangle((773, 0, 1200, 630), fill=accent)
-            for row, letter in enumerate('PSG'):
-                draw.text((986, 110+row*200), letter, font=_load_font('serif_bold',175), fill=paper, anchor='mm')
-            width = 650
-    elif chosen == 'signal':
-        width = 606
-        if photo:
-            img.paste(_fit_photo_editorial(photo, (502, 630)), (698, 0))
-        else:
-            draw = ImageDraw.Draw(img)
-            draw.rectangle((698, 0, 1200, 630), fill=ink)
-            _draw_psg_tiles(draw, 769, 235, 110, 15, paper, ink, suffix=None)
-            draw.text((949, 393), 'GLOBAL MEDIA', font=_load_font('sans_extrabold',44), fill=paper, anchor='mm')
-    elif photo and chosen == 'bbc-broadcast':
+    # Reserve an uninterrupted photo area on every template. The two panoramic
+    # treatments shade the type area only, keeping the rest of the image bright.
+    panoramic = photo is not None and chosen in ('bbc-broadcast', 'horizon')
+    if panoramic:
         img = _fit_photo_editorial(photo, img.size)
-        img = Image.blend(img, Image.new('RGB', img.size, 'black'), 0.62)
+        vertical = chosen == 'horizon'
+        mask = Image.new('L', (1, 630) if vertical else (1200, 1))
+        mask.putdata([round(242 * (i/629)**.68) if vertical else
+                      round(212 * min(1, (1199-i)/590)) for i in range(max(mask.size))])
+        img = Image.composite(Image.new('RGB', img.size, '#070910'), img, mask.resize(img.size))
+        if not vertical:
+            width = 680
     elif photo:
-        left = chosen in ('editorial-split', 'glass-spotlight')
-        inset = 36 if chosen in ('tilted-light', 'glass-spotlight') else 0
-        img.paste(_fit_photo_editorial(photo, (500 - inset, OG_H - 2 * inset)),
-                  (inset if left else 700, inset))
-        x, width = (552 if left else 54), 594
+        # x, y, width, height of image, then the text column.
+        frames = {
+            'folio': (700, 48, 452, 534, 54, 596),
+            'atlas': (653, 0, 547, 630, 50, 553),
+            'tilted-light': (662, 32, 506, 566, 48, 566),
+            'editorial-split': (0, 0, 550, 630, 598, 554),
+            'glass-spotlight': (32, 32, 506, 566, 586, 566),
+            'dispatch': (0, 0, 586, 630, 628, 530),
+            'aperture': (626, 58, 574, 514, 48, 536),
+        }
+        px, py, pw, ph, x, width = frames.get(chosen, (672, 0, 528, 630, 48, 576))
+        fitted = _fit_photo_editorial(photo, (pw, ph))
+        if chosen == 'aperture':
+            mask = Image.new('L', fitted.size, 255)
+            ImageDraw.Draw(mask).polygon([(0,0),(82,0),(0,ph)],fill=0)
+            img.paste(fitted,(px,py),mask)
+        else:
+            img.paste(fitted, (px,py))
+        pen = ImageDraw.Draw(img)
+        if chosen == 'dispatch':
+            pen.rectangle((586,0,1199,14),fill=accent)
+        elif chosen == 'atlas':
+            pen.rectangle((px-7,0,px-1,629),fill=accent)
+        elif chosen == 'folio':
+            pen.rectangle((px-7,py-7,px+pw+6,py+ph+6),outline=accent,width=2)
     draw = ImageDraw.Draw(img)
-    _draw_psg_tiles(draw, x, 48, 48, 7, ink, paper, suffix=None)
-    label = 'BREAKING NEWS' if is_breaking else category_name.upper()
+    label = 'BREAKING NEWS' if is_breaking else (category_name or 'News').upper()
     small = _load_font('sans_bold', 24)
-    draw.text((x + 185, 72), _wrap_lines(draw, label, small, width - 190, 1)[0] if label.strip() else 'NEWS',
-              font=small, fill=accent, anchor='lm')
-    draw.rectangle((x, 120, x + width, 124), fill=accent)
-    face = 'serif_bold' if chosen in ('editorial-split', 'tilted-light', 'bbc-broadcast', 'folio', 'atlas') else 'sans_bold'
-    _headline(draw, title, face, x, width, ink)
-    draw.line((x, 529, x + width, 529), fill=accent, width=2)
-    draw.text((x, 567), domain, font=small, fill=ink, anchor='lm')
+    label = (_wrap_lines(draw, label, small, width-190, 1) or ['NEWS'])[0]
+    face = 'serif_bold' if chosen in ('editorial-split','tilted-light','bbc-broadcast','folio','atlas','dispatch') else 'sans_extrabold'
+    if chosen == 'horizon' and photo:
+        draw.rectangle((38,34,236+round(small.getlength(label))+24,110),fill=paper)
+        _draw_psg_tiles(draw, 52, 48, 48, 7, ink, paper, suffix=None)
+        draw.text((236,72),label,font=small,fill=accent,anchor='lm')
+        _headline(draw,title,face,x,width,ink,top=234,bottom=545,align_bottom=True)
+    else:
+        _draw_psg_tiles(draw, x, 48, 48, 7, ink, paper, suffix=None)
+        draw.text((x+185,72),label,font=small,fill=accent,anchor='lm')
+        draw.rectangle((x,120,x+width,124),fill=accent)
+        _headline(draw,title,face,x,width,ink)
+        draw.line((x,529,x+width,529),fill=accent,width=2)
+    draw.text((x,567),domain,font=small,fill=ink,anchor='lm')
 
     buf = io.BytesIO()
     img.save(buf, format='PNG', optimize=True)

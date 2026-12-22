@@ -7,7 +7,7 @@
 <meta name="author" content="{{ article.author.name }}">
 <meta name="robots" content="{{ 'index' if article.status == 'published' else 'noindex' }}, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 
-{%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug) -%}
+{%- set _og_card_url = site_url ~ url_for('main.og_article_image', slug=article.slug, v='4-' ~ (article.updated_at.strftime('%Y%m%d%H%M%S') if article.updated_at else article.id) ~ '-' ~ (site_settings.og_card_style or 'auto')) -%}
 <meta property="og:site_name" content="{{ site_name }}">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ article.display_title }}">
