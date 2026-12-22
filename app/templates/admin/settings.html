@@ -403,7 +403,7 @@
                     <option value="{{ key }}" {% if settings.og_card_style == key %}selected{% endif %}>{{ name }}</option>
                     {% endfor %}
                 </select>
-                <span class="nr-help">Select a design to preview it with the latest featured photo. Automatic rotates designs across articles.</span>
+                <span class="nr-help">Controls news article share cards (Automatic rotates designs across stories). The homepage always uses the minimalist PSG Global Media logo card.</span>
                 <a id="og-style-link" href="{{ url_for('main.og_site_image', style=settings.og_card_style or 'auto', v='4') }}" target="_blank" rel="noopener">
                     <img id="og-style-proof" src="{{ url_for('main.og_site_image', style=settings.og_card_style or 'auto', v='4') }}"
                          loading="lazy" width="1200" height="630" alt="Open full-size social card preview"

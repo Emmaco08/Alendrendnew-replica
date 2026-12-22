@@ -1500,32 +1500,34 @@ def og_site_image(jpeg=False):
     """Dynamic 1200x630 OpenGraph social card for homepage & section shares."""
     from flask import make_response
     from app.models.setting import SiteSetting
-    from app.utils.og_image import render_article_og_card
+    from app.utils.og_image import render_article_og_card, render_site_logo_og_card
 
     settings = SiteSetting.get_all()
-    domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     site_name = settings.get('site_name') or 'PSG Global Media'
-    tagline = settings.get('site_tagline') or 'Giving Voice to the People, Reporting the Truth.'
-    lead = (
-        Article.query.filter_by(status='published')
-        .filter(Article.featured_image.isnot(None), Article.featured_image != '')
-        .order_by(Article.is_featured.desc(), Article.published_at.desc())
-        .first()
-    )
-    style = (request.args.get('style') or settings.get('og_card_style') or 'cyber-dark').strip().lower()
-    if style == 'auto':
-        style = 'atlas'
+    requested_style = (request.args.get('style') or '').strip().lower()
 
-    card_bytes = render_article_og_card(
-        jpeg=jpeg,
-        title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
-        excerpt=settings.get('site_description') or '',
-        category_name='GLOBAL MEDIA',
-        image_url=lead.featured_image if lead else None,
-        domain=domain,
-        style=style,
-        article_id=1,
-    )
+    if not requested_style or requested_style in ('logo', 'brand'):
+        card_bytes = render_site_logo_og_card(site_name=site_name, jpeg=jpeg)
+    else:
+        domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
+        tagline = settings.get('site_tagline') or 'Giving Voice to the People, Reporting the Truth.'
+        lead = (
+            Article.query.filter_by(status='published')
+            .filter(Article.featured_image.isnot(None), Article.featured_image != '')
+            .order_by(Article.is_featured.desc(), Article.published_at.desc())
+            .first()
+        )
+        style = 'atlas' if requested_style == 'auto' else requested_style
+        card_bytes = render_article_og_card(
+            jpeg=jpeg,
+            title=tagline if site_name == 'PSG Global Media' else f'{site_name} — {tagline}',
+            excerpt=settings.get('site_description') or '',
+            category_name='GLOBAL MEDIA',
+            image_url=lead.featured_image if lead else None,
+            domain=domain,
+            style=style,
+            article_id=1,
+        )
     resp = make_response(card_bytes)
     resp.headers['Content-Type'] = 'image/jpeg' if jpeg else 'image/png'
     resp.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=3600'

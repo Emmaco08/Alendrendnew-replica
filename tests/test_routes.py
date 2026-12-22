@@ -1379,3 +1379,27 @@ def test_whatsapp_card(client, monkeypatch):
         assert im.format == 'JPEG' and im.size == (1200, 630)
         im.verify()
     assert b'/og/site.jpg' in client.get('/').data
+
+
+def test_homepage_monochrome_logo_og_card(client):
+    home_html = client.get('/').get_data(as_text=True)
+    assert home_html.count('property="og:image"') == 1
+    assert '/og/site.jpg?v=5' in home_html
+
+    response = client.get('/og/site.jpg?v=5')
+    assert response.status_code == 200
+    assert response.mimetype == 'image/jpeg'
+    assert len(response.data) <= 80_000
+    with Image.open(io.BytesIO(response.data)) as im:
+        assert im.format == 'JPEG' and im.size == (1200, 630)
+        # Pure black background corners and pure white monochrome tiles in the center
+        assert im.getpixel((20, 20)) == (0, 0, 0)
+        assert im.getpixel((1180, 610)) == (0, 0, 0)
+        # Verify monochrome (no photo color bleed)
+        center = im.crop((380, 200, 820, 440)).convert('RGB')
+        extrema = center.getextrema()
+        assert extrema[0][1] > 240 and extrema[1][1] > 240 and extrema[2][1] > 240
+        # Every sampled pixel on the logo card must be strictly grayscale
+        for r, g, b in center.getdata():
+            assert abs(r - g) <= 4 and abs(g - b) <= 4
+

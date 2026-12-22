@@ -399,3 +399,92 @@ def render_article_og_card(
     else:
         img.save(buf, format='PNG', optimize=True)
     return buf.getvalue()
+
+
+def render_site_logo_og_card(
+    *,
+    site_name: str = 'PSG Global Media',
+    jpeg: bool = False,
+) -> bytes:
+    """Render a minimalist BBC-style monochrome 1200x630 brand card with centered [P][S][G] tiles and site name."""
+    img = Image.new('RGB', (OG_W, OG_H), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    tile_size = 124
+    tile_gap = 20
+    tiles_w = tile_size * 3 + tile_gap * 2  # 412px (~34% width, BBC broadcast proportion)
+
+    cleaned = ' '.join((site_name or 'PSG Global Media').strip().split())
+    upper_name = cleaned.upper()
+    if upper_name.startswith('PSG '):
+        wordmark = upper_name[4:].strip()
+    elif upper_name == 'PSG':
+        wordmark = 'GLOBAL MEDIA'
+    else:
+        wordmark = upper_name or 'GLOBAL MEDIA'
+
+    font_size = 38 if len(wordmark) <= 16 else max(24, int(38 * 16 / len(wordmark)))
+    name_font = _load_font('sans_extrabold', font_size)
+
+    # Measure individual glyphs so we can optically align wordmark flush with the [P][S][G] tiles.
+    char_widths = []
+    for ch in wordmark:
+        if ch == ' ':
+            char_widths.append(font_size * 0.42)
+        else:
+            bb = draw.textbbox((0, 0), ch, font=name_font)
+            char_widths.append(float(bb[2] - bb[0]))
+
+    raw_text_w = sum(char_widths)
+    if len(wordmark) > 1 and raw_text_w < tiles_w:
+        tracking = min(14.0, (tiles_w - raw_text_w) / (len(wordmark) - 1))
+    else:
+        tracking = 2.0
+
+    total_text_w = raw_text_w + tracking * max(0, len(wordmark) - 1)
+    # Cap width if a very long custom site_name was configured.
+    if total_text_w > OG_W - 160:
+        scale = (OG_W - 160) / total_text_w
+        font_size = max(18, int(font_size * scale))
+        name_font = _load_font('sans_extrabold', font_size)
+        char_widths = [
+            font_size * 0.42 if ch == ' ' else float(draw.textbbox((0, 0), ch, font=name_font)[2] - draw.textbbox((0, 0), ch, font=name_font)[0])
+            for ch in wordmark
+        ]
+        tracking = 2.0
+        total_text_w = sum(char_widths) + tracking * max(0, len(wordmark) - 1)
+
+    ref_bb = draw.textbbox((0, 0), 'M', font=name_font)
+    wordmark_h = ref_bb[3] - ref_bb[1]
+    v_gap = 34
+    block_h = tile_size + v_gap + wordmark_h
+    top_y = (OG_H - block_h) // 2
+    tiles_x = (OG_W - tiles_w) // 2
+
+    _draw_psg_tiles(
+        draw,
+        tiles_x,
+        top_y,
+        tile_size=tile_size,
+        gap=tile_gap,
+        tile_bg=(255, 255, 255),
+        tile_fg=(0, 0, 0),
+        suffix=None,
+    )
+
+    cursor_x = (OG_W - total_text_w) / 2.0
+    text_y = top_y + tile_size + v_gap
+    for ch, cw in zip(wordmark, char_widths):
+        if ch != ' ':
+            bb = draw.textbbox((0, 0), ch, font=name_font)
+            draw.text((cursor_x - bb[0], text_y - ref_bb[1]), ch, font=name_font, fill=(255, 255, 255))
+        cursor_x += cw + tracking
+
+    buf = io.BytesIO()
+    if jpeg:
+        # 4:4:4 subsampling=0 keeps crisp white-on-black tile edges razor sharp (~24 KB).
+        img.save(buf, format='JPEG', quality=92, subsampling=0, optimize=True)
+    else:
+        img.save(buf, format='PNG', optimize=True)
+    return buf.getvalue()
+
