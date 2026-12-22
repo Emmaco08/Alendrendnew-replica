@@ -503,7 +503,8 @@ def test_metadata_and_feed(client):
         schemas = [json.loads(data) for data in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)]
         assert schemas
         if path == '/':
-            assert html.count('property="og:image"') >= 3
+            assert html.count('property="og:image"') == 1
+            assert '/og/site.jpg' in html
             assert 'ItemList' in {s['@type'] for s in schemas}
         else:
             assert schemas[0]['@type'] == 'NewsArticle'
