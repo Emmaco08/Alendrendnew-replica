@@ -5,26 +5,28 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 
 
 def _normalize_database_url(raw_url):
-    """Normalize PostgreSQL URLs for SQLAlchemy 2.x + Neon serverless Postgres."""
+    """Normalize PostgreSQL URLs for SQLAlchemy 2.x + Supabase/Neon serverless Postgres."""
     if not raw_url:
         return 'sqlite:///news.db'
     url = raw_url.strip()
     if url.startswith('postgres://'):
         url = 'postgresql://' + url[len('postgres://'):]
-    # Neon requires SSL; ensure sslmode=require when connecting to neon.tech
-    if 'neon.tech' in url and 'sslmode=' not in url:
+    # Managed cloud Postgres (Neon & Supabase) requires TLS; ensure sslmode=require.
+    if any(host in url for host in ('neon.tech', 'supabase.com', 'supabase.co')) and 'sslmode=' not in url:
         sep = '&' if '?' in url else '?'
         url = f'{url}{sep}sslmode=require'
     return url
 
 
 def _build_engine_options(db_url):
-    """Tune SQLAlchemy connection pool for Neon serverless Postgres vs SQLite."""
+    """Tune SQLAlchemy connection pool for Supabase/Neon poolers vs SQLite."""
     if db_url.startswith('sqlite'):
         return {}
-    # On Vercel serverless + Neon PgBouncer (-pooler), NullPool closes TCP sockets
-    # immediately after each request so Neon auto-suspends cleanly to 0 CU when idle.
-    if os.getenv('VERCEL') and '-pooler' in db_url:
+    # On Vercel serverless + PgBouncer/Supavisor transaction poolers, NullPool closes
+    # sockets immediately after each request so serverless instances never exhaust
+    # database connection limits and managed computes suspend cleanly when idle.
+    is_pooled = ('-pooler' in db_url) or ('pooler.supabase.com' in db_url) or (':6543/' in db_url)
+    if os.getenv('VERCEL') and is_pooled:
         from sqlalchemy.pool import NullPool
         return {
             'poolclass': NullPool,
@@ -34,7 +36,7 @@ def _build_engine_options(db_url):
         'pool_pre_ping': True,
         'pool_recycle': 120,
         'pool_size': 2,
-        'max_overflow': 3,
+        'max_overflow': 2,
         'connect_args': {'connect_timeout': 10},
     }
 

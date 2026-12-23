@@ -5088,15 +5088,95 @@ def get_schedule_telemetry() -> dict:
     }
 
 
+_LAST_DB_PRUNE_TS = 0.0
+
+
+def prune_stale_operational_rows(force: bool = False) -> dict:
+    """
+    Automatic database storage hygiene (throttled to once every 12h per worker) so
+    free-tier Postgres databases stay compact (<100 MB) indefinitely regardless of traffic:
+      - Deletes expired EmailOTP rows > 24h old
+      - Deletes raw ArticleView rows > 45 days old (Most Read uses a 30-day window)
+      - Deletes ActivityLog rows > 60 days old
+      - Keeps latest 400 AIRunLog rows and latest 25 finished AIBatchJob rows
+      - Clears bulky candidate_queue JSON off completed/stopped/failed AIBatchJob rows
+      - Caps ArticleRevision history to the latest 5 revisions per article
+    """
+    global _LAST_DB_PRUNE_TS
+    now_ts = time.time()
+    if not force and (now_ts - _LAST_DB_PRUNE_TS) < 43200:
+        return {"skipped": True}
+    _LAST_DB_PRUNE_TS = now_ts
+
+    from datetime import timedelta
+    from sqlalchemy import text
+    from app.extensions import db
+    from app.models.ai_news import AIBatchJob, AIRunLog
+    from app.models.auth_otp import EmailOTP
+    from app.models.view import ArticleView
+    from app.models.activity import ActivityLog
+
+    now = datetime.now(timezone.utc)
+    removed = {}
+    try:
+        removed["otps"] = EmailOTP.query.filter(EmailOTP.expires_at < now - timedelta(hours=24)).delete(synchronize_session=False)
+        removed["views"] = ArticleView.query.filter(ArticleView.viewed_at < now - timedelta(days=45)).delete(synchronize_session=False)
+        removed["activities"] = ActivityLog.query.filter(ActivityLog.created_at < now - timedelta(days=60)).delete(synchronize_session=False)
+
+        # Strip bulky candidate_queue JSON from finished batch jobs & prune jobs beyond the latest 25
+        finished_ids = [
+            row[0]
+            for row in db.session.query(AIBatchJob.id)
+            .filter(AIBatchJob.status.in_(("completed", "stopped", "failed")))
+            .order_by(AIBatchJob.id.desc())
+            .all()
+        ]
+        if finished_ids:
+            AIBatchJob.query.filter(AIBatchJob.id.in_(finished_ids[:25])).update(
+                {AIBatchJob.candidate_queue: []}, synchronize_session=False
+            )
+            if len(finished_ids) > 25:
+                removed["batch_jobs"] = AIBatchJob.query.filter(
+                    AIBatchJob.id.in_(finished_ids[25:])
+                ).delete(synchronize_session=False)
+
+        # Keep latest 400 AI run logs
+        run_cutoff = (
+            db.session.query(AIRunLog.id)
+            .order_by(AIRunLog.id.desc())
+            .offset(400)
+            .limit(1)
+            .scalar()
+        )
+        if run_cutoff is not None:
+            removed["run_logs"] = AIRunLog.query.filter(AIRunLog.id <= run_cutoff).delete(synchronize_session=False)
+
+        # Cap article_revisions to latest 5 per article (SQL window delete, works on Postgres & SQLite 3.25+)
+        db.session.execute(text(
+            "DELETE FROM article_revisions WHERE id IN ("
+            "  SELECT id FROM ("
+            "    SELECT id, ROW_NUMBER() OVER (PARTITION BY article_id ORDER BY id DESC) AS rn "
+            "    FROM article_revisions"
+            "  ) ranked WHERE rn > 5"
+            ")"
+        ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return removed
+
+
 def run_scheduler_tick(force_scheduled: bool = False, site_origin: str | None = None) -> dict:
     """
-    Heartbeat executed every 5 minutes by the Cloudflare Worker Cron Trigger (and when countdown hits 0):
-    1) Resumes & pumps any active running AIBatchJob so background jobs never stall
-    2) Starts & advances a Scheduled Auto-Desk job whenever interval elapsed, emailing all Admins on completion
+    Heartbeat executed every 15 minutes by the Cloudflare Worker Cron Trigger (and when countdown hits 0):
+    1) Keeps database compact via automatic 12-hour operational row pruning
+    2) Resumes & pumps any active running AIBatchJob so background jobs never stall
+    3) Starts & advances a Scheduled Auto-Desk job whenever interval elapsed, emailing all Admins on completion
     """
     from app.models.ai_news import AIBatchJob
     from app.models.setting import SiteSetting
 
+    prune_stale_operational_rows(force=False)
     settings = SiteSetting.get_all()
     now = datetime.now(timezone.utc)
 

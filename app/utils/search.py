@@ -13,7 +13,12 @@ _SEARCH_STOPWORDS = frozenset({
 
 
 def _card_load_opts():
-    return (joinedload(Article.category), defer(Article.searchable_text))
+    return (
+        joinedload(Article.category),
+        defer(Article.searchable_text),
+        defer(Article.content_blocks),
+        defer(Article.ai_bullets),
+    )
 
 
 def format_bbc_search_date(dt) -> str:

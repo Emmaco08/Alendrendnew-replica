@@ -9,8 +9,13 @@
     const impressions = 'IntersectionObserver' in window && new IntersectionObserver(entries => {
         for (const entry of entries) {
             const id = entry.target.dataset.adId;
-            if (!entry.isIntersecting || entry.intersectionRatio < .35 || seen.has(id)) continue;
+            if (!entry.isIntersecting || entry.intersectionRatio < .35 || !id || seen.has(id)) continue;
             seen.add(id);
+            const key = 'psg-imp-' + id;
+            try {
+                if (sessionStorage.getItem(key)) continue;
+                sessionStorage.setItem(key, '1');
+            } catch {}
             const path = '/api/ads/' + encodeURIComponent(id) + '/impression';
             if (!navigator.sendBeacon?.(path)) fetch(path, {method:'POST',keepalive:true}).catch(() => {});
         }
@@ -183,35 +188,41 @@
     }
 
     let pending;
-    function refresh() {
+    let lastFetchedAt = 0;
+    const MIN_REFETCH_MS = 300000; // 5 min minimum between visibility refreshes
+
+    function refresh(force = false) {
         if (pending) return pending;
+        if (!force && lastFetchedAt && (Date.now() - lastFetchedAt) < MIN_REFETCH_MS) {
+            return Promise.resolve(true);
+        }
         pending = fetch(url,{cache:'no-store'}).then(r => {
             if (!r.ok) throw Error();
             return r.json();
         }).then(data => {
+            lastFetchedAt = Date.now();
             states.forEach(state => render(state,data[state.position] || ''));
             return true;
         }).catch(() => false).finally(() => { pending = null; });
         return pending;
     }
-    refresh();
+    refresh(true);
     window.addEventListener('storage', e => {
         if (e.key === 'psg-campaign-refresh') {
-            if (pending) pending.then(refresh);
-            else refresh();
+            if (pending) pending.then(() => refresh(true));
+            else refresh(true);
         }
     });
-    window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-    setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    window.addEventListener('pageshow', event => { if (event.persisted) refresh(false); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
 
     if (!dialog) return;
     dialog.addEventListener('close', () => { window.newsletterResumeAt = Date.now() + 10000; });
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
     setTimeout(async () => {
         const state = states.find(s => s.position === 'popup');
-        if (!state?.selected.length && !pending) return;
-        if (!await refresh() || document.hidden || window.newsletterShown || document.body.classList.contains('reading') ||
+        if (pending) await pending;
+        if (!state?.selected.length || document.hidden || window.newsletterShown || document.body.classList.contains('reading') ||
             document.querySelector('dialog[open], .bbc-drawer.is-open, .bbc-cmd-overlay.is-open, :focus:is(input,textarea), .is-playing')) return;
         const id = state?.selected[0];
         if (!id || alreadyShown(id)) return;

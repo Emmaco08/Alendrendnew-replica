@@ -292,15 +292,27 @@ def time_ago_str(dt):
 
 # --- Lightweight View Beacon & Auth Nav Hydration ---
 
+def _is_automated_bot_request() -> bool:
+    ua = (request.headers.get('User-Agent') or '').lower()
+    if not ua:
+        return False
+    return any(tok in ua for tok in (
+        'bot', 'spider', 'crawl', 'slurp', 'headless', 'lighthouse',
+        'facebookexternalhit', 'whatsapp', 'twitterbot', 'linkedinbot',
+        'telegrambot', 'discordbot', 'curl/', 'wget/', 'python-requests', 'scrapy',
+    ))
+
+
 @api_bp.route('/articles/<int:article_id>/view', methods=['POST'])
 def track_article_view_beacon(article_id):
     """Deduplicated async view tracker so /article/<slug> HTML stays 100% read-only & CDN-cacheable."""
     from flask import make_response
     from app.utils.tracking import track_article_view
 
-    exists = db.session.query(Article.id).filter_by(id=article_id, status='published').first()
-    if exists:
-        track_article_view(article_id)
+    if not _is_automated_bot_request():
+        exists = db.session.query(Article.id).filter_by(id=article_id, status='published').first()
+        if exists:
+            track_article_view(article_id)
     resp = make_response('', 204)
     resp.headers['Cache-Control'] = 'no-store, private'
     return resp
@@ -371,6 +383,8 @@ def placements():
 def ad_impression(ad_id):
     """Lightweight impression counter for BBC advertisement slots."""
     from app.models.ad import Advertisement
+    if _is_automated_bot_request():
+        return ('', 204)
     ad = db.session.get(Advertisement, ad_id)
     if not ad or not ad.is_live_now() or not Advertisement.enabled():
         return ('', 204)

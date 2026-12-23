@@ -241,7 +241,12 @@ def _build_topic_query(topic: dict, parent_category=None):
         order_cols.append(case((Article.category_id == parent_category.id, 1), else_=0).desc())
     order_cols.extend([Article.published_at.desc(), Article.id.desc()])
 
-    return matched_q.options(joinedload(Article.category), defer(Article.searchable_text)), order_cols
+    return matched_q.options(
+        joinedload(Article.category),
+        defer(Article.searchable_text),
+        defer(Article.content_blocks),
+        defer(Article.ai_bullets),
+    ), order_cols
 
 
 def query_topic_slice(topic: dict, parent_category=None, page: int = 1, per_page: int = 14) -> tuple[list, bool]:

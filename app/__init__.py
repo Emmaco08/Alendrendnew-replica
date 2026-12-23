@@ -128,6 +128,8 @@ def create_app(config_name=None):
         'static', 'main.og_site_image', 'main.og_article_image', 'main.og_category_image',
         'main.og_topic_image', 'main.og_site_jpeg', 'main.og_article_jpeg',
         'main.og_category_jpeg', 'main.og_topic_jpeg', 'main.robots', 'main.ads_txt',
+        'main.sitemap', 'main.news_sitemap', 'main.news_feed', 'main.llms_txt',
+        'main.llms_full_txt', 'main.indexnow_key_file',
         'api.search_suggest', 'api.nav_state', 'api.track_article_view_beacon', 'api.ad_impression',
         'api.placements', 'api.get_comments', 'api.api_audio_article', 'api.api_audio_roundup',
         'api.api_audio_briefing', 'api.api_audio_voices',

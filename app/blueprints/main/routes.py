@@ -1112,7 +1112,7 @@ def news_sitemap():
     since = datetime.now(timezone.utc) - timedelta(days=2)
     articles = (
         Article.query
-        .options(joinedload(Article.category))
+        .options(*_card_opts())
         .filter(Article.status == 'published')
         .filter(Article.published_at >= since)
         .order_by(Article.published_at.desc(), Article.id.desc())
@@ -1407,7 +1407,7 @@ def og_article_image(slug, jpeg=False):
     from app.models.setting import SiteSetting
     from app.utils.og_image import render_article_og_card
 
-    article = Article.query.filter_by(slug=slug, status='published').first_or_404()
+    article = Article.query.options(*_card_opts()).filter_by(slug=slug, status='published').first_or_404()
     settings = SiteSetting.get_all()
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     style = (request.args.get('style') or settings.get('og_card_style') or 'auto').strip().lower()
@@ -1441,13 +1441,13 @@ def og_category_image(slug, jpeg=False):
     settings = SiteSetting.get_all()
     domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
     lead = (
-        Article.query.filter_by(status='published', category_id=cat.id)
+        Article.query.options(*_card_opts()).filter_by(status='published', category_id=cat.id)
         .filter(Article.featured_image.isnot(None), Article.featured_image != '')
         .order_by(Article.published_at.desc(), Article.id.desc())
         .first()
     )
     if not lead:
-        lead = Article.query.filter_by(status='published').order_by(Article.published_at.desc(), Article.id.desc()).first()
+        lead = Article.query.options(*_card_opts()).filter_by(status='published').order_by(Article.published_at.desc(), Article.id.desc()).first()
     style = (request.args.get('style') or settings.get('og_card_style') or 'tilted-light').strip().lower()
     if style == 'auto':
         style = 'tilted-light' if cat.id % 2 == 0 else 'cyber-dark'
@@ -1524,7 +1524,7 @@ def og_site_image(jpeg=False):
         domain = (settings.get('custom_domain') or 'psgglobalmedia.com.ng').strip()
         tagline = settings.get('site_tagline') or 'Giving Voice to the People, Reporting the Truth.'
         lead = (
-            Article.query.filter_by(status='published')
+            Article.query.options(*_card_opts()).filter_by(status='published')
             .filter(Article.featured_image.isnot(None), Article.featured_image != '')
             .order_by(Article.is_featured.desc(), Article.published_at.desc())
             .first()
