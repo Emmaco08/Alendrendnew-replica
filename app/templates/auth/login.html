@@ -99,32 +99,6 @@
                     <a href="{{ url_for('auth.register', next=next_url) }}">Register for free</a>
                     {% endif %}
                 </div>
-
-                <!-- Quiet Secondary Staff / Admin Password Fallback -->
-                <details class="bbc-staff-fallback">
-                    <summary>Staff &amp; Admin password sign in</summary>
-                    <form method="POST" action="{{ url_for('auth.login', next=next_url) }}" class="bbc-auth-form" style="margin-top:0.85rem;">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="next" value="{{ next_url or '' }}">
-                        <div class="bbc-field">
-                            <label for="staff-email">Staff email</label>
-                            <div class="bbc-input-shell">
-                                <input type="email" id="staff-email" name="email" required autocomplete="email" placeholder="Staff email">
-                                <span class="bbc-input-bar" aria-hidden="true"></span>
-                            </div>
-                        </div>
-                        <div class="bbc-field">
-                            <label for="staff-password">Password</label>
-                            <div class="bbc-pw-wrap">
-                                <input type="password" id="staff-password" name="password" required autocomplete="current-password" placeholder="Enter password">
-                                <button type="button" class="bbc-pw-toggle" data-pw-target="staff-password" aria-label="Show password">
-                                    <span class="bbc-pw-text">Show</span>
-                                </button>
-                            </div>
-                        </div>
-                        <button type="submit" class="bbc-auth-secondary-btn">Sign in with password</button>
-                    </form>
-                </details>
             </div>
 
             <!-- STEP 2: 6-DIGIT VERIFICATION CODE ENTRY -->

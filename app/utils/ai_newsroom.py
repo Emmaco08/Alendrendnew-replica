@@ -816,6 +816,22 @@ def _is_video_title_relevant(video_title: str, article_title: str, source_text: 
     return False
 
 
+_AD_VIDEO_URL_RE = re.compile(
+    r'(?:doubleclick|googlesyndication|imasdk|adsystem|taboola|outbrain|adnxs|mgid|adsbygoogle|'
+    r'(?:^|[/._-])(?:ads?|advert(?:isement)?s?|sponsored?|promo(?:tion|tional)?s?|commercials?|'
+    r'pre-?roll|mid-?roll|post-?roll|adslot|ad-?unit|ad-?banner|ad-?video|adserver|banner|'
+    r'flyer|roll-?on|tvc|product-?demo|giveaway|promo-?clip|bumper|jingle)(?:$|[/._-])|'
+    r'bet9ja|sportybet|1xbet|betway|betking|msport|casino|gambl)',
+    re.I,
+)
+_BROADCAST_VIDEO_HOSTS = (
+    "akamaihd.net", "akamaized.net", "bbc.co.uk", "bbci.co.uk", "cnn.com", "turner.com",
+    "aljazeera.net", "aljazeera.com", "france24.com", "dw.com", "reuters.com", "skynews",
+    "cnbc.com", "cbc.ca", "abcnews", "nbcnews", "cbsnews", "channelstv.com", "arise.tv",
+    "brightcove", "jwplatform", "jwpcdn", "vimeo.com", "youtube.com", "youtu.be", "dailymotion.com",
+)
+
+
 def _clean_candidate_video_url(raw_u: str, article_url: str = "") -> str:
     """Normalize a candidate editorial video URL and immediately reject unplayable/HLS/ad/live-widget URLs."""
     u = unescape((raw_u or "").replace("\\/", "/")).strip()
@@ -826,6 +842,8 @@ def _clean_candidate_video_url(raw_u: str, article_url: str = "") -> str:
         "doubleclick", "googlesyndication", "imasdk", "adsystem", "taboola", "outbrain",
         ".csmil", ",avc_", "hlsvod.", ".m3u8",
     )):
+        return ""
+    if _AD_VIDEO_URL_RE.search(u):
         return ""
     # Never pick site-wide autoplaying muted 24/7 live-TV sidebar/header widgets!
     if "autoplay=1" in u_low and "mute=1" in u_low:
@@ -841,9 +859,37 @@ def _clean_candidate_video_url(raw_u: str, article_url: str = "") -> str:
         return f"https://www.dailymotion.com/embed/video/{m_dm.group(1)}"
     if re.search(r"\.(?:mp4|webm)(?:\?[^#]*)?$", u, re.I):
         resolved = urllib.parse.urljoin(article_url, u) if article_url else u
-        if resolved.lower().startswith(("http://", "https://")):
+        if resolved.lower().startswith(("http://", "https://")) and not _AD_VIDEO_URL_RE.search(resolved):
             return resolved
     return ""
+
+
+def _is_direct_video_url_relevant(video_url: str, article_title: str = "", source_text: str = "") -> bool:
+    """Reject direct MP4/WebM adverts or unrelated WordPress upload videos (e.g. sidebar brand spots)."""
+    if _AD_VIDEO_URL_RE.search(video_url or ""):
+        return False
+    parsed = urllib.parse.urlsplit(video_url or "")
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    filename = re.sub(r"\.[a-z0-9]+$", "", path.rsplit("/", 1)[-1], flags=re.I)
+    human_name = re.sub(r"[_-]+", " ", filename).strip()
+    if _PROMO_VIDEO_TITLE_RE.search(human_name):
+        return False
+    # For self-hosted WordPress /wp-content/uploads/ videos (common source of inline/sidebar video ads on blogs),
+    # require topical keyword overlap with the article title or lead text.
+    is_wp_upload = "/wp-content/uploads/" in path.lower()
+    is_trusted_broadcaster = any(h in host for h in _BROADCAST_VIDEO_HOSTS)
+    if is_wp_upload and not is_trusted_broadcaster and (article_title or source_text):
+        fname_kw = _video_keywords(human_name)
+        ref_kw = _video_keywords(f"{article_title or ''} {(source_text or '')[:1200]}")
+        if not fname_kw or not ref_kw:
+            return False
+        if not (fname_kw & ref_kw) and not any(
+            len(fw[:5]) >= 5 and any(rw.startswith(fw[:5]) for rw in ref_kw)
+            for fw in fname_kw
+        ):
+            return False
+    return True
 
 
 def _verify_playable_editorial_video(
@@ -855,12 +901,15 @@ def _verify_playable_editorial_video(
     """
     Strictly verify that an extracted video URL is BOTH playable in reader browsers
     AND topically relevant to the story (never 503/404/403, never truncated Akamai HLS,
-    never disabled YouTube embeds, never unrelated site-wide promo widgets).
+    never disabled YouTube embeds, never advert/promo clips or unrelated WordPress uploads).
     Returns `(is_playable, reason)`.
     """
     clean = _clean_candidate_video_url(video_url)
     if not clean:
-        return False, "Unplayable, HLS/csmil fragment, or unsupported video URL."
+        return False, "Unplayable, promotional/advert, HLS/csmil fragment, or unsupported video URL."
+    if re.search(r"\.(?:mp4|webm)(?:\?[^#]*)?$", clean, re.I):
+        if not _is_direct_video_url_relevant(clean, article_title=article_title, source_text=source_text):
+            return False, "Direct video filename appears promotional or unrelated to the story."
     if not check_network:
         return True, "structural-ok"
 
@@ -1052,11 +1101,20 @@ def _extract_editorial_video(
     if fallback_video:
         _add_cand(fallback_video)
 
-    # 1. Main <article>/<main> scope ONLY (excluding <aside>, related/sidebar containers)
+    # 1. Main <article>/<main> scope ONLY (excluding <aside>, ad/sponsor/widget/related/sidebar containers)
     if scope_html:
         clean_zone = re.sub(r'<aside\b[^>]*>.*?</aside>', ' ', scope_html, flags=re.I | re.S)
         clean_zone = re.sub(
-            r'<(?:section|div)\b[^>]*(?:class|id|data-testid|data-component)=["\'][^"\']*(?:related|recirc|sidebar|more-videos|recommended|trending|playlist|carousel)[^"\']*["\'][^>]*>.*?</(?:section|div)>',
+            r'<(?:section|div|figure)\b[^>]*(?:class|id|data-testid|data-component)=["\'][^"\']*(?:related|recirc|sidebar|more-videos|recommended|trending|playlist|carousel|advert|adslot|ad-?unit|ad-?box|ad-?wrap|ad-?container|ad-?banner|sponsor|promoted|promo|widget|commercial|banner|popup|sticky)[^"\']*["\'][^>]*>.*?</(?:section|div|figure)>',
+            ' ',
+            clean_zone,
+            flags=re.I | re.S,
+        )
+        # Drop click-through linked <video> adverts (e.g. <a href="https://advertiser..."><video ...></video></a>)
+        clean_zone = re.sub(r'<a\b[^>]*>\s*<video\b[^>]*>.*?</video>\s*</a>', ' ', clean_zone, flags=re.I | re.S)
+        # Drop silent autoplaying looping <video> blocks (banner/promo loops)
+        clean_zone = re.sub(
+            r'<video\b(?=[^>]*\bautoplay\b)(?=[^>]*\bloop\b)(?=[^>]*\bmuted\b)[^>]*>.*?</video>',
             ' ',
             clean_zone,
             flags=re.I | re.S,
@@ -1067,7 +1125,9 @@ def _extract_editorial_video(
             for m in rx.finditer(clean_zone):
                 _add_cand(m.group(0))
         for vm in re.finditer(r'<(?:video|source)\b[^>]*(?:data-src|src)=["\']([^"\']+)["\']', clean_zone, flags=re.I):
-            _add_cand(vm.group(1))
+            cand_u = vm.group(1)
+            if _is_direct_video_url_relevant(cand_u, article_title=article_title):
+                _add_cand(cand_u)
 
     # 2. Strict JSON-LD VideoObject only (never unrelated page-level JSON carousels!)
     for script_m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html or "", flags=re.I | re.S):

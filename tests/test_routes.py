@@ -1403,3 +1403,59 @@ def test_homepage_monochrome_logo_og_card(client):
         for r, g, b in center.getdata():
             assert abs(r - g) <= 4 and abs(g - b) <= 4
 
+
+def test_passwordless_only_login_and_ad_video_blocking(client):
+    from app.utils.ai_newsroom import (
+        _clean_candidate_video_url,
+        _extract_editorial_video,
+        _verify_playable_editorial_video,
+    )
+
+    # 1. Login screen must be 100% passwordless (Email OTP + Google only; no staff password form)
+    login_html = client.get('/auth/login').get_data(as_text=True)
+    assert 'Staff &amp; Admin password sign in' not in login_html
+    assert 'name="password"' not in login_html
+    assert 'staff-password' not in login_html
+    assert client.post('/auth/login', data={'email': 'editor@example.org', 'password': 'x'}).status_code == 405
+
+    # 2. Desk AI must reject advert videos, linked video ads, and unrelated WordPress upload MP4s
+    ad_url = 'https://247ureports.com/wp-content/uploads/2026/06/Artist-Flavour-COSMO-Rollon-ADs.mp4'
+    assert _clean_candidate_video_url(ad_url) == ''
+    ok, _ = _verify_playable_editorial_video(
+        ad_url,
+        article_title='First Bank renews Olusegun Alebiosun as managing director',
+        check_network=False,
+    )
+    assert ok is False
+
+    # Unrelated WordPress self-hosted MP4 without "ADs" in name must also be rejected
+    unrelated_wp = 'https://247ureports.com/wp-content/uploads/2026/06/Cosmo-Body-Spray-Campaign.mp4'
+    ok2, _ = _verify_playable_editorial_video(
+        unrelated_wp,
+        article_title='First Bank renews Olusegun Alebiosun as managing director',
+        check_network=False,
+    )
+    assert ok2 is False
+
+    # Linked <a href><video> and ad-container videos must be stripped during extraction
+    ad_html = (
+        '<article>'
+        '<div class="ad-banner"><video src="https://example.org/wp-content/uploads/first-bank-clip.mp4"></video></div>'
+        '<a href="https://sponsor.example.com"><video src="https://example.org/wp-content/uploads/first-bank-promo.mp4"></video></a>'
+        '<video autoplay loop muted src="https://example.org/wp-content/uploads/first-bank-loop.mp4"></video>'
+        '</article>'
+    )
+    assert _extract_editorial_video(
+        ad_html, ad_html, 'https://example.org/news',
+        article_title='First Bank renews Olusegun Alebiosun', verify_playable=False,
+    ) == ''
+
+    # Genuine broadcast CDN MP4 must still pass structural verification
+    dw_url = 'https://tvdownloaddw-a.akamaihd.net/vps/webvideos/ENG/2026/DWVG/DWVGENG261208_MerzNew_01SMW_AVC_1920x1080.mp4'
+    assert _clean_candidate_video_url(dw_url) == dw_url
+    ok3, _ = _verify_playable_editorial_video(
+        dw_url, article_title='AfD remigration plans in Saxony-Anhalt', check_network=False,
+    )
+    assert ok3 is True
+
+

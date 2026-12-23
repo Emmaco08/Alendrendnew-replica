@@ -136,34 +136,11 @@ def _maybe_subscribe_and_welcome(email: str, first_name: str, source: str, setti
         pass
 
 
-@auth_bp.route('/login', methods=['GET', 'POST'])
+@auth_bp.route('/login', methods=['GET'])
 def login():
-    """BBC-style Sign In (Passwordless Email OTP + Google Sign-In + Staff password fallback)."""
+    """BBC-style Sign In (Passwordless Email OTP + Google Sign-In)."""
     if current_user.is_authenticated:
         return redirect(_default_post_login_url(current_user, request.args.get('next')))
-
-
-    if request.method == 'POST':
-        email = request.form.get('email', '').strip().lower()
-        password = request.form.get('password', '')
-        remember = request.form.get('remember', 'on') == 'on'
-
-        user = User.query.filter_by(email=email).first()
-        if user and password and user.check_password(password):
-            # Never grant invited staff access using a pre-existing reader password.
-            if user.is_staff and AdminInviteToken.query.filter_by(used_by_id=user.id, is_used=True).first():
-                flash('Use your email code or Google to sign in to the newsroom.', 'info')
-                return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
-            if not user.is_active:
-                flash('Your account has been deactivated.', 'error')
-                return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
-
-            login_user(user, remember=remember)
-            user.last_login = datetime.now(timezone.utc)
-            db.session.commit()
-            return redirect(_default_post_login_url(user, request.args.get('next') or request.form.get('next')))
-
-        flash('Invalid email or password. Or use Email Verification Code above (no password needed).', 'error')
 
     return render_template('auth/login.html', mode='login', next_url=request.args.get('next', ''))
 
@@ -205,7 +182,7 @@ def send_otp():
     if not cfg['api_key']:
         return jsonify({
             'ok': False,
-            'error': 'Email code sign-in is being configured (Brevo API key pending). Staff can sign in using password below.',
+            'error': 'Email code sign-in is temporarily unavailable. Please use Continue with Google.',
         }), 503
 
     ip_addr = request.headers.get('X-Forwarded-For', request.remote_addr or '').split(',')[0].strip()
