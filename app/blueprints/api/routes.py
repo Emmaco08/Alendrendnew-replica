@@ -15,11 +15,22 @@ api_bp = Blueprint('api', __name__)
 
 @api_bp.route('/v1/articles')
 def get_articles():
+    from sqlalchemy.orm import defer, joinedload
     page = max(1, request.args.get('page', 1, type=int))
     per_page = max(1, min(request.args.get('per_page', 20, type=int), 100))
     category_slug = request.args.get('category')
     
-    query = Article.query.filter(Article.status == 'published')
+    query = (
+        Article.query
+        .options(
+            joinedload(Article.category),
+            joinedload(Article.author),
+            defer(Article.searchable_text),
+            defer(Article.content_blocks),
+            defer(Article.ai_bullets),
+        )
+        .filter(Article.status == 'published')
+    )
     if category_slug:
         category = Category.query.filter_by(slug=category_slug).first()
         if category:
@@ -92,12 +103,19 @@ def search_api():
 def search_suggest():
     """Instant headline suggestions for the BBC Command Search overlay."""
     from flask import url_for
+    from sqlalchemy.orm import defer, joinedload
     from app.utils.search import format_bbc_search_date
 
     query = request.args.get('q', '').strip()
     if len(query) < 2:
         items = (
             Article.query
+            .options(
+                joinedload(Article.category),
+                defer(Article.searchable_text),
+                defer(Article.content_blocks),
+                defer(Article.ai_bullets),
+            )
             .filter(Article.status == 'published')
             .order_by(Article.published_at.desc(), Article.id.desc())
             .limit(6)
@@ -181,26 +199,30 @@ def get_categories():
 @api_bp.route('/articles/<int:article_id>/like', methods=['POST'])
 @login_required
 def toggle_like(article_id):
-    article = Article.query.get_or_404(article_id)
+    if not db.session.query(Article.id).filter_by(id=article_id).first():
+        abort(404)
     
     existing = ArticleLike.query.filter_by(user_id=current_user.id, article_id=article_id).first()
     
     if existing:
         db.session.delete(existing)
         db.session.commit()
-        return jsonify({'liked': False, 'count': article.get_like_count()})
+        count = ArticleLike.query.filter_by(article_id=article_id).count()
+        return jsonify({'liked': False, 'count': count})
     else:
         like = ArticleLike(user_id=current_user.id, article_id=article_id)
         db.session.add(like)
         db.session.commit()
-        return jsonify({'liked': True, 'count': article.get_like_count()})
+        count = ArticleLike.query.filter_by(article_id=article_id).count()
+        return jsonify({'liked': True, 'count': count})
 
 # --- Bookmarks ---
 
 @api_bp.route('/articles/<int:article_id>/bookmark', methods=['POST'])
 @login_required
 def toggle_bookmark(article_id):
-    article = Article.query.get_or_404(article_id)
+    if not db.session.query(Article.id).filter_by(id=article_id).first():
+        abort(404)
     
     existing = Bookmark.query.filter_by(user_id=current_user.id, article_id=article_id).first()
     
@@ -218,8 +240,17 @@ def toggle_bookmark(article_id):
 
 @api_bp.route('/articles/<int:article_id>/comments', methods=['GET'])
 def get_comments(article_id):
-    article = Article.query.get_or_404(article_id)
-    comments = article.get_comments()
+    from sqlalchemy.orm import joinedload
+    if not db.session.query(Article.id).filter_by(id=article_id).first():
+        abort(404)
+    comments = (
+        Comment.query
+        .options(joinedload(Comment.user))
+        .filter_by(article_id=article_id, is_approved=True)
+        .order_by(Comment.created_at.desc())
+        .limit(50)
+        .all()
+    )
     
     return jsonify({
         'comments': [{
@@ -236,7 +267,8 @@ def get_comments(article_id):
 @api_bp.route('/articles/<int:article_id>/comments', methods=['POST'])
 @login_required
 def add_comment(article_id):
-    article = Article.query.get_or_404(article_id)
+    if not db.session.query(Article.id).filter_by(id=article_id).first():
+        abort(404)
     data = request.get_json(silent=True) or {}
     body = str(data.get('body', '')).strip()
     
@@ -737,12 +769,22 @@ def api_audio_roundup():
 @api_bp.route('/audio/briefing', methods=['GET'])
 def api_audio_briefing():
     """Return latest published audio briefing tracks with durations & cover art."""
+    from sqlalchemy.orm import defer, joinedload
     from app.utils.audio_narrator import DEFAULT_VOICE_ID, VOICE_CATALOG, estimate_audio_duration, format_duration
     from app.utils.helpers import time_ago
 
     limit = min(max(request.args.get('limit', 12, type=int), 1), 24)
     category_slug = (request.args.get('category') or '').strip().lower()
-    query = Article.query.filter_by(status='published')
+    query = (
+        Article.query
+        .options(
+            joinedload(Article.category),
+            defer(Article.searchable_text),
+            defer(Article.content_blocks),
+            defer(Article.ai_bullets),
+        )
+        .filter_by(status='published')
+    )
     if category_slug:
         cat = Category.query.filter_by(slug=category_slug).first()
         if cat:
@@ -753,11 +795,11 @@ def api_audio_briefing():
     query = query.filter(Article.published_at <= datetime.now(timezone.utc))
     before = request.args.get('before', type=int)
     if before:
-        cursor = db.session.get(Article, before)
-        if cursor and cursor.published_at:
+        cursor_row = db.session.query(Article.id, Article.published_at).filter_by(id=before).first()
+        if cursor_row and cursor_row[1]:
             query = query.filter(or_(
-                Article.published_at < cursor.published_at,
-                and_(Article.published_at == cursor.published_at, Article.id < cursor.id),
+                Article.published_at < cursor_row[1],
+                and_(Article.published_at == cursor_row[1], Article.id < cursor_row[0]),
             ))
     articles = query.order_by(Article.published_at.desc(), Article.id.desc()).limit(limit + 1).all()
     more = len(articles) > limit

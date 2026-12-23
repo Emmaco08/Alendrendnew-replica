@@ -68,7 +68,7 @@ DEFAULT_SETTINGS = {
 
     # Automated AI News Desk (NVIDIA NIM + Global & Nigerian Sources)
     'ai_enabled': '0',
-    'ai_interval_minutes': '60',
+    'ai_interval_minutes': '120',
     'ai_articles_per_run': '3',
     'ai_auto_publish': '1',
     'ai_mirror_images_r2': '1',

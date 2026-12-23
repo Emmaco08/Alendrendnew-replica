@@ -207,8 +207,16 @@ def dashboard():
         top_authors = get_top_authors(limit=5)
         recent_activity = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
         pending_comments = Comment.query.filter_by(is_approved=False).count()
+        from sqlalchemy.orm import defer, joinedload
         recent_articles = (
             Article.query
+            .options(
+                joinedload(Article.category),
+                joinedload(Article.author),
+                defer(Article.searchable_text),
+                defer(Article.content_blocks),
+                defer(Article.ai_bullets),
+            )
             .order_by(db.func.coalesce(Article.published_at, Article.created_at).desc(), Article.id.desc())
             .limit(10)
             .all()
@@ -236,6 +244,7 @@ def dashboard():
 @admin_bp.route('/articles')
 @login_required
 def articles():
+    from sqlalchemy.orm import defer, joinedload
     page = max(1, request.args.get('page', 1, type=int))
     status = request.args.get('status', '').strip()
     category_id = request.args.get('category', type=int)
@@ -254,7 +263,13 @@ def articles():
         'ready': base_query.filter(Article.status.in_(['ready', 'scheduled'])).count(),
     }
 
-    query = base_query
+    query = base_query.options(
+        joinedload(Article.category),
+        joinedload(Article.author),
+        defer(Article.searchable_text),
+        defer(Article.content_blocks),
+        defer(Article.ai_bullets),
+    )
     if current_user.role in ('superadmin', 'admin', 'editor') and author_id:
         query = query.filter_by(author_id=author_id)
     if status == 'ready':

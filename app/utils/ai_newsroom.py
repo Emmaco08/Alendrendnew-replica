@@ -2455,9 +2455,12 @@ def _get_site_editorial_context() -> dict:
         or_(Article.breaking_until.is_(None), Article.breaking_until > now),
     )
 
+    from sqlalchemy.orm import defer, joinedload
+    _light = (joinedload(Article.category), defer(Article.searchable_text), defer(Article.content_blocks), defer(Article.ai_bullets))
     cats = Category.query.filter_by(is_active=True).order_by(Category.sort_order, Category.name).all()
     hero_rows = (
         Article.query
+        .options(*_light)
         .filter(Article.status == "published", or_(Article.is_featured == True, is_fresh_brk))
         .order_by(case((is_fresh_brk, 1), else_=0).desc(), Article.published_at.desc(), Article.id.desc())
         .limit(6)
@@ -2465,6 +2468,7 @@ def _get_site_editorial_context() -> dict:
     )
     breaking_rows = (
         Article.query
+        .options(*_light)
         .filter(Article.status == "published", is_fresh_brk)
         .order_by(Article.published_at.desc())
         .limit(4)
@@ -2472,6 +2476,7 @@ def _get_site_editorial_context() -> dict:
     )
     only_psg_rows = (
         Article.query
+        .options(*_light)
         .filter(Article.status == "published", Article.content_type.in_(["feature", "article", "opinion"]))
         .order_by(Article.published_at.desc())
         .limit(3)
@@ -2807,8 +2812,11 @@ def _rotate_center_lead(new_article_id: int, new_tier: str) -> int:
     cutoff_hours = 1.5 if new_tier == "breaking" else 2.5
     rotate_cut = now - timedelta(hours=cutoff_hours)
 
+    from sqlalchemy.orm import defer
+    _meta_only = (defer(Article.searchable_text), defer(Article.content_blocks), defer(Article.ai_bullets))
     older_breaking = (
         Article.query
+        .options(*_meta_only)
         .filter(
             Article.id != new_article_id,
             Article.status == "published",
@@ -2828,8 +2836,10 @@ def _rotate_center_lead(new_article_id: int, new_tier: str) -> int:
 
 def _enforce_breaking_cap(max_active_breaking: int = 2, max_active_featured: int = 6):
     """Keep breaking ticker & featured hero pool razor-sharp by expiring stale, feature-style, or surplus flags."""
+    from sqlalchemy.orm import defer
     from app.models.article import Article
 
+    _meta_only = (defer(Article.searchable_text), defer(Article.content_blocks), defer(Article.ai_bullets))
     now = datetime.now(timezone.utc)
     stale_cut = now - timedelta(hours=12)
     # Expire any stale breaking flags older than 12h automatically
@@ -2841,6 +2851,7 @@ def _enforce_breaking_cap(max_active_breaking: int = 2, max_active_featured: int
     # Strip bogus breaking flags from explainers, features, opinions, or expired breaking_until rows
     flagged_breaking = (
         Article.query
+        .options(*_meta_only)
         .filter(Article.status == "published", Article.is_breaking == True)
         .order_by(Article.published_at.desc())
         .all()
@@ -2867,6 +2878,7 @@ def _enforce_breaking_cap(max_active_breaking: int = 2, max_active_featured: int
     # Keep active featured hero pool lean (top 6 freshest non-breaking/breaking leads) so standard news isn't drowned
     featured_rows = (
         Article.query
+        .options(*_meta_only)
         .filter(Article.status == "published", Article.is_featured == True)
         .order_by(Article.is_breaking.desc(), Article.published_at.desc())
         .all()
@@ -2879,15 +2891,18 @@ def _enforce_breaking_cap(max_active_breaking: int = 2, max_active_featured: int
 
 def recalibrate_frontpage_placements(max_active_breaking: int = 2, max_active_featured: int = 6) -> dict:
     """Audit live breaking & featured flags, removing bogus breaking badges from non-breaking stories."""
+    from sqlalchemy.orm import defer
     from app.extensions import db
     from app.models.article import Article
 
+    _meta_only = (defer(Article.searchable_text), defer(Article.content_blocks), defer(Article.ai_bullets))
     now = datetime.now(timezone.utc)
     cleared_breaking = 0
     cleared_featured = 0
 
     active_breaking = (
         Article.query
+        .options(*_meta_only)
         .filter(Article.status == "published", Article.is_breaking == True)
         .order_by(Article.published_at.desc())
         .all()
@@ -2914,6 +2929,7 @@ def recalibrate_frontpage_placements(max_active_breaking: int = 2, max_active_fe
 
     featured_rows = (
         Article.query
+        .options(*_meta_only)
         .filter(Article.status == "published", Article.is_featured == True)
         .order_by(Article.is_breaking.desc(), Article.published_at.desc())
         .all()
@@ -3808,7 +3824,7 @@ def _persist_generated_story(
     base_slug = slugify(headline, max_length=120) or f"news-{int(time.time())}"
     final_slug = base_slug
     suffix = 2
-    while Article.query.filter_by(slug=final_slug).first():
+    while Article.query.with_entities(Article.id).filter_by(slug=final_slug).first():
         final_slug = f"{base_slug}-{suffix}"
         suffix += 1
 
@@ -4199,8 +4215,15 @@ def ai_recurate_frontpage() -> dict:
     if not api_key:
         return {"ok": False, "error": "NVIDIA API key is not configured."}
 
+    from sqlalchemy.orm import defer, joinedload
     recent = (
         Article.query
+        .options(
+            joinedload(Article.category),
+            defer(Article.searchable_text),
+            defer(Article.content_blocks),
+            defer(Article.ai_bullets),
+        )
         .filter(Article.status == "published")
         .order_by(Article.published_at.desc())
         .limit(20)

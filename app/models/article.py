@@ -236,58 +236,54 @@ class Article(db.Model):
             .all()
             )
     def get_related_stories(self, limit=8):
-        """Get related + featured + editor's picks for 'More to Read'."""
+        """Get related + featured + editor's picks for 'More to Read' without loading body blobs."""
+        from sqlalchemy.orm import defer, joinedload
         from app.models.article import Article
-         # Get IDs to include
+
         story_ids = set()
-        # Related by category
         if self.category_id:
-            related = (
+            for (aid,) in (
                 Article.query
-                .filter(Article.status == 'published')
-                .filter(Article.id != self.id)
-                .filter(Article.category_id == self.category_id)
+                .with_entities(Article.id)
+                .filter(Article.status == 'published', Article.id != self.id, Article.category_id == self.category_id)
                 .order_by(Article.published_at.desc())
                 .limit(4)
                 .all()
-                )
-            for a in related:
-                story_ids.add(a.id)
-                # Editors picks
-        picks = (
+            ):
+                story_ids.add(aid)
+        for (aid,) in (
             Article.query
-            .filter(Article.status == 'published')
-            .filter(Article.id != self.id)
-            .filter(Article.is_editors_pick == True)
+            .with_entities(Article.id)
+            .filter(Article.status == 'published', Article.id != self.id, Article.is_editors_pick == True)
             .order_by(Article.published_at.desc())
             .limit(4)
             .all()
-            )
-        for a in picks:
-            story_ids.add(a.id)
-        # Featured
-        featured = (
+        ):
+            story_ids.add(aid)
+        for (aid,) in (
             Article.query
-            .filter(Article.status == 'published')
-            .filter(Article.id != self.id)
-            .filter(Article.is_featured == True)
+            .with_entities(Article.id)
+            .filter(Article.status == 'published', Article.id != self.id, Article.is_featured == True)
             .order_by(Article.published_at.desc())
             .limit(4)
             .all()
-            )
-        for a in featured:
-            story_ids.add(a.id)
-        # Get unique articles limited to 8
+        ):
+            story_ids.add(aid)
         if not story_ids:
             return []
-        from app.extensions import db
         return (
             Article.query
+            .options(
+                joinedload(Article.category),
+                defer(Article.searchable_text),
+                defer(Article.content_blocks),
+                defer(Article.ai_bullets),
+            )
             .filter(Article.id.in_(story_ids))
             .order_by(Article.published_at.desc())
             .limit(limit)
             .all()
-            )
+        )
     def create_revision(self, user_id, change_summary=''):
         """Save current state as a revision."""
         revision_number = self.revisions.count() + 1
