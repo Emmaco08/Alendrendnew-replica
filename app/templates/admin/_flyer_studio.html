@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=8) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/flyers.css',v=9) }}">
 <section class="flyer-studio" id="flyer-studio" data-render="{{ url_for('admin.ad_artwork') }}" data-upload="{{ url_for('admin.upload_media') }}">
     <header>
         <div class="flyer-identity"><span aria-hidden="true"><svg viewBox="0 0 32 32" width="27" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 6h18v6M5 6v20h18v-6M2 16h12m-4-4 4 4-4 4"/><rect x="18" y="12" width="12" height="8"/></svg></span>
@@ -43,17 +43,17 @@
                             <option value="subject">Key visual</option>
                             <option value="logo">Brand logo</option>
                             <option value="full">Full artwork</option>
-                            <option value="custom" disabled>Custom crop</option>
+                            <option value="alternate" disabled>Alternative</option><option value="photo" disabled>My photo</option><option value="custom" disabled>Custom crop</option>
                         </select></label>
                         <label>Transition<select id="story-motion" class="nr-select">
-                            <option value="auto">Match layout</option><option value="curtain">Angled reveal</option>
+                            <option value="auto">Match layout</option><option value="cascade">Ripple glide</option><option value="curtain">Angled reveal</option>
                             <option value="slide_x">Glide</option><option value="dissolve">Dissolve</option>
                         </select></label>
                         <label>Scene duration<select id="story-timing" class="nr-select">
                             <option value="auto">Fit the text</option>
                             {% for seconds in [5,7,9] %}<option value="{{ seconds }}">{{ seconds }} seconds</option>{% endfor %}
                         </select></label>
-                        <button type="button" id="story-shuffle" class="nr-btn nr-btn--sm">Shuffle design &amp; palette</button>
+                        <button type="button" id="story-shuffle" class="nr-btn nr-btn--sm">Try another layout</button>
                     </div>
                     <details id="story-contacts">
                         <summary>Brand and contacts</summary>
@@ -123,6 +123,17 @@
                 <img id="flyer-result" hidden alt="Campaign artwork preview">
             </div>
             <p id="flyer-status" role="status">The original flyer stays intact.</p>
+            <div id="story-quick" hidden>
+                <div class="art-title"><strong>Choose artwork</strong>
+                    <button class="art-link" type="button" id="story-edit-crop">Adjust crop</button>
+                </div>
+                <div id="story-options"></div>
+                <input id="story-photo" hidden type="file" accept="image/jpeg,image/webp,image/png">
+                <div class="art-title"><strong>Brand colours</strong>
+                    <button class="art-link" type="button" id="story-edit-inks">Customise</button>
+                </div>
+                <div id="story-inks"></div>
+            </div>
             <div id="story-check" hidden><strong>Check against the original</strong><p></p>
                 <button type="button" id="story-review">Review copy</button></div>
             <dialog id="story-full" aria-label="Full size campaign preview">
@@ -148,5 +159,5 @@
     </div></details>
 </section>
 <script defer src="{{ url_for('static',filename='js/flyer-layers.js',v=1) }}"></script>
-<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=8) }}"></script>
-<script defer src="{{ url_for('static',filename='js/flyers.js',v=8) }}"></script>
+<script defer src="{{ url_for('static',filename='js/automatic-banner.js',v=9) }}"></script>
+<script defer src="{{ url_for('static',filename='js/flyers.js',v=9) }}"></script>

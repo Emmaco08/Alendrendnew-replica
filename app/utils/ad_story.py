@@ -236,7 +236,17 @@ def _refine_brand_hue(h, s, role='panel'):
 
 def _extract_flyer_clusters(image):
     """Extract the flyer's real top distinct brand colors (ignoring pure paper white / near-black noise)."""
-    swatch = image.resize((160, 160), Image.Resampling.BILINEAR).quantize(colors=32).convert('RGB')
+    # Repeated, flat inks at opposite edges are much more likely to belong
+    # to the identity than a busy photo or a large patch of skin in the middle.
+    sample = image.convert('RGB').resize((160, 160), Image.Resampling.BILINEAR)
+    blur = sample.filter(ImageFilter.BoxBlur(2))
+    swatch = sample.quantize(colors=48).convert('RGB')
+    support = {}
+    for i, (ink, px, mean) in enumerate(zip(swatch.getdata(), sample.getdata(), blur.getdata())):
+        x, y = i % 160, i // 160
+        flat = max(abs(a-b) for a,b in zip(px,mean)) < 10
+        edge = min(x, y, 159-x, 159-y) < 20
+        support[ink] = support.get(ink, 0) + (1 if flat else .32) * (2.5 if edge else 1)
     raw = sorted(swatch.getcolors(), reverse=True)
     total_px = max(1, sum(n for n, _ in raw))
 
@@ -249,7 +259,7 @@ def _extract_flyer_clusters(image):
             continue
         if v < 0.08 or s < 0.14:
             continue
-        weight = (count / total_px) * (0.45 + s * 0.95) * (0.65 + 0.35 * min(1.0, v / 0.6))
+        weight = (support[rgb] / total_px) * (0.45 + s * 0.95) * (0.65 + 0.35 * min(1.0, v / 0.6))
         chromatic.append({'count': count, 'weight': weight, 'h': h, 's': s, 'v': v, 'rgb': rgb})
 
     chromatic.sort(key=lambda c: c['weight'], reverse=True)
@@ -451,44 +461,27 @@ def _palette(image):
     """Extract a rich, authentic MULTI-COLOR 3-colour palette directly from the flyer's actual colors."""
     clusters, _ = _extract_flyer_clusters(image)
     if not clusters:
-        panel_rgb, accent_rgb, detail_rgb = _editorial_family_palette(0.0, 0.0)
-        return [_rgb_to_hex(c) for c in (panel_rgb, accent_rgb, detail_rgb)]
-
-    c1 = clusters[0]
-    panel_rgb = _make_rich_panel_from_cluster(c1)
-    # Retain the printed dark ink when it already provides good contrast.
-    if (c1['v'] >= .28 and _contrast_ratio(c1['rgb'], (255,255,255)) >= 8
-            and not is_ai_slop_color(c1['rgb'])):
-        panel_rgb = c1['rgb']
-
-    # Pick genuine 2nd distinct brand hue from the flyer for high-impact contrast
-    c2 = next((c for c in clusters[1:] if _hue_dist(c['h'], c1['h']) >= 0.08), None)
-    if c2 is not None:
-        accent_rgb = _make_vibrant_accent_from_cluster(c2, panel_rgb)
-    else:
-        _, fam_accent, _ = _editorial_family_palette(c1['h'], c1['s'])
-        accent_rgb = _adjust_lightness(fam_accent, min_contrast_against=panel_rgb, min_ratio=5.8, lighten=True, max_sat=0.62)
-
-    # Pick genuine 3rd distinct brand hue from the flyer (or harmonize a bright companion)
-    c3 = next(
-        (
-            c for c in clusters[1:]
-            if c is not c2 and _hue_dist(c['h'], c1['h']) >= 0.08
-            and (c2 is None or _hue_dist(c['h'], c2['h']) >= 0.08)
-        ),
-        None,
-    )
-    detail_rgb = _make_companion_detail(c1['h'], accent_rgb, panel_rgb, third_cluster=c3)
-
-    # Guaranteed WCAG AAA contrast + zero AI-slop safety gate
-    if _contrast_ratio(panel_rgb, (255, 255, 255)) < 7.2:
-        panel_rgb = _adjust_lightness(panel_rgb, min_contrast_against=(255, 255, 255), min_ratio=7.5, lighten=False, max_sat=0.60)
-    if _contrast_ratio(accent_rgb, panel_rgb) < 5.2 or is_ai_slop_color(accent_rgb):
-        _, fam_accent, _ = _editorial_family_palette(c1['h'], c1['s'])
-        accent_rgb = _adjust_lightness(fam_accent, min_contrast_against=panel_rgb, min_ratio=5.8, lighten=True, max_sat=0.58)
-    if _contrast_ratio(detail_rgb, panel_rgb) < 3.6 or is_ai_slop_color(detail_rgb):
-        detail_rgb = _make_companion_detail(c1['h'], accent_rgb, panel_rgb)
-    return [_rgb_to_hex(c) for c in (panel_rgb, accent_rgb, detail_rgb)]
+        return ['#14171c', '#ffffff', '#c5cbd4']
+    # A yellow or orange strap is often larger than the actual navy wordmark.
+    primary = next((c for c in clusters if c['weight'] >= .18*clusters[0]['weight']
+                    and _contrast_ratio(c['rgb'], (255,255,255)) >= 7), clusters[0])
+    panel = primary['rgb']
+    if is_ai_slop_color(panel) or _contrast_ratio(panel, (255,255,255)) < 7:
+        panel = _make_rich_panel_from_cluster(primary)
+    while _contrast_ratio(panel, (255,255,255)) < 7:
+        panel = _mix(panel, (0,0,0), .08)
+    secondary = next((c for c in clusters if c is not primary
+                      and c['weight'] >= .04*primary['weight']
+                      and _hue_dist(c['h'], primary['h']) >= .08), None)
+    # Keep the hue of the actual second ink. Lift only as much as required
+    # for readability. Single-colour logos get a tint, not a new hue.
+    accent = (secondary or primary)['rgb']
+    for _ in range(24):
+        if _contrast_ratio(accent, panel) >= 5.2 and not is_ai_slop_color(accent):
+            break
+        accent = _mix(accent, (255,255,255), .12)
+    detail = _mix(panel, (255,255,255), .73)
+    return [_rgb_to_hex(c) for c in (panel, accent, detail)]
 
 
 def flyer_palette_variations(image):
@@ -499,7 +492,7 @@ def flyer_palette_variations(image):
     h1, s1, _ = colorsys.rgb_to_hsv(*(x / 255.0 for x in p1))
 
     variations = [
-        {'id': 'flyer_rich', 'name': 'Flyer Multi-Color', 'palette': list(primary_pal)},
+        {'id': 'flyer_rich', 'name': 'Original inks', 'palette': list(primary_pal)},
     ]
 
     # 2. Flyer Daylight Split: clean warm tinted paper + Flyer Primary (rich brand dock/ink) + Flyer Accent/Secondary!
@@ -761,7 +754,12 @@ def _find_smart_visual_crop(art, lines=None):
                 if mean_val < 0.26:
                     continue
                 area_weight = ((ww * wh) / float(gw * gh)) ** 0.35
-                sc = mean_val * area_weight
+                # Avoid slicing a subject at the frame edge. Reward whitespace
+                # and clean, quiet boundaries around the selected window.
+                x1, y1 = x0+ww, y0+wh
+                rim = raw_sum - rect_sum(x0+1, y0+1, x1-1, y1-1)
+                boundary = max(0, rim/(2*(ww+wh)-4))
+                sc = (mean_val - .20*boundary) * area_weight
                 if sc > best_score:
                     best_score = sc
                     best_rect = (x0, y0, x0 + ww, y0 + wh)
@@ -790,6 +788,17 @@ def _find_smart_visual_crop(art, lines=None):
         round(rx1 / gw, 4),
         round(ry1 / gh, 4),
     ], best_score
+
+
+def _text_coverage(box, lines):
+    x, y, r, b = box
+    covered = 0
+    for entry in lines or ():
+        if entry.get('confidence', 90) < 45:
+            continue
+        l, t, right, bottom = entry['box']
+        covered += max(0, min(r,right)-max(x,l))*max(0, min(b,bottom)-max(y,t))
+    return covered/((r-x)*(b-y))
 
 
 def _hero(art, lines=None):
@@ -836,7 +845,12 @@ def _hero(art, lines=None):
                             min(1.0, columns[-1] / w + 0.025),
                             min(1.0, end / h + 0.012),
                         ]
-                        if (cand[3] - cand[1]) <= 0.74 and cand[1] < 0.68 and cand[3] < 0.84:
+                        # A solid framed wordmark is itself the artwork. Cutting
+                        # around its display lettering leaves only a blank corner.
+                        density = sum(levels[top:end]) / (255*(end-top))
+                        framed = density > .32 and cand[1] < .35
+                        if (cand[3]-cand[1] <= .74 and cand[1] < .68 and cand[3] < .84
+                                and (framed or _text_coverage(cand, lines) < .16)):
                             return cand
 
     # Smart non-text visual saliency search to extract ONLY the key product photo / portrait / graphic!
@@ -1321,10 +1335,14 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
             seen_pal.add(key)
             merged_presets.append(preset)
 
-    picked_design = pick_design(art, brand=brand, title=lead_title, exclude=exclude_design)
-    if not exclude_design and (len(display) >= 2 or any(len(p['items']) >= 5 for p in pages)):
-        picked_design = 'editorial_split'
+    # Keep the default stable between edits. Shuffle is explicit.
+    picked_design = 'editorial_split' if not exclude_design else pick_design(
+        art, brand=brand, title=lead_title, exclude=exclude_design)
+    margin_x, margin_y = .17*(hero[2]-hero[0]), .17*(hero[3]-hero[1])
+    wider = [max(0,hero[0]-margin_x), max(0,hero[1]-margin_y),
+             min(1,hero[2]+margin_x), min(1,hero[3]+margin_y)]
     base = dict(
+        alternate_box=wider,
         brand=brand,
         action=action,
         site=site,
@@ -1350,6 +1368,15 @@ def analyse(art, raw, use_ai=False, exclude_design=None):
         try:
             from app.utils.ad_vision import enhance_flyer_analysis
             enhanced = enhance_flyer_analysis(art, ordered, base)
+            if enhanced['hero'] != hero:
+                enhanced['alternate_box'] = hero
+                # Reject a low-information or text-heavy vision selection.
+                chosen = enhanced['hero']
+                pixels = art.crop(tuple(round(v*art.size[i%2]) for i,v in enumerate(chosen)))
+                lo, hi = pixels.convert('L').getextrema() or (0,0)
+                if (hi-lo < 25 or _text_coverage(chosen, ordered) > .23
+                        and _text_coverage(hero, ordered) < .12):
+                    enhanced.update(hero=hero, visual_mode=visual_mode, alternate_box=chosen)
             if exclude_design and enhanced.get('design') == exclude_design:
                 enhanced['design'] = pick_design(art, brand=enhanced.get('brand', brand), title=lead_title, exclude=exclude_design)
             return enhanced
@@ -1378,10 +1405,14 @@ def _theme_tokens(panel_hex, accent_hex, detail_hex):
     panel_rgb = _hex_to_rgb(panel_hex)
     accent_rgb = _hex_to_rgb(accent_hex)
     detail_rgb = _hex_to_rgb(detail_hex)
-    is_light = _perceived_light(panel_rgb) >= 152
+    is_light = _contrast_ratio(panel_rgb, (0,0,0)) > _contrast_ratio(panel_rgb, (255,255,255))
 
     ink = (18, 22, 28) if is_light else (252, 251, 248)
-    ink_muted = _mix(ink, panel_rgb, 0.34)
+    if _contrast_ratio(panel_rgb, ink) < 4.5:
+        ink = (0,0,0) if is_light else (255,255,255)
+    ink_muted = _mix(ink, panel_rgb, 0.19)
+    if _contrast_ratio(ink_muted, panel_rgb) < 4.5:
+        ink_muted = ink
     hairline = _mix(detail_rgb, panel_rgb, 0.62) if not is_light else _mix(accent_rgb, panel_rgb, 0.72)
 
     if is_light:
@@ -1448,6 +1479,9 @@ def _theme_tokens(panel_hex, accent_hex, detail_hex):
             cta_ink = (12, 14, 18) if _rel_luminance(cta_bg) > 0.28 else (255, 255, 255)
 
     pill_inactive = _mix(ink, panel_rgb, 0.68)
+    if _contrast_ratio(cta_ink, cta_bg) < 4.5:
+        cta_ink = max(((0,0,0), (255,255,255)), key=lambda c: _contrast_ratio(c,cta_bg))
+
     return {
         'is_light': is_light,
         'panel_rgb': panel_rgb,
@@ -1698,9 +1732,10 @@ def _frame_hero_panel(crop, panel_rgb, target_size=(PANEL, FOOT), stage_rgb=None
     if uniform or (hx == 0 and hy == 0):
         frame = Image.new('RGB', (tw, th), corner)
     else:
-        blur_bg = ImageOps.fit(crop, (tw, th), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(14))
-        tint = stage_rgb if stage_rgb is not None else panel_rgb
-        frame = Image.blend(blur_bg, Image.new('RGB', (tw, th), tint), 0.54)
+        # Fill with matching paper or solid ink. Blurred side copies of
+        # a face or a wordmark make the subject look artificially duplicated.
+        tone = _border_color(tiny)
+        frame = Image.new('RGB', (tw, th), tone if min(tone)>185 else stage_rgb or panel_rgb)
     frame.paste(hero, (hx, hy))
     return frame
 
@@ -2024,14 +2059,16 @@ def _render_editorial_split(art, crop, y_crop, t, brand, cta, site, phone, pages
     """An unbroken artwork panel and a flexible, typeset offer column."""
     base = Image.new('RGB', SIZE, t['panel_rgb'])
     d = ImageDraw.Draw(base)
-    left = 436
-    stage = (400, FOOT)
+    # Let portraits use a narrower stage without losing the subject's head.
+    width = max(254, min(418, round(FOOT * crop.width/crop.height))) if visual_mode != 'logo' else 380
+    left = width + 34
+    stage = (width, FOOT)
     if visual_mode == 'logo':
         hero = _frame_logo_plaque(crop, t, stage)
     else:
         hero = _frame_hero_panel(crop, t['panel_rgb'], stage)
     base.paste(hero, (0, 0))
-    d.rectangle((400, 0, 405, FOOT-1), fill=t['accent_on_panel'])
+    d.rectangle((width, 0, width+4, FOOT-1), fill=t['accent_on_panel'])
     _draw_brand_mark(base, d, art, y_crop, brand, left, 32, 488, t['ink'],
                      t['accent_on_panel'], size=17, logo_box=logo_box,
                      hero_box=hero_box, visual_mode=visual_mode)
@@ -2044,11 +2081,21 @@ def _render_editorial_split(art, crop, y_crop, t, brand, cta, site, phone, pages
         if len(pages) > 1:
             _draw_progress_pills(pen, len(pages), index, 1048, 32,
                                  t['accent_on_panel'], t['pill_inactive'])
-        headings, face = _fit_heading(title, 610, serif=True, max_pt=49)
+        text_width = 1046-left
+        headings, face = _fit_heading(title, text_width, max_pt=58 if len(items)<=2 else 44)
+        if len(items)<=2 and face.size < 36:
+            for size in range(50, 35, -1):
+                try:
+                    split = _wrap(title, _font(size, 800), text_width)
+                except ValueError:
+                    continue
+                if len(split)==2:
+                    headings, face = split, _font(size, 800)
+                    break
         title_height = len(headings)*(face.size+7)
         available = FOOT - 97 - title_height
-        col_w = 273 if cols==2 else 584
-        for pt in range(30 if len(items)<=2 else 24, 11, -1):
+        col_w = text_width//2-36 if cols==2 else text_width-22
+        for pt in range(33 if len(items)<=2 else 27, 11, -1):
             font = _font(pt, 600)
             try:
                 groups = [_wrap(item, font, col_w) for item in items]
@@ -2070,7 +2117,7 @@ def _render_editorial_split(art, crop, y_crop, t, brand, cta, site, phone, pages
         for j,group in enumerate(groups):
             if j % rows == 0:
                 y = top
-            x = left + (j//rows)*312
+            x = left + (j//rows)*(text_width//2)
             if len(groups)>1:
                 pen.ellipse((x,y+pt//2,x+8,y+pt//2+8),fill=t['accent_on_panel'])
                 x += 19
@@ -2080,7 +2127,7 @@ def _render_editorial_split(art, crop, y_crop, t, brand, cta, site, phone, pages
             y += gap
         cards.append(card)
         holds.append(max(4200, min(8300, 200*len(' '.join(items).split())+1500)))
-    return cards, holds, {'mode':'curtain','zone':(425,57,1080,FOOT),'pills':(940,16,1060,48),'bg':base}
+    return cards, holds, {'mode':'cascade','zone':(left-5,57,1080,FOOT),'pills':(940,16,1060,48),'bg':base}
 
 
 def _render_mirror_stage(art, crop, y_crop, t, brand, cta, site, phone, pages, *, visual_mode='subject', logo_box=None, hero_box=None):
@@ -2483,8 +2530,8 @@ def _encode_story_gif(cards, holds, t, anim):
     for index, card in enumerate(cards):
         append(card, holds[index])
         if len(cards) == 1:
-            # A single offer still gets a real motion pass. A feathered highlight
-            # follows the artwork, with a gentle lift and settle on the type.
+            # Animate the type independently of the image. The contact
+            # strip always remains readable and the first frame is complete.
             zone = (zx0,zy0,zx1,zy1)
             block = card.crop(zone)
             plain = _clean_bg_slice(zone)
@@ -2492,14 +2539,19 @@ def _encode_story_gif(cards, holds, t, anim):
             sheen.putdata([round(48*(1-abs(i-130)/130)**2) for i in range(260)])
             sheen = sheen.resize((260, FOOT))
             white = Image.new('RGB', sheen.size, 'white')
-            for step in range(1, 21):
+            for step in range(1, 25):
                 f = card.copy()
-                u = step/21
+                u = step/25
                 envelope = 16*u*u*(1-u)*(1-u)
-                offset = max(1, round(5*envelope))
+                offset = max(1, round(7*envelope))
                 if offset:
                     shifted = plain.copy()
-                    shifted.paste(block,(0,-offset))
+                    # Scale around the centre, keeping the full copy
+                    # inside the clipping box even on dense scenes.
+                    inset = offset*2
+                    lifted = block.resize((block.width-2*inset, block.height-2*offset),
+                                          Image.Resampling.BICUBIC)
+                    shifted.paste(lifted,(inset,offset))
                     f.paste(shifted,zone[:2])
                 f.paste(white,(int(1340*u)-260,0),sheen)
                 append(f,50)
@@ -2511,7 +2563,19 @@ def _encode_story_gif(cards, holds, t, anim):
             if pills_box and step >= 8:
                 f.paste(next_card.crop(pills_box), pills_box[:2])
 
-            if mode == 'curtain':
+            if mode == 'cascade':
+                # A staggered reveal along scan lines, easing out as the
+                # headline settles. Only move the type, never the contact row.
+                for top in range(zy0, zy1, 6):
+                    box = (zx0, top, zx1, min(top+6,zy1))
+                    u = min(1,max(0,(step-3*(top-zy0)/(zy1-zy0))/13))
+                    src = card if u < .5 else next_card
+                    delta = (1-abs(2*u-1))**2
+                    plain = _clean_bg_slice(box)
+                    strip = Image.blend(src.crop(box), plain, delta)
+                    plain.paste(strip, (round(delta*(-48 if u<.5 else 48)),0))
+                    f.paste(plain,box[:2])
+            elif mode == 'curtain':
                 # A slanted leading edge reveals the new scene, without mixing
                 # two sets of words or disturbing the campaign contact strip.
                 u = step / 16
@@ -2655,7 +2719,7 @@ def render_story(art, raw):
         hero_box=[x, y, r, b],
     )
     transition = script.get('transition', 'auto')
-    if transition in ('curtain','slide_x','dissolve'):
+    if transition in ('curtain','slide_x','dissolve','cascade'):
         anim['mode'] = transition
     timing = script.get('timing','auto')
     if timing in ('5', '7', '9'):

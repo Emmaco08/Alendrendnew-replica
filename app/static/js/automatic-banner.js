@@ -24,20 +24,74 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         angled_editorial: 'Diagonal Kinetic',
         bento_cards: 'Modern Studio Bento',
     };
-    const STORAGE_KEY = 'psg-smart-ad-last-design';
+    const quick = get('story-quick'), options = get('story-options'), photo = get('story-photo');
+    let suggestedDesign, alternateBox, photoUrl;
+    function selectVisual(mode) {
+        focusSelect.value = mode;
+        focusSelect.dispatchEvent(new Event('input', {bubbles:true}));
+    }
+    function updateButtons() {
+        for (const btn of options.children)
+            btn.setAttribute('aria-pressed', String(btn.dataset.mode === focusSelect.value));
+    }
+    function artworkOptions() {
+        options.replaceChildren();
+        for (const [mode,name,box] of [
+            ['subject','Focus',detectedSubjectBox], ['alternate','Alternative',alternateBox],
+            ['logo','Logo',detectedLogoBox], ['full','Original',[0,0,1,1]],
+            ['photo',photoUrl ? 'Replace' : 'Add photo',[0,0,1,1]]
+        ]) {
+            if (!box) continue;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.mode = mode;
+            const thumb = document.createElement('canvas');
+            thumb.width = 160;
+            thumb.height = 100;
+            const ctx = thumb.getContext('2d');
+            if (mode === 'photo' && !photoUrl) {
+                ctx.font = '46px sans-serif';
+                ctx.fillText('+',66,65);
+            } else {
+                const img = new Image();
+                img.onload = () => {
+                    const [x,y,r,b] = box;
+                    const w = img.width*(r-x), h = img.height*(b-y);
+                    const k = Math.min(160/w,100/h);
+                    ctx.drawImage(img,x*img.width,y*img.height,w,h,(160-w*k)/2,(100-h*k)/2,w*k,h*k);
+                };
+                img.src = mode === 'photo' ? photoUrl : original;
+            }
+            btn.append(thumb,name);
+            btn.onclick = () => {
+                if (mode === 'photo' && (!photoUrl || focusSelect.value === mode)) photo.click();
+                else selectVisual(mode);
+            };
+            options.append(btn);
+        }
+        updateButtons();
+    }
+    photo.onchange = () => {
+        const file = photo.files[0];
+        if (!file) return;
+        if (photoUrl) URL.revokeObjectURL(photoUrl);
+        photoUrl = URL.createObjectURL(file);
+        focusSelect.querySelector('[value=photo]').disabled = false;
+        artworkOptions();
+        selectVisual('photo');
+    };
+    function reveal(id) {
+        const target = get(id);
+        target.closest('details').open = true;
+        target.scrollIntoView({block:'center'});
+    }
+    get('story-edit-crop').onclick = () => reveal('story-original');
+    get('story-edit-inks').onclick = () => reveal('story-palette');
     let token = 0, worker, loading, original, ready, lastMeta = {};
-    let availablePalettes = [], flyerPaletteCount = 0, currentDesign = 'editorial_split', variationCounter = 0;
+    let currentDesign = 'editorial_split', variationCounter = 0;
     let detectedSubjectBox = [0.05, 0.05, 0.95, 0.62], detectedLogoBox = null, visualMode = 'subject';
 
     const byLine = text => text.split('\n').map(line => line.trim()).filter(Boolean);
-    const getStoredDesign = () => {
-        try { return localStorage.getItem(STORAGE_KEY) || ''; } catch { return ''; }
-    };
-    const setStoredDesign = id => {
-        if (!id || id === 'auto') return;
-        try { localStorage.setItem(STORAGE_KEY, id); } catch {}
-    };
-
     function addScene(title = '', items = []) {
         const row = document.createElement('section');
         row.innerHTML = '<label>Heading<input class="nr-input" maxlength="80"></label>' +
@@ -64,6 +118,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     }
 
     function drawCrop() {
+        updateButtons();
         const [x, y, r, b] = edges.map(el => Number(el.value));
         Object.assign(get('story-original').querySelector('span').style,
             { left: x + '%', top: y + '%', width: Math.max(0, r - x) + '%', height: Math.max(0, b - y) + '%' });
@@ -93,10 +148,12 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         focusSelect.value = 'custom';
         invalidate();
     };
-    surface.onlostpointercapture = () => { origin = null; };
+    surface.onlostpointercapture = () => {
+        if (origin && ready && focusSelect.value === 'custom') onRebuild();
+        origin = null;
+    };
     get('story-reset-crop').onclick = () => {
-        focusSelect.value = 'subject';
-        focusSelect.dispatchEvent(new Event('input',{bubbles:true}));
+        selectVisual('subject');
     };
 
     function applyPalette(pal, triggerRebuild = false) {
@@ -110,7 +167,7 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
     function syncActiveSwatch() {
         if (!swatchesEl) return;
         const activeKey = colors.map(i => (i.value || '').toLowerCase()).join(',');
-        swatchesEl.querySelectorAll('[data-palette]').forEach(btn => {
+        document.querySelectorAll('#story-swatches [data-palette], #story-inks [data-palette]').forEach(btn => {
             btn.setAttribute('aria-pressed', String(btn.dataset.palette === activeKey));
         });
     }
@@ -133,13 +190,13 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         if (Array.isArray(brandPalette) && brandPalette.length === 3) {
             pushUnique({ id: 'flyer_match', name: 'Flyer Multi-Color', palette: brandPalette }, true);
         }
-        flyerPaletteCount = listItems.length;
         (presets || []).forEach(p => {
             const isFlyer = Boolean(p && typeof p.id === 'string' && p.id.startsWith('flyer_'));
             if (!isFlyer) pushUnique(p, false);
         });
-        availablePalettes = listItems;
         swatchesEl.replaceChildren();
+        const inks = get('story-inks');
+        inks.replaceChildren();
         listItems.forEach(item => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -150,6 +207,13 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             btn.innerHTML = `<span class="story-swatch-dots">${dots}</span><span>${item.name}</span>`;
             btn.onclick = () => applyPalette(item.palette, true);
             swatchesEl.append(btn);
+            if (item.isFlyer && inks.children.length < 4) {
+                const option = btn.cloneNode(true);
+                option.setAttribute('aria-label',item.name);
+                option.lastChild.remove();
+                option.onclick = btn.onclick;
+                inks.append(option);
+            }
         });
         syncActiveSwatch();
     }
@@ -164,7 +228,6 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             if (badge) badge.textContent = badge.textContent.split(' · ')[0];
             if (designSelect.value !== 'auto') {
                 currentDesign = designSelect.value;
-                setStoredDesign(currentDesign);
             }
             invalidate();
             if (ready && onRebuild) onRebuild();
@@ -172,7 +235,13 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         }
         if (e.target === focusSelect) {
             const mode = focusSelect.value;
-            if (mode === 'logo') {
+            if (mode === 'alternate') {
+                visualMode = 'subject';
+                setCropBox(alternateBox);
+            } else if (mode === 'photo') {
+                visualMode = 'subject';
+                setCropBox([0,0,1,1]);
+            } else if (mode === 'logo') {
                 visualMode = 'logo';
                 setCropBox(detectedLogoBox);
             } else if (mode === 'full') {
@@ -222,14 +291,12 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         focusSelect.querySelector('[value=logo]').disabled = !detectedLogoBox;
         setCropBox(visualMode === 'logo' && detectedLogoBox ? detectedLogoBox : detectedSubjectBox);
 
-        // Pick a fresh design that differs from the previously rendered one
-        const prev = getStoredDesign();
-        let chosen = (data.design && DESIGN_IDS.includes(data.design)) ? data.design : DESIGN_IDS[0];
-        if (prev && chosen === prev) {
-            chosen = DESIGN_IDS[(DESIGN_IDS.indexOf(chosen) + 1) % DESIGN_IDS.length];
-        }
-        currentDesign = chosen;
-        setStoredDesign(currentDesign);
+        alternateBox = data.alternate_box || null;
+        focusSelect.querySelector('[value=alternate]').disabled = !alternateBox;
+        artworkOptions();
+        quick.hidden = false;
+        suggestedDesign = DESIGN_IDS.includes(data.design) ? data.design : DESIGN_IDS[0];
+        currentDesign = suggestedDesign;
         if (designSelect) designSelect.value = currentDesign;
 
         renderSwatches(data.brand_palette || data.palette, data.palette_presets || []);
@@ -263,19 +330,9 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         const nextDesign = DESIGN_IDS[(currIdx + 1) % DESIGN_IDS.length];
         currentDesign = nextDesign;
         variationCounter++;
-        setStoredDesign(currentDesign);
         if (designSelect) designSelect.value = currentDesign;
         lastMeta.design = currentDesign;
 
-        // Cycle cleanly across THIS flyer's own multi-color themes first so every shuffle stays loyal to the flyer's colors!
-        const pool = flyerPaletteCount > 1 ? availablePalettes.slice(0, flyerPaletteCount) : availablePalettes;
-        if (pool.length > 1) {
-            const activeKey = colors.map(i => (i.value || '').toLowerCase()).join(',');
-            const curPalIdx = pool.findIndex(p => p.palette.map(c => c.toLowerCase()).join(',') === activeKey);
-            const nextPal = pool[(curPalIdx + 1 + pool.length) % pool.length];
-            if (nextPal) colors.forEach((input, i) => { input.value = nextPal.palette[i]; });
-            syncActiveSwatch();
-        }
         if (badge) {
             const modeLabel = badge.textContent.split(' · ')[0] || 'Smart Read';
             badge.textContent = modeLabel;
@@ -287,24 +344,14 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
 
     function read() {
         let design = designSelect ? designSelect.value : currentDesign;
-        if (design === 'auto') {
-            variationCounter++;
-            const prev = getStoredDesign();
-            const currIdx = Math.max(0, DESIGN_IDS.indexOf(prev || currentDesign));
-            design = DESIGN_IDS[(currIdx + 1) % DESIGN_IDS.length];
-            currentDesign = design;
-            setStoredDesign(design);
-        } else if (DESIGN_IDS.includes(design)) {
-            currentDesign = design;
-            setStoredDesign(design);
-        }
+        currentDesign = design === 'auto' ? suggestedDesign : design;
         return {
             ...Object.fromEntries(single.map(key => [key, get('story-' + key).value])),
             phones: byLine(get('story-phones').value),
             palette: colors.map(input => input.value),
             hero: edges.map(input => Number(input.value) / 100),
             visual_mode: visualMode,
-            logo_box: detectedLogoBox,
+            logo_box: focusSelect.value === 'photo' ? null : detectedLogoBox,
             design: currentDesign,
             transition: get('story-motion').value,
             timing: get('story-timing').value,
@@ -681,14 +728,17 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         ready = null;
         get('story-check').hidden = true;
         lastMeta = {};
-        availablePalettes = [];
-        flyerPaletteCount = 0;
         detectedSubjectBox = [0.05, 0.05, 0.95, 0.62];
         detectedLogoBox = null;
         visualMode = 'subject';
         if (focusSelect) focusSelect.value = 'subject';
         if (original) URL.revokeObjectURL(original);
         original = null;
+        quick.hidden = true;
+        if (photoUrl) URL.revokeObjectURL(photoUrl);
+        photoUrl = null;
+        photo.value = '';
+        focusSelect.querySelector('[value=photo]').disabled = true;
         editor.hidden = true;
         if (badge) badge.hidden = true;
         if (rescanBtn) rescanBtn.hidden = true;
@@ -720,8 +770,6 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
             form.append('file', file);
             form.append('lines', JSON.stringify(lines));
             if (useAi) form.append('ai_assist', '1');
-            const prevDesign = getStoredDesign();
-            if (prevDesign) form.append('exclude_design', prevDesign);
             const data = await (await send(get('flyer-studio').dataset.render, form)).json();
             if (id !== token) return false;
             populate(data);
@@ -746,5 +794,8 @@ window.automaticBanner = function (send, invalidate, onRebuild) {
         }
     }
 
-    return { read, scan, reset, meta, shuffle };
+    function artwork() {
+        return focusSelect.value === 'photo' ? photo.files[0] : null;
+    }
+    return { read, scan, reset, meta, shuffle, artwork };
 };

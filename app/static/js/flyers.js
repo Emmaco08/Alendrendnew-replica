@@ -38,6 +38,7 @@
     function syncLayout() {
         const automatic = layout.value === 'story';
         get('story-tools').hidden = !automatic;
+        get('story-quick').hidden = !automatic || get('story-editor').hidden;
         get('remix-tools').hidden = layout.value !== 'layers';
         get('flyer-copy').hidden = layout.value !== 'poster';
         output.disabled = automatic;
@@ -204,7 +205,7 @@
             }
             data.append('layers', JSON.stringify(regions));
         }
-        data.append('file', source);
+        data.append('file', (layout.value === 'story' && story.artwork()) || source);
         for (const key of ['size','layout','headline','cta','output']) data.append(key,get('flyer-'+key).value);
         try {
             const response = await send(studio.dataset.render, data);

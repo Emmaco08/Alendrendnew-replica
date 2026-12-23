@@ -433,21 +433,8 @@ def _merge_ai_result(
     if ai_design in ad_story.DESIGN_IDS:
         result['design'] = ai_design
 
-    # Preserve flyer-derived multi-color palette; only accept Vision AI palette when non-slop & colorful (not flat grey/black)
-    ai_palette = parsed.get('palette')
-    if (
-        is_vision
-        and isinstance(ai_palette, list)
-        and len(ai_palette) == 3
-        and all(isinstance(c, str) and re.fullmatch(r'#[a-fA-F0-9]{6}', c.strip()) for c in ai_palette)
-    ):
-        cleaned_pal = ad_story.sanitize_anti_slop_palette(ai_palette, allow_light=True)
-        # Ensure we don't replace a vivid flyer palette with flat achromatic grey
-        p_rgb = ad_story._hex_to_rgb(cleaned_pal[0])
-        a_rgb = ad_story._hex_to_rgb(cleaned_pal[1])
-        chroma = max(max(p_rgb) - min(p_rgb), max(a_rgb) - min(a_rgb))
-        if chroma >= 28:
-            result['palette'] = cleaned_pal
+    # The source pixels are authoritative for colour. AI supplies copy
+    # and a candidate crop, never an invented palette.
 
     if is_vision:
         vis_box = _valid_norm_box(parsed.get('visual_box'), min_area=0.02, max_area=0.62)

@@ -160,3 +160,21 @@
  .flyer-work .flyer-pair {grid-template-columns:repeat(2,minmax(0,1fr))}
  .flyer-stage {border-radius:5px}
 }
+
+/* Preview-side shortcuts stay in reach on narrow screens. */
+#story-quick {padding:0 0 12px;border-bottom:1px solid #d7d7d9}
+#story-quick .art-title {display:flex;align-items:center;justify-content:space-between;font-size:13px}
+#story-quick .art-link {background:none;color:inherit;border:0;text-decoration:underline;text-underline-offset:3px;font:600 12px var(--font-sans);min-height:38px;cursor:pointer}
+#story-options,#story-inks {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,62px),1fr));gap:6px}
+#story-options button,#story-inks button {display:grid;place-items:center;gap:5px;padding:5px 2px;min-width:0;min-height:40px;font:600 11px var(--font-sans);border-radius:6px;cursor:pointer;border:1px solid #d1d1d3;color:#1a1a1a;background:white}
+#story-options canvas {width:100%;max-width:100px;aspect-ratio:8/5;background:#f6f6f6}
+#story-quick button[aria-pressed=true] {border-color:#121212;box-shadow:inset 0 0 0 1px #121212}
+#story-inks .story-swatch-dots {width:90%;gap:0;border-radius:3px;overflow:hidden}
+#story-inks i {flex:1;border-radius:0;height:21px;border:none}
+#story-inks i:first-child {flex:2}
+.flyer-stage:has(#flyer-result:not([hidden])) {padding:0;min-height:0;border-radius:3px}
+@media(max-width:560px){
+ #story-options,#story-inks {display:flex;overflow-x:auto}
+ #story-options button,#story-inks button {flex:1 0 66px}
+ .flyer-work .flyer-proof {padding:12px}
+}

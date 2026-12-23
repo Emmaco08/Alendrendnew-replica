@@ -220,3 +220,30 @@ def test_manage_ads_tour_covers_all_features():
     ):
         assert required_token in block, f'Missing {required_token} in manage_ads page tour'
 
+
+
+def test_display_artwork_is_kept_whole_and_colours_stay_grounded():
+    art = Image.new('RGB', (600, 800), 'white')
+    pen = ImageDraw.Draw(art)
+    pen.rectangle((45, 90, 551, 440), fill='#091d52')
+    pen.rectangle((190, 387, 512, 460), fill='#f79526')
+    lines = [dict(text='Learn new skills', box=[.2,.2,.85,.33]),
+             dict(text='This summer', box=[.2,.35,.8,.47]),
+             dict(text='Call today', box=[.15,.8,.45,.89])]
+    result = ad_story.analyse(art, json.dumps(lines))
+    left, top, right, bottom = result['hero']
+    assert left < .1 and top < .12 and right > .9 and .57 < bottom < .7
+    assert result['alternate_box'][1] < top
+    assert result['palette'][0].lower() == '#091d52'
+    r,g,b = ad_story._hex_to_rgb(result['palette'][1])
+    assert r > g > b
+    from app.utils.ad_vision import _merge_ai_result
+    director = dict(palette=['#632522','#c6e7d8','#dddddd'], pages=result['pages'])
+    assert _merge_ai_result(director, result, lines, is_vision=True)['palette'] == result['palette']
+
+
+def test_custom_palette_keeps_button_and_secondary_copy_readable():
+    for panel in ('#888888', '#4c7b31', '#153048', '#ffffff'):
+        tokens = ad_story._theme_tokens(panel, '#737373', '#737373')
+        for a,b in [('ink','panel_rgb'), ('ink_muted','panel_rgb'), ('cta_ink','cta_bg')]:
+            assert ad_story._contrast_ratio(tokens[a], tokens[b]) >= 4.5
