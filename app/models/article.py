@@ -141,6 +141,16 @@ class Article(db.Model):
 
     @property
     def has_video(self) -> bool:
+        hint = getattr(self, '_has_video_hint', None)
+        if hint is not None:
+            return bool(hint)
+        from sqlalchemy import inspect as _sa_inspect
+        try:
+            if 'content_blocks' in _sa_inspect(self).unloaded:
+                cat = getattr(self, 'category', None)
+                return self.content_type == 'video' or bool(cat and getattr(cat, 'slug', '') == 'videos')
+        except Exception:
+            pass
         for b in (self.content_blocks or ()):
             if isinstance(b, dict) and b.get('type') == 'video' and str(b.get('url') or '').strip():
                 return True
@@ -294,23 +304,30 @@ class Article(db.Model):
         return revision
     
     def get_excerpt(self, length=160):
-        """Get plain text excerpt from content blocks, stripped of HTML and boilerplate."""
+        """Get plain text excerpt from ai_summary or content blocks, stripped of HTML and boilerplate."""
         from app.utils.story_quality import scrub_editorial_paragraph
 
         if self.ai_summary:
             clean_sum = scrub_editorial_paragraph(self.ai_summary)
             if clean_sum:
                 return clean_sum[:length]
+        from sqlalchemy import inspect as _sa_inspect
+        blocks_unloaded = False
+        try:
+            blocks_unloaded = 'content_blocks' in _sa_inspect(self).unloaded
+        except Exception:
+            pass
         text = ''
-        if self.content_blocks:
+        if not blocks_unloaded and self.content_blocks:
             for block in self.public_content_blocks:
                 if block.get('type') in ('paragraph', 'text'):
                     text += block.get('content', '') + ' '
                 if len(text) >= length:
                     break
         # Strip HTML tags
-        from bleach import clean
-        text = clean(text, tags=[], strip=True)
+        if text:
+            from bleach import clean
+            text = clean(text, tags=[], strip=True)
         
         if len(text) > length:
             return text[:length].rsplit(' ', 1)[0] + '...'
@@ -343,7 +360,15 @@ class Article(db.Model):
         return ''
 
     def get_reading_time(self):
-        """Calculate reading time."""
+        """Calculate reading time without triggering N+1 loads when content_blocks is deferred."""
+        from sqlalchemy import inspect as _sa_inspect
+        try:
+            if 'content_blocks' in _sa_inspect(self).unloaded:
+                summary_words = len((self.ai_summary or self.subtitle or '').split())
+                minutes = 4 if summary_words >= 35 else 3
+                return f'{minutes} min read'
+        except Exception:
+            pass
         word_count = self.get_word_count()
         minutes = max(1, (word_count + 100) // 200)
         return f'{minutes} min read'

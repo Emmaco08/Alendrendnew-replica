@@ -9,8 +9,13 @@ main_bp = Blueprint('main', __name__)
 
 
 def _card_opts():
-    """Eager-load category and skip large searchable_text blobs on listing/card queries."""
-    return (joinedload(Article.category), defer(Article.searchable_text))
+    """Eager-load category and skip large body/search JSON blobs on listing/card queries."""
+    return (
+        joinedload(Article.category),
+        defer(Article.searchable_text),
+        defer(Article.content_blocks),
+        defer(Article.ai_bullets),
+    )
 
 
 def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
@@ -28,7 +33,12 @@ def _get_most_read_articles(limit=6, exclude_ids=None, days=30):
     try:
         rows = (
             db.session.query(Article, func.count(ArticleView.id).label('views'))
-            .options(selectinload(Article.category), defer(Article.searchable_text))
+            .options(
+                selectinload(Article.category),
+                defer(Article.searchable_text),
+                defer(Article.content_blocks),
+                defer(Article.ai_bullets),
+            )
             .join(ArticleView, ArticleView.article_id == Article.id)
             .filter(Article.status == 'published')
             .filter(ArticleView.viewed_at >= since)
@@ -334,6 +344,8 @@ def index():
         .limit(4)
         .all()
     )
+    for _vs in video_stories:
+        _vs._has_video_hint = True
     exclude.extend([a.id for a in video_stories])
 
     # 9. Category desk sections (strictly excluding every article already displayed above — ZERO repetition!)
@@ -1539,7 +1551,13 @@ def og_site_image(jpeg=False):
 def _latest_reports(limit):
     return (
         Article.query
-        .options(joinedload(Article.category), joinedload(Article.author), defer(Article.searchable_text))
+        .options(
+            joinedload(Article.category),
+            joinedload(Article.author),
+            defer(Article.searchable_text),
+            defer(Article.content_blocks),
+            defer(Article.ai_bullets),
+        )
         .filter(Article.status == 'published', Article.published_at <= datetime.now(timezone.utc))
         .order_by(Article.published_at.desc(), Article.id.desc())
         .limit(limit)

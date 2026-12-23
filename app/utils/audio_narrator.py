@@ -294,6 +294,12 @@ def estimate_audio_duration(article, mode: str = 'full') -> int:
         return 245
     if mode == 'brief':
         return 115
+    try:
+        from sqlalchemy import inspect as _sa_inspect
+        if 'content_blocks' in _sa_inspect(article).unloaded:
+            return 172
+    except Exception:
+        pass
     body_words = len(build_article_narration_script(article, mode='full').split())
     if body_words >= 450:
         return 198

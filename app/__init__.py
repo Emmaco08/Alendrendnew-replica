@@ -126,9 +126,10 @@ def create_app(config_name=None):
 
     _SKIP_QUEUE_ENDPOINTS = frozenset({
         'static', 'main.og_site_image', 'main.og_article_image', 'main.og_category_image',
-        'main.og_topic_image', 'main.robots', 'main.ads_txt',
+        'main.og_topic_image', 'main.og_site_jpeg', 'main.og_article_jpeg',
+        'main.og_category_jpeg', 'main.og_topic_jpeg', 'main.robots', 'main.ads_txt',
         'api.search_suggest', 'api.nav_state', 'api.track_article_view_beacon', 'api.ad_impression',
-        'api.get_comments', 'api.api_audio_article', 'api.api_audio_roundup',
+        'api.placements', 'api.get_comments', 'api.api_audio_article', 'api.api_audio_roundup',
         'api.api_audio_briefing', 'api.api_audio_voices',
     })
 
@@ -145,25 +146,25 @@ def create_app(config_name=None):
             release_due_articles(force=request.blueprint == 'admin')
 
     _CDN_CACHE_RULES = {
-        'main.index': ('public, max-age=0, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
-        'main.category': ('public, max-age=0, must-revalidate', 'public, s-maxage=90, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=900'),
-        'main.topic': ('public, max-age=0, must-revalidate', 'public, s-maxage=90, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=900'),
-        'main.author': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=900', 'public, s-maxage=180, stale-while-revalidate=1200'),
-        'main.article': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=900', 'public, s-maxage=180, stale-while-revalidate=1800'),
-        'main.search': ('public, max-age=0, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
-        'main.audio': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=600', 'public, s-maxage=180, stale-while-revalidate=900'),
-        'api.search_suggest': ('public, max-age=30, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=90, stale-while-revalidate=600'),
-        'api.get_comments': ('public, max-age=15, must-revalidate', 'public, s-maxage=45, stale-while-revalidate=180', 'public, s-maxage=45, stale-while-revalidate=180'),
-        'api.api_audio_article': ('public, max-age=300, must-revalidate', 'public, s-maxage=900, stale-while-revalidate=3600', 'public, s-maxage=1800, stale-while-revalidate=7200'),
-        'api.api_audio_roundup': ('public, max-age=180, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=1800', 'public, s-maxage=900, stale-while-revalidate=3600'),
-        'api.api_audio_briefing': ('public, max-age=60, must-revalidate', 'public, s-maxage=180, stale-while-revalidate=600', 'public, s-maxage=300, stale-while-revalidate=900'),
+        'main.index': ('public, max-age=0, must-revalidate', 'public, s-maxage=180, stale-while-revalidate=900', 'public, s-maxage=180, stale-while-revalidate=900'),
+        'main.category': ('public, max-age=0, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'main.topic': ('public, max-age=0, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'main.author': ('public, max-age=0, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=3600', 'public, s-maxage=600, stale-while-revalidate=3600'),
+        'main.article': ('public, max-age=0, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=3600', 'public, s-maxage=600, stale-while-revalidate=3600'),
+        'main.search': ('public, max-age=0, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=600'),
+        'main.audio': ('public, max-age=0, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'api.search_suggest': ('public, max-age=30, must-revalidate', 'public, s-maxage=120, stale-while-revalidate=600', 'public, s-maxage=120, stale-while-revalidate=600'),
+        'api.get_comments': ('public, max-age=15, must-revalidate', 'public, s-maxage=60, stale-while-revalidate=300', 'public, s-maxage=60, stale-while-revalidate=300'),
+        'api.api_audio_article': ('public, max-age=300, must-revalidate', 'public, s-maxage=1800, stale-while-revalidate=7200', 'public, s-maxage=1800, stale-while-revalidate=7200'),
+        'api.api_audio_roundup': ('public, max-age=180, must-revalidate', 'public, s-maxage=900, stale-while-revalidate=3600', 'public, s-maxage=900, stale-while-revalidate=3600'),
+        'api.api_audio_briefing': ('public, max-age=60, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=900', 'public, s-maxage=300, stale-while-revalidate=900'),
         'api.api_audio_voices': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
-        'main.news_feed': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
-        'main.llms_txt': ('public, max-age=300', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
-        'main.llms_full_txt': ('public, max-age=300', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
+        'main.news_feed': ('public, max-age=180, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=3600', 'public, s-maxage=600, stale-while-revalidate=3600'),
+        'main.llms_txt': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.llms_full_txt': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
         'main.indexnow_key_file': ('public, max-age=3600', 'public, s-maxage=86400, stale-while-revalidate=86400', 'public, s-maxage=86400, stale-while-revalidate=86400'),
-        'main.sitemap': ('public, max-age=300, must-revalidate', 'public, s-maxage=1800, stale-while-revalidate=86400', 'public, s-maxage=1800, stale-while-revalidate=86400'),
-        'main.news_sitemap': ('public, max-age=120, must-revalidate', 'public, s-maxage=300, stale-while-revalidate=1800', 'public, s-maxage=300, stale-while-revalidate=1800'),
+        'main.sitemap': ('public, max-age=600, must-revalidate', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
+        'main.news_sitemap': ('public, max-age=180, must-revalidate', 'public, s-maxage=600, stale-while-revalidate=3600', 'public, s-maxage=600, stale-while-revalidate=3600'),
         'main.robots': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
         'main.ads_txt': ('public, max-age=600', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
         'main.og_site_image': ('public, max-age=300', 'public, s-maxage=3600, stale-while-revalidate=86400', 'public, s-maxage=3600, stale-while-revalidate=86400'),
@@ -431,7 +432,43 @@ def create_app(config_name=None):
 
 
 def register_error_handlers(app):
-    from flask import render_template
+    from flask import render_template, Response, jsonify, request
+    from sqlalchemy.exc import OperationalError, InterfaceError
+
+    _DB_MAINTENANCE_HTML = (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>PSG Global Media — Temporarily Updating</title>'
+        '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+        'background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center}'
+        '.box{max-width:460px}.tiles{display:inline-flex;gap:8px;margin-bottom:24px}'
+        '.t{width:44px;height:44px;background:#fff;color:#000;font-weight:800;font-size:26px;'
+        'display:flex;align-items:center;justify-content:center}h1{font-size:22px;margin:0 0 10px}'
+        'p{color:#b8b8b8;line-height:1.55;margin:0 0 22px;font-size:15px}'
+        'button{background:#fff;color:#000;border:0;padding:11px 22px;font-weight:700;cursor:pointer}</style>'
+        '</head><body><div class="box"><div class="tiles"><div class="t">P</div><div class="t">S</div><div class="t">G</div></div>'
+        '<h1>We are refreshing the newsroom</h1>'
+        '<p>PSG Global Media is briefly reconnecting to its database. Please try again in a moment.</p>'
+        '<button onclick="location.reload()">Reload page</button></div></body></html>'
+    )
+
+    def _db_unavailable(_err):
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        if request.path.startswith('/api/'):
+            resp = jsonify({'ok': False, 'error': 'Database temporarily unavailable. Please retry shortly.'})
+            resp.status_code = 503
+        else:
+            resp = Response(_DB_MAINTENANCE_HTML, status=503, mimetype='text/html; charset=utf-8')
+        resp.headers['Retry-After'] = '30'
+        resp.headers['Cache-Control'] = 'no-store'
+        resp.headers['CDN-Cache-Control'] = 'no-store'
+        return resp
+
+    app.register_error_handler(OperationalError, _db_unavailable)
+    app.register_error_handler(InterfaceError, _db_unavailable)
 
     @app.errorhandler(404)
     def not_found(e):
@@ -439,7 +476,10 @@ def register_error_handlers(app):
 
     @app.errorhandler(500)
     def server_error(e):
-        return render_template('errors/500.html'), 500
+        try:
+            return render_template('errors/500.html'), 500
+        except Exception:
+            return _db_unavailable(e)
 
     @app.errorhandler(403)
     def forbidden(e):
