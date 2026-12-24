@@ -134,30 +134,70 @@ def test_original_audio_and_video_podcasts_end_to_end(app):
     assert ep2['media_type'] == 'video'
     assert 'youtube-nocookie.com/embed/dQw4w9WgXcQ' in ep2['embed_url']
 
-    # Public /audio hub shows BOTH Original Audio & Video Podcasts
+    # Save Original Direct-Uploaded Video Podcast (MP4)
+    r_ep3 = client.post('/admin/podcasts/episodes/save', json={
+        'title': 'Studio Newsroom Video Briefing',
+        'media_type': 'video',
+        'media_url': 'https://cdn.example.com/studio-briefing.mp4',
+        'status': 'published',
+    })
+    assert r_ep3.status_code == 200
+    ep3 = r_ep3.get_json()['episode']
+
+    # Public /audio hub shows BOTH Original Audio & Video Podcasts with custom Studio UI (no raw <audio controls>)
     r_hub = client.get('/audio')
     assert r_hub.status_code == 200
     hub_html = r_hub.get_data(as_text=True)
     assert 'Original Audio &amp; Video Podcasts' in hub_html
     assert 'PSG Weekly Business Roundtable' in hub_html
     assert 'Inside Lagos Markets Video Special' in hub_html
+    assert 'Studio Newsroom Video Briefing' in hub_html
+    assert 'data-orig-audio-btn' in hub_html
+    assert 'orig-pod-watchbtn' in hub_html
+    assert 'player.js' in hub_html
+    assert '<audio controls' not in hub_html
+    assert '<video controls' not in hub_html
 
-    # Standalone /podcast/<slug> page renders cleanly for video & audio
+    # Standalone /podcast/<slug> renders custom 96-bar waveform deck for audio (no raw <audio controls>)
+    r_pd_aud = client.get(f"/podcast/{ep1['slug']}")
+    assert r_pd_aud.status_code == 200
+    pd_aud_html = r_pd_aud.get_data(as_text=True)
+    assert 'data-direct-audio' in pd_aud_html
+    assert 'voice-waveform' in pd_aud_html
+    assert 'player.js' in pd_aud_html
+    assert '<audio controls' not in pd_aud_html
+
+    # Standalone /podcast/<slug> renders custom YouTube facade for embedded video
     r_pd = client.get(f"/podcast/{ep2['slug']}")
     assert r_pd.status_code == 200
-    assert 'youtube-nocookie.com/embed/dQw4w9WgXcQ' in r_pd.get_data(as_text=True)
+    pd_yt_html = r_pd.get_data(as_text=True)
+    assert 'youtube-nocookie.com/embed/dQw4w9WgXcQ' in pd_yt_html
+    assert 'data-studio-video' in pd_yt_html
+    assert 'player.js' in pd_yt_html
+    assert '<video controls' not in pd_yt_html
 
-    # Linked article embeds the newsroom's original podcast alongside AI player
+    # Standalone /podcast/<slug> renders custom Broadcast Video Theater for direct MP4
+    r_pd_mp4 = client.get(f"/podcast/{ep3['slug']}")
+    assert r_pd_mp4.status_code == 200
+    pd_mp4_html = r_pd_mp4.get_data(as_text=True)
+    assert 'data-studio-video' in pd_mp4_html
+    assert 'studio-vid-controls' in pd_mp4_html
+    assert 'player.js' in pd_mp4_html
+    assert '<video controls' not in pd_mp4_html
+
+    # Linked article embeds the newsroom's original podcast with custom waveform deck (no raw <audio controls>)
     r_art = client.get('/article/cbn-instant-settlement-upgrade')
     assert r_art.status_code == 200
     art_html = r_art.get_data(as_text=True)
     assert 'PSG Weekly Business Roundtable' in art_html
     assert 'Original Podcast' in art_html
+    assert 'data-direct-audio' in art_html
+    assert '<audio controls' not in art_html
 
     # Public JSON feed & play counter
     r_api = client.get('/api/podcasts')
     assert r_api.status_code == 200
-    assert r_api.get_json()['count'] == 2
+    assert r_api.get_json()['count'] == 3
 
     r_play = client.post(f"/api/podcasts/{ep1['id']}/play")
     assert r_play.status_code == 204
