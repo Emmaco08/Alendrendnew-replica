@@ -1473,11 +1473,15 @@ def _master_podcast_stereo_mp3(
         if midroll_pcm and midroll_after is not None and orig_idx == midroll_after and not midroll_done:
             from app.utils.audio_jingles import synthesize_broadcast_chime_pcm
             stereo_out.extend(bytes(int(_STUDIO_SR * 0.21) * 4))
+            j_start_sec = round(len(stereo_out) / float(_STUDIO_SR * 4), 2)
             stereo_out.extend(synthesize_broadcast_chime_pcm(ascending=True))
             stereo_out.extend(bytes(int(_STUDIO_SR * 0.11) * 4))
             stereo_out.extend(midroll_pcm)
             stereo_out.extend(bytes(int(_STUDIO_SR * 0.13) * 4))
             stereo_out.extend(synthesize_broadcast_chime_pcm(ascending=False))
+            j_end_sec = round(len(stereo_out) / float(_STUDIO_SR * 4), 2)
+            if turns and isinstance(turns[0], dict):
+                turns[0]['_jingle_span'] = (j_start_sec, j_end_sec)
             midroll_done = True
 
         if orig_idx == intro_boundary_idx and intro_end_sec <= 0.0:
@@ -1762,7 +1766,7 @@ def _synthesize_with_optional_jingle(
 ) -> tuple[list[dict[str, str]], bytes, float, bool]:
     """
     Build podcast turns and concurrently fetch/decode any active mid-roll sponsor jingle,
-    splicing natural presenter break-in & welcome-back lines cleanly around ~40% of the episode.
+    splicing natural presenter break-in & welcome-back lines cleanly after Turn 3 (~35-50s in).
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1772,14 +1776,26 @@ def _synthesize_with_optional_jingle(
     except Exception:
         upload_folder = 'uploads'
 
+    # Read jingle bytes directly from Cloudflare R2 S3 API on main thread (immune to r2.dev WAF 403!)
+    raw_override = b''
+    if midroll_jingle:
+        try:
+            from app.utils.r2_helper import is_r2_configured, read_bytes_from_r2
+            if is_r2_configured():
+                r2_ref = (midroll_jingle.get('storage_key') or '').strip() or (midroll_jingle.get('audio_url') or '').strip()
+                if r2_ref:
+                    raw_override = read_bytes_from_r2(r2_ref) or b''
+        except Exception:
+            raw_override = b''
+
     jingle_pcm = b''
     if midroll_jingle:
         from app.utils.audio_jingles import fetch_jingle_pcm_cached
         with ThreadPoolExecutor(max_workers=1) as ex:
-            fut = ex.submit(fetch_jingle_pcm_cached, midroll_jingle, upload_folder)
+            fut = ex.submit(fetch_jingle_pcm_cached, midroll_jingle, upload_folder, raw_override or None)
             turns = turns_builder()
             try:
-                jingle_pcm = fut.result(timeout=12.0) or b''
+                jingle_pcm = fut.result(timeout=14.0) or b''
             except Exception:
                 jingle_pcm = b''
     else:
@@ -1789,10 +1805,8 @@ def _synthesize_with_optional_jingle(
     jingle_applied = False
     if midroll_jingle and jingle_pcm and len(jingle_pcm) > 4000 and len(turns) >= 4:
         from app.utils.audio_jingles import build_midroll_break_turns
-        if len(turns) == 4:
-            mid_pos = 2
-        else:
-            mid_pos = max(3, min(len(turns) - 2, int(round(len(turns) * 0.42))))
+        # Place right after Turn 3 (~35-50s in) so listeners hear the sponsor break naturally within the first minute
+        mid_pos = 3 if len(turns) >= 5 else 2
         prev_spk = turns[mid_pos - 1].get('speaker', 'A') if mid_pos > 0 else 'A'
         break_spk = 'B' if prev_spk == 'A' else 'A'
         lead_turn, ret_turn = build_midroll_break_turns(
@@ -1822,6 +1836,7 @@ def _serve_or_store_podcast(
     midroll_jingle: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Shared permanent Cloudflare R2 + local fallback cache + instant 2-turn intro stage."""
+    import base64
     from app.utils.r2_helper import get_r2_client, is_r2_configured
     from app.utils.audio_jingles import record_jingle_play
 
@@ -1850,8 +1865,15 @@ def _serve_or_store_podcast(
             if cached_dur <= 1.0:
                 clen = int(head.get('ContentLength') or 0)
                 cached_dur = (clen / 6000.0) if clen > 0 else float(est_seconds)
-            if midroll_jingle and not cache_only:
-                record_jingle_play(midroll_jingle.get('id'))
+            if midroll_jingle:
+                if meta.get('jingle_start_seconds'):
+                    try:
+                        extras['jingle_start_seconds'] = round(float(meta['jingle_start_seconds']), 2)
+                        extras['jingle_end_seconds'] = round(float(meta.get('jingle_end_seconds') or 0), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if not cache_only:
+                    record_jingle_play(midroll_jingle.get('id'))
             return {
                 'ok': True,
                 'stage': 'full',
@@ -1878,24 +1900,53 @@ def _serve_or_store_podcast(
         turns, mp3_bytes, duration_sec, jingle_applied = _synthesize_with_optional_jingle(
             turns_builder, duo, midroll_jingle, site_name=site_name, seed_key=object_key
         )
+        j_span = turns[0].get('_jingle_span') if (turns and isinstance(turns[0], dict)) else None
         if jingle_applied and midroll_jingle:
+            if j_span:
+                extras['jingle_start_seconds'] = j_span[0]
+                extras['jingle_end_seconds'] = j_span[1]
             record_jingle_play(midroll_jingle.get('id'))
         elif midroll_jingle:
             extras['has_jingle'] = False
+
         intro_dur = _extract_intro_duration(turns)
         duration_sec, levels = _audio_profile(mp3_bytes, duration_sec)
+
+        # Never poison the jingle-keyed R2 cache if an expected jingle failed to blend!
+        if midroll_jingle and not jingle_applied:
+            b64 = base64.b64encode(mp3_bytes).decode('ascii')
+            return {
+                'ok': True,
+                'stage': 'full',
+                'audio_url': f'data:audio/mpeg;base64,{b64}',
+                'waveform': levels,
+                'duration_seconds': round(duration_sec, 1),
+                'intro_duration_seconds': round(intro_dur, 2),
+                'duration_label': format_duration(duration_sec),
+                'hosts': duo['hosts_label'],
+                'format': 'podcast',
+                'mode': mode_label,
+                'cached': False,
+                'storage': 'stream',
+                **extras,
+            }
+
+        r2_meta = {
+            'levels': json.dumps(levels),
+            'duration_seconds': f'{duration_sec:.2f}',
+            'intro_duration_seconds': f'{intro_dur:.2f}',
+            'hosts': duo['hosts_label'],
+        }
+        if j_span:
+            r2_meta['jingle_start_seconds'] = f'{j_span[0]:.2f}'
+            r2_meta['jingle_end_seconds'] = f'{j_span[1]:.2f}'
         s3.put_object(
             Bucket=bucket,
             Key=object_key,
             Body=mp3_bytes,
             ContentType='audio/mpeg',
             CacheControl='public, max-age=31536000, immutable',
-            Metadata={
-                'levels': json.dumps(levels),
-                'duration_seconds': f'{duration_sec:.2f}',
-                'intro_duration_seconds': f'{intro_dur:.2f}',
-                'hosts': duo['hosts_label'],
-            },
+            Metadata=r2_meta,
         )
         return {
             'ok': True,
@@ -1947,16 +1998,21 @@ def _serve_or_store_podcast(
     turns, mp3_bytes, duration_sec, jingle_applied = _synthesize_with_optional_jingle(
         turns_builder, duo, midroll_jingle, site_name=site_name, seed_key=object_key
     )
+    j_span = turns[0].get('_jingle_span') if (turns and isinstance(turns[0], dict)) else None
     if jingle_applied and midroll_jingle:
+        if j_span:
+            extras['jingle_start_seconds'] = j_span[0]
+            extras['jingle_end_seconds'] = j_span[1]
         record_jingle_play(midroll_jingle.get('id'))
     elif midroll_jingle:
         extras['has_jingle'] = False
     intro_dur = _extract_intro_duration(turns)
     import tempfile
     duration_sec, levels = _audio_profile(mp3_bytes, duration_sec)
-    with tempfile.NamedTemporaryFile(dir=os.path.dirname(local_abs), delete=False) as fh:
-        fh.write(mp3_bytes)
-    os.replace(fh.name, local_abs)
+    if not (midroll_jingle and not jingle_applied):
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(local_abs), delete=False) as fh:
+            fh.write(mp3_bytes)
+        os.replace(fh.name, local_abs)
 
     return {
         'ok': True,
@@ -1996,7 +2052,7 @@ def get_or_generate_article_audio(
     jingle_sig = f"|{midroll['sig']}" if midroll else ''
 
     digest = hashlib.sha1(
-        f"podcast-v14|{duo['A']['voice']}|{duo['B']['voice']}|{clean_mode}|{source_prose}{jingle_sig}".encode('utf-8')
+        f"podcast-v15|{duo['A']['voice']}|{duo['B']['voice']}|{clean_mode}|{source_prose}{jingle_sig}".encode('utf-8')
     ).hexdigest()[:12]
     safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
     object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
@@ -2042,7 +2098,7 @@ def get_or_generate_daily_roundup_audio(
     jingle_sig = f"|{midroll['sig']}" if midroll else ''
 
     digest = hashlib.sha1(
-        f"roundup-v14|{duo['A']['voice']}|{duo['B']['voice']}|{safe_desk}|{'|'.join(sig_parts)}{jingle_sig}".encode('utf-8')
+        f"roundup-v15|{duo['A']['voice']}|{duo['B']['voice']}|{safe_desk}|{'|'.join(sig_parts)}{jingle_sig}".encode('utf-8')
     ).hexdigest()[:12]
     object_key = f"audio/podcast/roundup-{safe_desk}-{duo['male_slug']}-{digest}.mp3"
 

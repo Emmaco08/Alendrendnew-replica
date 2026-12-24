@@ -242,6 +242,42 @@ def delete_from_r2(object_key_or_url):
         return False
 
 
+def read_bytes_from_r2(object_key_or_url, max_bytes: int = 12 * 1024 * 1024) -> bytes:
+    """Read raw object bytes directly from Cloudflare R2 via S3 API (bypasses public r2.dev WAF/403)."""
+    if not object_key_or_url or not is_r2_configured():
+        return b''
+
+    cfg = current_app.config
+    key = str(object_key_or_url).strip()
+    public_base = (cfg.get('R2_PUBLIC_URL') or '').strip().rstrip('/')
+    if public_base and key.startswith(public_base + '/'):
+        key = key[len(public_base) + 1:]
+    elif key.startswith(('http://', 'https://')):
+        from urllib.parse import urlparse
+        parsed = urlparse(key)
+        # Only attempt direct R2 S3 read if URL belongs to our configured R2 host or r2.dev
+        pub_host = urlparse(public_base).netloc if public_base else ''
+        if parsed.netloc != pub_host and not parsed.netloc.endswith('.r2.dev'):
+            return b''
+        path = parsed.path.lstrip('/')
+        bucket = cfg.get('R2_BUCKET_NAME', '')
+        if bucket and path.startswith(bucket + '/'):
+            path = path[len(bucket) + 1:]
+        key = path
+
+    if not key or key.startswith('/'):
+        return b''
+    try:
+        client = get_r2_client()
+        obj = client.get_object(Bucket=cfg['R2_BUCKET_NAME'], Key=key)
+        body = obj.get('Body')
+        if not body:
+            return b''
+        return body.read(max_bytes)
+    except Exception:
+        return b''
+
+
 def upload_bytes_to_r2(
     data: bytes,
     folder: str = 'podcasts',

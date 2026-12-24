@@ -74,6 +74,7 @@ def create_app(config_name=None):
     csrf.exempt('app.blueprints.api.routes.track_article_view_beacon')
     csrf.exempt('app.blueprints.api.routes.cron_ai_news')
     csrf.exempt('app.blueprints.api.routes.cron_ai_worker')
+    csrf.exempt('app.blueprints.api.routes.api_track_podcast_play')
 
     # Configure login manager
     login_manager.init_app(app)

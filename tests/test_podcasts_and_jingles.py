@@ -256,3 +256,154 @@ def test_jingle_upload_ai_generation_and_midroll_blending(app):
         )
         assert no_ad is not None and with_ad is not None
         assert with_ad[1] > no_ad[1] + 1.0  # Blended mid-roll adds chime + jingle + return chime cleanly!
+
+
+def test_jingle_regression_guards_cache_signature_r2_read_and_csrf(app):
+    """Guard against every bug that caused missing jingles, cache-busting storms, or play-beacon 400s."""
+    from app.extensions import db
+    from app.models.podcast import AudioJingle, PodcastEpisode
+    from app.utils.audio_jingles import (
+        fetch_jingle_pcm_cached,
+        record_jingle_play,
+    )
+    from app.utils.audio_narrator import _master_podcast_stereo_mp3, _synthesize_with_optional_jingle, select_podcast_duo
+    from app.utils.r2_helper import read_bytes_from_r2
+    from app.utils.ttl_cache import ttl_get, ttl_invalidate
+
+    sample_mp3 = _make_valid_test_mp3()
+
+    with app.app_context():
+        # 1. read_bytes_from_r2 extracts R2 object key from both bare keys and pub-*.r2.dev URLs
+        class _FakeBody:
+            def read(self, _n=None):
+                return sample_mp3
+
+        captured_keys = []
+
+        class _FakeS3:
+            def get_object(self, Bucket, Key):
+                captured_keys.append((Bucket, Key))
+                return {'Body': _FakeBody()}
+
+        app.config['R2_BUCKET_NAME'] = 'psg-media'
+        app.config['R2_PUBLIC_URL'] = 'https://pub-59019f0f01a246c89cab816f7e848c58.r2.dev'
+        with patch('app.utils.r2_helper.is_r2_configured', return_value=True), \
+             patch('app.utils.r2_helper.get_r2_client', return_value=_FakeS3()):
+            assert read_bytes_from_r2('podcasts/jingles/2026/12/opay.mp3') == sample_mp3
+            assert read_bytes_from_r2(
+                'https://pub-59019f0f01a246c89cab816f7e848c58.r2.dev/podcasts/jingles/2026/12/opay.mp3'
+            ) == sample_mp3
+        assert captured_keys == [
+            ('psg-media', 'podcasts/jingles/2026/12/opay.mp3'),
+            ('psg-media', 'podcasts/jingles/2026/12/opay.mp3'),
+        ]
+
+        j = AudioJingle(
+            title='OPay Spot',
+            sponsor_name='OPay',
+            mode='ai_generated',
+            audio_url='https://pub-59019f0f01a246c89cab816f7e848c58.r2.dev/podcasts/jingles/2026/12/opay.mp3',
+            storage_key='podcasts/jingles/2026/12/opay.mp3',
+            placement='both',
+            is_active=True,
+        )
+        ep = PodcastEpisode(
+            title='Test Original Show',
+            slug='test-original-show',
+            media_type='audio',
+            media_url='/uploads/podcasts/test.mp3',
+            status='published',
+        )
+        db.session.add_all([j, ep])
+        db.session.commit()
+        jid, epid = j.id, ep.id
+
+        # 2. record_jingle_play() increments play_count WITHOUT mutating cache_signature() or updated_at
+        sig_before = j.cache_signature()
+        updated_before = j.updated_at
+        record_jingle_play(jid)
+        db.session.expire_all()
+        j_after = db.session.get(AudioJingle, jid)
+        assert j_after.play_count == 1
+        assert j_after.cache_signature() == sig_before
+        assert j_after.updated_at == updated_before
+
+        # 3. X-Audio-Prefetch: 1 skips play_count increment
+        with app.test_request_context('/api/audio/roundup', headers={'X-Audio-Prefetch': '1'}):
+            record_jingle_play(jid)
+        db.session.expire_all()
+        assert db.session.get(AudioJingle, jid).play_count == 1
+
+        # 4. Direct raw_bytes_override decodes cleanly & failed fetch is NEVER negatively cached
+        j_snap = {'id': jid, 'sig': 'test-fail-sig', 'audio_url': 'https://invalid.example.test/fail.mp3', 'storage_key': ''}
+        ttl_invalidate('jingle_pcm_v3:test-fail-sig')
+        with patch('urllib.request.urlopen', side_effect=OSError('403 forbidden')):
+            pcm_fail = fetch_jingle_pcm_cached(j_snap)
+        assert pcm_fail == b''
+        assert ttl_get('jingle_pcm_v3:test-fail-sig') is None  # Must NOT poison cache!
+
+        pcm_ok = fetch_jingle_pcm_cached(j_snap, raw_bytes_override=sample_mp3)
+        assert len(pcm_ok) > 10000
+
+        # 5. _master_podcast_stereo_mp3 records exact _jingle_span timestamps on turns[0]
+        mid_info = {'after_idx': 2, 'pcm': pcm_ok}
+        turns = [
+            {'speaker': 'A', 'text': 'One.'},
+            {'speaker': 'B', 'text': 'Two.'},
+            {'speaker': 'A', 'text': 'Lead in.', '_jingle_lead_in': True},
+            {'speaker': 'B', 'text': 'Return.', '_jingle_return': True},
+            {'speaker': 'A', 'text': 'Wrap.'},
+        ]
+        mastered = _master_podcast_stereo_mp3([sample_mp3] * 5, turns, intro_boundary_idx=1, midroll_insert=mid_info)
+        assert mastered is not None
+        assert '_jingle_span' in turns[0]
+        js, je = turns[0]['_jingle_span']
+        assert 1.0 < js < je < mastered[1]
+
+        # 6. _synthesize_with_optional_jingle uses read_bytes_from_r2() and places mid-roll right after Turn 3
+        async def _fake_synth_turn(*args, **kwargs):
+            return sample_mp3, 1.2
+
+        duo = select_podcast_duo()
+        six_turns = [
+            {'speaker': 'A', 'text': 'Intro 1.'},
+            {'speaker': 'B', 'text': 'Intro 2.'},
+            {'speaker': 'A', 'text': 'Story lead.'},
+            {'speaker': 'B', 'text': 'Story follow-up.'},
+            {'speaker': 'A', 'text': 'Story two.'},
+            {'speaker': 'B', 'text': 'Sign off.'},
+        ]
+        ttl_invalidate('jingle_pcm_v3:test-r2-sig')
+        with patch('app.utils.r2_helper.is_r2_configured', return_value=True), \
+             patch('app.utils.r2_helper.read_bytes_from_r2', return_value=sample_mp3) as mock_r2_read, \
+             patch('app.utils.audio_narrator._synth_one_turn', side_effect=_fake_synth_turn):
+            out_turns, out_mp3, out_dur, j_applied = _synthesize_with_optional_jingle(
+                lambda: [dict(t) for t in six_turns],
+                duo,
+                midroll_jingle={
+                    'id': jid,
+                    'sig': 'test-r2-sig',
+                    'sponsor_name': 'OPay',
+                    'audio_url': j.audio_url,
+                    'storage_key': j.storage_key,
+                    'lead_in_cue': "Let's take a quick break for OPay.",
+                    'return_cue': 'Welcome back!',
+                },
+                site_name='PSG Global Media',
+                seed_key='test:r2',
+            )
+        assert mock_r2_read.called
+        assert j_applied is True
+        assert len(out_mp3) > 10000 and out_dur > 5.0
+        assert '_jingle_span' in out_turns[0]
+        assert out_turns[0]['_jingle_span'][1] > out_turns[0]['_jingle_span'][0] > 0
+
+    # 7. POST /api/podcasts/<id>/play stays CSRF-exempt even when WTF_CSRF_ENABLED=True
+    app.config['WTF_CSRF_ENABLED'] = True
+    try:
+        client = app.test_client()
+        r_beacon = client.post(f'/api/podcasts/{epid}/play')
+        assert r_beacon.status_code == 204
+    finally:
+        app.config['WTF_CSRF_ENABLED'] = False
+
