@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     'breaking_alert_text': '',
     'breaking_alert_url': '',
     'enable_audio_briefing': '1',
+    'enable_audio_jingles': '1',
     'podcast_male_voice': 'en-US-AndrewMultilingualNeural',
     'enable_dark_mode': '1',
     'enable_comments': '1',

@@ -240,3 +240,91 @@ def delete_from_r2(object_key_or_url):
         return True
     except Exception:
         return False
+
+
+def upload_bytes_to_r2(
+    data: bytes,
+    folder: str = 'podcasts',
+    ext: str = 'mp3',
+    content_type: str = 'audio/mpeg',
+    prefix: str = '',
+) -> dict:
+    """Upload raw bytes (e.g. AI-generated MP3 jingles or small media) to R2 with local fallback."""
+    clean_ext = re.sub(r'[^a-z0-9]+', '', (ext or 'bin').lower()) or 'bin'
+    safe_prefix = re.sub(r'[^a-z0-9_-]+', '-', (prefix or '').lower()).strip('-')[:48]
+    stem = f'{safe_prefix}-{uuid.uuid4().hex[:10]}' if safe_prefix else uuid.uuid4().hex
+    now = datetime.now(timezone.utc)
+    unique_name = f'{stem}.{clean_ext}'
+    object_key = f"{folder.strip('/')}/{now.strftime('%Y/%m')}/{unique_name}"
+
+    if is_r2_configured():
+        cfg = current_app.config
+        client = get_r2_client()
+        client.put_object(
+            Bucket=cfg['R2_BUCKET_NAME'],
+            Key=object_key,
+            Body=data,
+            ContentType=content_type,
+            CacheControl='public, max-age=31536000, immutable',
+        )
+        public_base = (cfg.get('R2_PUBLIC_URL') or '').strip().rstrip('/')
+        if not public_base:
+            public_base = f"{get_r2_endpoint_url()}/{cfg['R2_BUCKET_NAME']}"
+        return {
+            'url': f'{public_base}/{object_key}',
+            'key': object_key,
+            'size': len(data),
+            'storage': 'r2',
+        }
+
+    upload_root = current_app.config['UPLOAD_FOLDER']
+    local_dir = os.path.join(upload_root, folder.strip('/'))
+    os.makedirs(local_dir, exist_ok=True)
+    local_path = os.path.join(local_dir, unique_name)
+    with open(local_path, 'wb') as f:
+        f.write(data)
+    rel_path = f"{folder.strip('/')}/{unique_name}"
+    return {
+        'url': f'/uploads/{rel_path}',
+        'key': rel_path,
+        'size': len(data),
+        'storage': 'local',
+    }
+
+
+def create_r2_presigned_put(
+    filename: str,
+    content_type: str,
+    folder: str = 'podcasts',
+    expires_in: int = 1800,
+) -> dict | None:
+    """Create a presigned R2 PUT URL so admins can upload large HD video/audio podcasts directly from browser."""
+    if not is_r2_configured():
+        return None
+    raw_name = secure_filename(filename or 'media.mp4')
+    _, raw_ext = os.path.splitext(raw_name)
+    ext = raw_ext.lower().lstrip('.') or 'bin'
+    now = datetime.now(timezone.utc)
+    object_key = f"{folder.strip('/')}/{now.strftime('%Y/%m')}/{uuid.uuid4().hex}.{ext}"
+    cfg = current_app.config
+    client = get_r2_client()
+    ctype = (content_type or mimetypes.guess_type(raw_name)[0] or 'application/octet-stream').strip()
+    put_url = client.generate_presigned_url(
+        ClientMethod='put_object',
+        Params={
+            'Bucket': cfg['R2_BUCKET_NAME'],
+            'Key': object_key,
+            'ContentType': ctype,
+        },
+        ExpiresIn=expires_in,
+    )
+    public_base = (cfg.get('R2_PUBLIC_URL') or '').strip().rstrip('/')
+    if not public_base:
+        public_base = f"{get_r2_endpoint_url()}/{cfg['R2_BUCKET_NAME']}"
+    return {
+        'provider': 'r2',
+        'upload_url': put_url,
+        'public_url': f'{public_base}/{object_key}',
+        'key': object_key,
+        'content_type': ctype,
+    }

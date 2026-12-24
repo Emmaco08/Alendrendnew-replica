@@ -2813,3 +2813,7 @@ def tour_progress(page):
     except IntegrityError:
         db.session.rollback()
     return jsonify(ok=True)
+
+
+from app.blueprints.admin.podcast_routes import register_podcast_routes as _register_podcast_routes
+_register_podcast_routes(admin_bp)

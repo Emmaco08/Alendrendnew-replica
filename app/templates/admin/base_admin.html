@@ -69,6 +69,10 @@
                 <span>AI desk</span>
 
             </a>
+            <a href="{{ url_for('admin.podcasts_studio') }}" class="nr-nav-link {% if request.endpoint == 'admin.podcasts_studio' %}is-active{% endif %}">
+                <svg fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>
+                <span>Podcasts &amp; Jingles</span>
+            </a>
             {% endif %}
 
             {% if current_user.role in ('superadmin', 'admin', 'editor') %}
