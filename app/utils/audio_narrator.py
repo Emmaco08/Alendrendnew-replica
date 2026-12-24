@@ -1355,10 +1355,7 @@ def _master_podcast_stereo_mp3(
     Returns `(mp3_bytes, total_duration_sec, intro_end_sec)` or `None` if unavailable.
     """
     try:
-        import warnings
-        with warnings.catch_warnings():
-            warnings.simplefilter('ignore', DeprecationWarning)
-            import audioop
+        from app.utils.audio_jingles import pcm_ops as audioop
         import lameenc
         import miniaudio
     except Exception:
@@ -1765,18 +1762,24 @@ def _synthesize_with_optional_jingle(
 ) -> tuple[list[dict[str, str]], bytes, float, bool]:
     """
     Build podcast turns and concurrently fetch/decode any active mid-roll sponsor jingle,
-    splicing natural presenter break-in & welcome-back lines cleanly at the episode midpoint.
+    splicing natural presenter break-in & welcome-back lines cleanly around ~40% of the episode.
     """
     from concurrent.futures import ThreadPoolExecutor
+
+    upload_folder = None
+    try:
+        upload_folder = current_app.config.get('UPLOAD_FOLDER', 'uploads')
+    except Exception:
+        upload_folder = 'uploads'
 
     jingle_pcm = b''
     if midroll_jingle:
         from app.utils.audio_jingles import fetch_jingle_pcm_cached
         with ThreadPoolExecutor(max_workers=1) as ex:
-            fut = ex.submit(fetch_jingle_pcm_cached, midroll_jingle)
+            fut = ex.submit(fetch_jingle_pcm_cached, midroll_jingle, upload_folder)
             turns = turns_builder()
             try:
-                jingle_pcm = fut.result(timeout=9.0) or b''
+                jingle_pcm = fut.result(timeout=12.0) or b''
             except Exception:
                 jingle_pcm = b''
     else:
@@ -1784,9 +1787,12 @@ def _synthesize_with_optional_jingle(
 
     midroll_insert = None
     jingle_applied = False
-    if midroll_jingle and jingle_pcm and len(jingle_pcm) > 4000 and len(turns) >= 5:
+    if midroll_jingle and jingle_pcm and len(jingle_pcm) > 4000 and len(turns) >= 4:
         from app.utils.audio_jingles import build_midroll_break_turns
-        mid_pos = max(3, min(len(turns) - 2, len(turns) // 2))
+        if len(turns) == 4:
+            mid_pos = 2
+        else:
+            mid_pos = max(3, min(len(turns) - 2, int(round(len(turns) * 0.42))))
         prev_spk = turns[mid_pos - 1].get('speaker', 'A') if mid_pos > 0 else 'A'
         break_spk = 'B' if prev_spk == 'A' else 'A'
         lead_turn, ret_turn = build_midroll_break_turns(
@@ -1990,7 +1996,7 @@ def get_or_generate_article_audio(
     jingle_sig = f"|{midroll['sig']}" if midroll else ''
 
     digest = hashlib.sha1(
-        f"podcast-v13|{duo['A']['voice']}|{duo['B']['voice']}|{clean_mode}|{source_prose}{jingle_sig}".encode('utf-8')
+        f"podcast-v14|{duo['A']['voice']}|{duo['B']['voice']}|{clean_mode}|{source_prose}{jingle_sig}".encode('utf-8')
     ).hexdigest()[:12]
     safe_slug = re.sub(r'[^a-z0-9-]+', '-', (article.slug or f'story-{article.id}').lower()).strip('-')[:60] or 'story'
     object_key = f"audio/podcast/{safe_slug}-{duo['id']}-{clean_mode}-{digest}.mp3"
@@ -2036,7 +2042,7 @@ def get_or_generate_daily_roundup_audio(
     jingle_sig = f"|{midroll['sig']}" if midroll else ''
 
     digest = hashlib.sha1(
-        f"roundup-v13|{duo['A']['voice']}|{duo['B']['voice']}|{safe_desk}|{'|'.join(sig_parts)}{jingle_sig}".encode('utf-8')
+        f"roundup-v14|{duo['A']['voice']}|{duo['B']['voice']}|{safe_desk}|{'|'.join(sig_parts)}{jingle_sig}".encode('utf-8')
     ).hexdigest()[:12]
     object_key = f"audio/podcast/roundup-{safe_desk}-{duo['male_slug']}-{digest}.mp3"
 

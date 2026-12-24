@@ -664,7 +664,7 @@ def api_audio_article(slug):
     if result.get('stage') == 'intro':
         resp.headers['Cache-Control'] = 'no-store'
     else:
-        resp.headers['Cache-Control'] = 'public, max-age=3600'
+        resp.headers['Cache-Control'] = 'public, max-age=30, must-revalidate'
     return resp
 
 
@@ -762,7 +762,7 @@ def api_audio_roundup():
     if result.get('stage') == 'intro':
         resp.headers['Cache-Control'] = 'no-store'
     else:
-        resp.headers['Cache-Control'] = 'public, max-age=120'
+        resp.headers['Cache-Control'] = 'public, max-age=30, must-revalidate'
     return resp
 
 

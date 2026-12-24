@@ -21,3 +21,4 @@ boto3==1.35.99
 edge-tts>=7.0.0
 miniaudio==1.73
 lameenc==1.9.0
+audioop-lts>=0.2.1; python_version >= "3.13"
